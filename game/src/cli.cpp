@@ -60,6 +60,8 @@ std::string render_view(const PlayerView &view) {
           << view.turn->action_limit;
     }
     out << '\n';
+    if (view.turn->awaiting_licenses)
+      out << "Choose Init license locations with licenses NODE [NODE ...].\n";
   }
   if (view.battle) {
     const auto &prompt = *view.battle;
@@ -387,6 +389,10 @@ std::string render_log(const std::vector<LogEntry> &log) {
           << campus_node(*entry.battle_node).name << " by spending ";
       write_card(out, *entry.card);
       break;
+    case EventKind::init_licenses_placed:
+      out << "Microsoft placed " << entry.amount << " Init license(s) at "
+          << campus_node(*entry.battle_node).name;
+      break;
     case EventKind::processes_recruited:
       out << "Seat " << seat_number(*entry.actor) << " recruited "
           << entry.amount << " at " << campus_node(*entry.battle_node).name;
@@ -446,6 +452,9 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_license:
     return "Issue License requires a License Server, a matching card, and an "
            "available license.";
+  case CommandStatus::choose_init_licenses:
+    return "Allocate the remaining licenses among nodes with License Servers "
+           "before ending Init.";
   case CommandStatus::invalid_roll_out:
     return "Roll Out is once per turn. If processes run short, choose "
            "locations up to the number available.";
@@ -565,6 +574,12 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     if (!issue)
       return "Usage: issue CARD_ID NODE\n";
     status = match.submit(viewer, expected, *issue);
+  } else if (input.starts_with("licenses ")) {
+    PlaceInitLicenses allocation{};
+    std::istringstream fields{std::string(input.substr(9))};
+    if (!read_nodes(fields, allocation.nodes))
+      return "Usage: licenses NODE [NODE ...]\n";
+    status = match.submit(viewer, expected, allocation);
   } else if (input == "roll-out" || input.starts_with("roll-out ")) {
     RollOut roll_out{};
     std::istringstream fields{input.size() > 9 ? std::string(input.substr(9))

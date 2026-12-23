@@ -518,7 +518,10 @@ TEST_CASE("Standard Setup commits faction choices, pieces, and Root jobs") {
             ServiceType::mainframe)] == 6);
   CHECK(ready.board[node_index(NodeId::d3)].processes[1] == 6);
   CHECK(process_reserve(ready.board, Seat::two) == 14);
-  CHECK(match.log_for(Seat::one).back().phase == Phase::init);
+  CHECK(
+      std::ranges::any_of(match.log_for(Seat::one), [](const LogEntry &entry) {
+        return entry.phase == Phase::init;
+      }));
 
   REQUIRE(match.undo(2) == CommandStatus::accepted);
   CHECK(match.view_for(Seat::two).standard == first.standard);
@@ -685,4 +688,53 @@ TEST_CASE("System Restore pauses after Interrupt losses and can be repeated "
   REQUIRE(match.submit(Seat::one, 9, RestoreResponse{12}) ==
           CommandStatus::accepted);
   CHECK(match.view_for(Seat::two).board == restored.board);
+}
+
+TEST_CASE("Microsoft chooses which License Server receives the last available "
+          "license") {
+  auto match = ready_standard_session(74);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  const auto finish = [&](Seat seat) {
+    auto view = match.view_for(seat);
+    while (view.active == seat) {
+      const Command command =
+          view.turn->phase == Phase::sync && view.hand.size() > 5
+              ? Command{DiscardCard{view.hand.back().id}}
+              : Command{EndTurn{}};
+      REQUIRE(submit(seat, command) == CommandStatus::accepted);
+      view = match.view_for(seat);
+    }
+  };
+  REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::one, BuildService{ServiceType::license_server,
+                                         NodeId::b2,
+                                         {NodeId::a2}}) ==
+          CommandStatus::accepted);
+  finish(Seat::one);
+  finish(Seat::two);
+  REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::one, IssueLicense{26, NodeId::a2}) ==
+          CommandStatus::accepted);
+  for (int round = 0; round < 3; ++round) {
+    finish(Seat::one);
+    finish(Seat::two);
+  }
+
+  const auto waiting = match.view_for(Seat::one);
+  REQUIRE(waiting.turn->awaiting_licenses);
+  REQUIRE(waiting.standard->license_supply == 1);
+  CHECK(submit(Seat::one, EndTurn{}) == CommandStatus::choose_init_licenses);
+  CHECK(submit(Seat::one, PlaceInitLicenses{{NodeId::a1}}) ==
+        CommandStatus::choose_init_licenses);
+  REQUIRE(submit(Seat::one, PlaceInitLicenses{{NodeId::b2}}) ==
+          CommandStatus::accepted);
+  const auto chosen = match.view_for(Seat::two);
+  CHECK_FALSE(chosen.turn->awaiting_licenses);
+  CHECK(chosen.standard->license_supply == 0);
+  CHECK(chosen.standard->licenses[node_index(NodeId::b2)] ==
+        waiting.standard->licenses[node_index(NodeId::b2)] + 1);
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).turn->awaiting_licenses);
 }

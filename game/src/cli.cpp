@@ -15,6 +15,9 @@ std::size_t seat_number(Seat seat) {
 constexpr std::array<std::string_view, 5> casualty_names{
     "slot1", "slot2", "slot3", "license", "hq"};
 
+constexpr std::array<std::string_view, 4> column_names{"recruit", "move",
+                                                       "battle", "build"};
+
 std::string_view phase_name(Phase phase) {
   constexpr std::array<std::string_view, 3> names{"Init", "Run", "Sync"};
   return names.at(static_cast<std::size_t>(phase));
@@ -66,6 +69,24 @@ std::string render_view(const PlayerView &view) {
     out << '\n';
     if (view.turn->awaiting_licenses)
       out << "Choose Init license locations with licenses NODE [NODE ...].\n";
+  }
+  if (view.ibm_queue && view.active == Seat::two) {
+    const auto &queue = *view.ibm_queue;
+    if (queue.choosing_operator) {
+      out << "System ABEND | Choose an operator:";
+      for (std::size_t index = 0; index < queue.operators.size(); ++index)
+        if (queue.operators[index])
+          out << ' ' << operator_name(static_cast<IbmOperator>(index));
+      out << '\n';
+    } else if (queue.running && queue.next_column) {
+      out << "Next IBM column: " << job_name(*queue.next_column) << '\n';
+    }
+    if (!queue.cold_start_nodes.empty()) {
+      out << "Cold Start choices:";
+      for (const auto node : queue.cold_start_nodes)
+        out << ' ' << campus_node(node).name;
+      out << '\n';
+    }
   }
   if (view.battle) {
     const auto &prompt = *view.battle;
@@ -147,7 +168,7 @@ std::string render_board(const PlayerView &view) {
         out << "open";
       }
     }
-    if (const auto ruler = state.ruler()) {
+    if (const auto ruler = state.ruler(view.ibm_queue.has_value())) {
       out << " | Ruled by seat " << seat_number(*ruler);
     }
     if (view.standard && view.standard->microsoft &&
@@ -157,6 +178,24 @@ std::string render_board(const PlayerView &view) {
     }
     if (view.standard && view.standard->licenses[node_index(node.id)] != 0) {
       out << " | Licenses: " << view.standard->licenses[node_index(node.id)];
+    }
+    out << '\n';
+  }
+  return out.str();
+}
+
+std::string render_jobs(const IbmQueueView &queue) {
+  std::ostringstream out;
+  for (std::size_t column = 0; column < queue.columns.size(); ++column) {
+    out << job_name(static_cast<JobColumn>(column)) << ':';
+    const auto &jobs = queue.columns[column];
+    for (std::size_t index = 0; index < jobs.size(); ++index) {
+      const auto &job = jobs[index];
+      out << ' ' << index + 1 << '=' << job.suit;
+      if (job.system)
+        out << " (system)";
+      if (job.ran)
+        out << " (ran)";
     }
     out << '\n';
   }
@@ -238,6 +277,38 @@ std::optional<CompileModule> parse_compile(std::string_view input) {
     return std::nullopt;
   }
   return command;
+}
+
+std::optional<SubmitIbmJob> parse_job_submission(std::string_view input) {
+  std::istringstream fields{std::string(input)};
+  std::string id, column, extra;
+  if (!(fields >> id >> column) || fields >> extra)
+    return std::nullopt;
+  const auto card = parse_card_id(id);
+  const auto target = std::ranges::find(column_names, column);
+  if (!card || target == column_names.end())
+    return std::nullopt;
+  return SubmitIbmJob{*card,
+                      static_cast<JobColumn>(target - column_names.begin())};
+}
+
+std::optional<RunIbmJob> parse_run_job(std::string_view input) {
+  std::istringstream fields{std::string(input)};
+  std::size_t ordinal{};
+  if (!(fields >> ordinal) || ordinal == 0)
+    return std::nullopt;
+  fields >> std::ws;
+  if (fields.eof())
+    return RunIbmJob{ordinal - 1, {}, {}};
+  std::string args, extra;
+  std::getline(fields, args);
+  if (const auto node = find_campus_node(args))
+    return RunIbmJob{ordinal - 1, node, {}};
+  std::istringstream movement{args};
+  const auto move = read_move(movement);
+  if (!move || movement >> extra)
+    return std::nullopt;
+  return RunIbmJob{ordinal - 1, {}, move};
 }
 
 bool read_nodes(std::istream &fields, std::vector<NodeId> &nodes) {
@@ -401,7 +472,8 @@ std::string render_log(const std::vector<LogEntry> &log) {
           << phase_name(*entry.phase);
       break;
     case EventKind::service_built:
-      out << "Microsoft built a " << service_name(*entry.service) << " at "
+      out << (*entry.actor == Seat::one ? "Microsoft" : "IBM") << " built a "
+          << service_name(*entry.service) << " at "
           << campus_node(*entry.battle_node).name << " for " << entry.amount
           << " points";
       break;
@@ -422,6 +494,22 @@ std::string render_log(const std::vector<LogEntry> &log) {
       out << "Microsoft restored " << entry.amount << " to HQ at "
           << campus_node(*entry.battle_node).name << " by spending ";
       write_card(out, *entry.card);
+      break;
+    case EventKind::job_submitted:
+      out << "IBM submitted ";
+      write_card(out, *entry.card);
+      out << " to " << job_name(*entry.job_column);
+      break;
+    case EventKind::job_ran:
+      out << "IBM ran a " << job_name(*entry.job_column) << " job";
+      break;
+    case EventKind::system_abend:
+      out << "IBM triggered System ABEND and lost " << entry.amount
+          << " points";
+      break;
+    case EventKind::operator_changed:
+      out << "IBM chose the " << operator_name(*entry.system_operator)
+          << " operator";
       break;
     }
     out << ".\n";
@@ -490,6 +578,16 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::choose_casualties:
     return "The seat taking losses must choose the requested battle "
            "casualties.";
+  case CommandStatus::invalid_job:
+    return "Choose a valid job and target in the current IBM column.";
+  case CommandStatus::submit_job_required:
+    return "IBM must submit one or two cards before ending Init.";
+  case CommandStatus::run_job_required:
+    return "IBM must finish its current queue. Use jobs to see the columns.";
+  case CommandStatus::operator_required:
+    return "IBM must choose an available operator after System ABEND.";
+  case CommandStatus::cold_start_required:
+    return "IBM must place its Cold Start pieces at an eligible node.";
   case CommandStatus::invalid_compilation_pieces:
     return "Choose one ready compilation service for each cost icon, on a node "
            "of the matching suit.";
@@ -529,6 +627,10 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
   }
   if (input == "board") {
     return render_board(match.view_for(viewer));
+  }
+  if (input == "jobs") {
+    const auto queue = match.view_for(viewer).ibm_queue;
+    return queue ? render_jobs(*queue) : "This match has no IBM queue.\n";
   }
   if (input == "market") {
     return render_market(match.view_for(viewer));
@@ -604,6 +706,26 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     if (!read_nodes(fields, allocation.nodes))
       return "Usage: licenses NODE [NODE ...]\n";
     status = match.submit(viewer, expected, allocation);
+  } else if (input.starts_with("submit ")) {
+    const auto job = parse_job_submission(input.substr(7));
+    if (!job)
+      return "Usage: submit CARD_ID recruit|move|battle|build\n";
+    status = match.submit(viewer, expected, *job);
+  } else if (input.starts_with("job ")) {
+    const auto job = parse_run_job(input.substr(4));
+    if (!job)
+      return "Usage: job INDEX [NODE [TO COUNT]]\n";
+    status = match.submit(viewer, expected, *job);
+  } else if (input.starts_with("cold-start ")) {
+    const auto node = find_campus_node(input.substr(11));
+    if (!node)
+      return "Usage: cold-start NODE\n";
+    status = match.submit(viewer, expected, ColdStart{*node});
+  } else if (input.starts_with("operator ")) {
+    const auto choice = parse_operator(input.substr(9));
+    if (!choice)
+      return "Usage: operator compiler|provisioning|strike|salvage\n";
+    status = match.submit(viewer, expected, ChooseIbmOperator{*choice});
   } else if (input == "roll-out" || input.starts_with("roll-out ")) {
     RollOut roll_out{};
     std::istringstream fields{input.size() > 9 ? std::string(input.substr(9))

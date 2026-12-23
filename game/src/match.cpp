@@ -14,7 +14,8 @@ constexpr std::uint32_t standard_setup_record_version = 5;
 constexpr std::uint32_t phase_record_version = 6;
 constexpr std::uint32_t microsoft_record_version = 7;
 constexpr std::uint32_t license_record_version = 8;
-constexpr std::uint32_t record_version = 9;
+constexpr std::uint32_t casualty_record_version = 9;
+constexpr std::uint32_t record_version = 10;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -77,8 +78,9 @@ void MatchSession::Frame::draw(Seat actor) {
   refill_deck();
 }
 
-CommandStatus MatchSession::Frame::move(Seat actor,
-                                        const MoveProcesses &command) {
+CommandStatus
+MatchSession::Frame::validate_move(Seat actor,
+                                   const MoveProcesses &command) const {
   if (!campus_link_is_open(command.from, command.to)) {
     return CommandStatus::move_requires_link;
   }
@@ -88,26 +90,42 @@ CommandStatus MatchSession::Frame::move(Seat actor,
   if (command.count == 0 || command.count > origin.processes[player]) {
     return CommandStatus::invalid_process_count;
   }
-  if (origin.ruler() != actor && destination.ruler() != actor) {
+  if (origin.ruler(state.ibm_queue.has_value()) != actor &&
+      destination.ruler(state.ibm_queue.has_value()) != actor) {
     return CommandStatus::move_requires_rule;
   }
+  return CommandStatus::accepted;
+}
+
+CommandStatus MatchSession::Frame::move(Seat actor,
+                                        const MoveProcesses &command) {
+  const auto status = validate_move(actor, command);
+  if (status != CommandStatus::accepted)
+    return status;
+  const auto player = seat_index(actor);
+  auto &origin = state.board[node_index(command.from)];
+  auto &destination = state.board[node_index(command.to)];
   origin.processes[player] -= command.count;
   destination.processes[player] += command.count;
   events.push_back({EventKind::moved, actor, {}, {}, command});
   return CommandStatus::accepted;
 }
 
-CommandStatus MatchSession::Frame::start_battle(Seat actor, NodeId node) {
+bool MatchSession::Frame::can_start_battle(Seat actor, NodeId node) const {
   const auto index = node_index(node);
   if (index >= state.board.size() ||
       state.board[index].processes[seat_index(actor)] == 0) {
-    return CommandStatus::battle_requires_two_sides;
+    return false;
   }
   const bool enemy_tokens = state.manual_casualties && actor == Seat::two &&
                             (state.standard->licenses[index] != 0 ||
                              (state.standard->microsoft->headquarters == node &&
                               !state.standard->headquarters_destroyed));
-  if (!enemy_tokens && !state.board[index].occupied_by(opponent(actor))) {
+  return enemy_tokens || state.board[index].occupied_by(opponent(actor));
+}
+
+CommandStatus MatchSession::Frame::start_battle(Seat actor, NodeId node) {
+  if (!can_start_battle(actor, node)) {
     return CommandStatus::battle_requires_two_sides;
   }
   state.battle =
@@ -126,7 +144,11 @@ void MatchSession::Frame::roll_battle(const BattlePrompt &prompt) {
   auto &node = state.board[node_index(prompt.node)];
   const auto attacker = node.processes[seat_index(prompt.attacker)];
   const auto defender = node.processes[seat_index(opponent(prompt.attacker))];
-  const auto attack_hits = std::min(attack_roll, attacker) + (defender == 0);
+  const bool strike =
+      state.ibm_queue && prompt.attacker == Seat::two &&
+      state.standard->ibm->system_operator == IbmOperator::strike;
+  const auto attack_hits =
+      std::min(attack_roll, attacker) + (defender == 0) + strike;
   const auto defend_hits = std::min(defense_roll, defender);
   if (state.manual_casualties) {
     std::array<std::size_t, 2> hits{};
@@ -266,6 +288,8 @@ void MatchSession::Frame::start_turn() {
                     .card = {},
                     .phase = Phase::init});
   if (state.active == Seat::two) {
+    if (state.ibm_queue)
+      reset_ibm_turn();
     if (state.hands[1].empty() && !state.deck.empty())
       draw(Seat::two);
     return;
@@ -303,6 +327,30 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
     return CommandStatus::accepted;
   }
   const auto &turn = *state.turn;
+  if (state.ibm_queue && state.active == Seat::two) {
+    const auto &queue = *state.ibm_queue;
+    if (std::holds_alternative<SubmitIbmJob>(command))
+      return turn.phase == Phase::init ? CommandStatus::accepted
+                                       : CommandStatus::wrong_phase;
+    if (std::holds_alternative<ColdStart>(command))
+      return turn.phase == Phase::init &&
+                     (queue.submitted != 0 || state.hands[1].empty())
+                 ? CommandStatus::accepted
+                 : CommandStatus::wrong_phase;
+    if (std::holds_alternative<ChooseIbmOperator>(command))
+      return queue.choosing_operator ? CommandStatus::accepted
+                                     : CommandStatus::wrong_phase;
+    if (queue.choosing_operator)
+      return CommandStatus::operator_required;
+    if (std::holds_alternative<RunIbmJob>(command))
+      return turn.phase == Phase::run && queue.running
+                 ? CommandStatus::accepted
+                 : CommandStatus::wrong_phase;
+    if (std::holds_alternative<MoveProcesses>(command) ||
+        std::holds_alternative<StartBattle>(command) ||
+        (queue.running && std::holds_alternative<CompileModule>(command)))
+      return CommandStatus::run_job_required;
+  }
   if (std::holds_alternative<DiscardCard>(command)) {
     return turn.phase == Phase::sync &&
                    state.hands[seat_index(state.active)].size() > hand_limit
@@ -324,8 +372,26 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
              : CommandStatus::accepted;
 }
 
-CommandStatus MatchSession::Frame::end_phase() {
+CommandStatus MatchSession::Frame::end_phase(bool abended) {
   auto &turn = *state.turn;
+  if (state.ibm_queue && state.active == Seat::two && !abended) {
+    auto &queue = *state.ibm_queue;
+    if (turn.phase == Phase::init) {
+      if (queue.submitted == 0 && !state.hands[1].empty())
+        return CommandStatus::submit_job_required;
+      if (!cold_start_nodes().empty())
+        return CommandStatus::cold_start_required;
+    } else if (turn.phase == Phase::run) {
+      if (queue.choosing_operator)
+        return CommandStatus::operator_required;
+      if (!queue.running) {
+        queue.running = true;
+        return CommandStatus::accepted;
+      }
+      if (next_job_column())
+        return CommandStatus::run_job_required;
+    }
+  }
   if (turn.phase == Phase::sync) {
     if (state.hands[seat_index(state.active)].size() > hand_limit)
       return CommandStatus::hand_limit;
@@ -450,7 +516,9 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     initial.state.standard.emplace().waiting = initial.state.active;
     initial.state.faction_actions = version >= microsoft_record_version;
     initial.state.interactive_licenses = version >= license_record_version;
-    initial.state.manual_casualties = version >= record_version;
+    initial.state.manual_casualties = version >= casualty_record_version;
+    if (version >= record_version)
+      initial.state.ibm_queue.emplace();
   }
   for (const auto &card : two_player_base_deck()) {
     initial.state.deck.push_back(card.id);
@@ -490,6 +558,8 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.compiled_modules,
       state.standard,
       state.turn,
+      state.ibm_queue ? std::optional{frames_[cursor_].view_ibm_queue()}
+                      : std::nullopt,
       !state.turn && (!state.standard || !state.standard->waiting) &&
           !state.winner && !state.battle && viewer == state.active &&
           !state.drew_this_turn && !state.deck.empty(),
@@ -509,10 +579,12 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
   std::vector<LogEntry> log;
   for (std::size_t index = 0; index <= cursor_; ++index) {
     for (const auto &event : frames_[index].events) {
-      LogEntry entry{event.kind,        event.actor,       {},
-                     event.move,        event.battle_node, event.battle_result,
-                     event.compilation, event.setup,       event.phase,
-                     event.service,     event.amount};
+      LogEntry entry{
+          event.kind,           event.actor,       {},
+          event.move,           event.battle_node, event.battle_result,
+          event.compilation,    event.setup,       event.phase,
+          event.service,        event.amount,      event.job_column,
+          event.system_operator};
       if (event.card && (!event.card_viewer || event.card_viewer == viewer)) {
         entry.card = base_card(*event.card).face;
       }
@@ -539,6 +611,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *issue = std::get_if<IssueLicense>(&command);
   const auto *roll_out = std::get_if<RollOut>(&command);
   const auto *licenses = std::get_if<PlaceInitLicenses>(&command);
+  const auto *submit_job = std::get_if<SubmitIbmJob>(&command);
+  const auto *run_job = std::get_if<RunIbmJob>(&command);
+  const auto *cold_start = std::get_if<ColdStart>(&command);
+  const auto *ibm_operator = std::get_if<ChooseIbmOperator>(&command);
   const auto waiting =
       current.state.standard ? current.state.standard->waiting : std::nullopt;
   if (waiting && !setup)
@@ -546,6 +622,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   if (setup && !waiting)
     return CommandStatus::invalid_setup;
   if (licenses && !current.state.turn)
+    return CommandStatus::wrong_phase;
+  if ((submit_job || run_job || cold_start || ibm_operator) &&
+      (!current.state.turn || !current.state.ibm_queue || actor != Seat::two))
     return CommandStatus::wrong_phase;
   if ((admin || march) && (!current.state.turn || actor != Seat::one))
     return CommandStatus::wrong_phase;
@@ -590,6 +669,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (!state.standard->apply(actor, *setup, state.board)) {
       return CommandStatus::invalid_setup;
     }
+    if (state.ibm_queue && std::holds_alternative<IbmSetup>(*setup)) {
+      next.add_system_jobs();
+    }
     next.events.push_back({.kind = EventKind::faction_set_up,
                            .actor = actor,
                            .card = {},
@@ -601,6 +683,13 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     }
   } else if (casualties) {
     const auto status = next.choose_casualties(*casualties);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (submit_job || run_job || cold_start || ibm_operator) {
+    const auto status = submit_job   ? next.submit_job(*submit_job)
+                        : run_job    ? next.run_job(*run_job)
+                        : cold_start ? next.cold_start(*cold_start)
+                                     : next.choose_operator(*ibm_operator);
     if (status != CommandStatus::accepted)
       return status;
   } else if (licenses) {
@@ -740,6 +829,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != phase_record_version &&
        record.version != microsoft_record_version &&
        record.version != license_record_version &&
+       record.version != casualty_record_version &&
        record.version != record_version) ||
       (record.mode != MatchMode::prototype &&
        (record.mode != MatchMode::standard ||

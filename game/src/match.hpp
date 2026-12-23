@@ -53,6 +53,21 @@ enum class Casualty { slot_one, slot_two, slot_three, license, headquarters };
 struct ChooseCasualties {
   std::vector<Casualty> pieces;
 };
+struct SubmitIbmJob {
+  CardId card;
+  JobColumn column;
+};
+struct RunIbmJob {
+  std::size_t index;
+  std::optional<NodeId> node;
+  std::optional<MoveProcesses> move;
+};
+struct ColdStart {
+  NodeId node;
+};
+struct ChooseIbmOperator {
+  IbmOperator choice;
+};
 struct EndTurn {};
 struct StartBattle {
   NodeId node;
@@ -69,7 +84,8 @@ using Command =
     std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle,
                  BattleResponse, CompileModule, SetupCommand, March,
                  RunAsAdministrator, BuildService, IssueLicense, RollOut,
-                 RestoreResponse, PlaceInitLicenses, ChooseCasualties>;
+                 RestoreResponse, PlaceInitLicenses, ChooseCasualties,
+                 SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator>;
 
 struct PlayedCommand {
   Seat actor;
@@ -103,6 +119,11 @@ enum class CommandStatus {
   restore_response_required,
   invalid_restore,
   choose_casualties,
+  invalid_job,
+  submit_job_required,
+  run_job_required,
+  operator_required,
+  cold_start_required,
   invalid_compilation_pieces,
   module_unavailable,
   match_finished,
@@ -117,6 +138,7 @@ struct BattlePrompt {
   NodeId node;
   Seat attacker;
   BattleWindow window;
+  bool ibm_salvage_scored = false;
 
   Seat responder() const {
     return window == BattleWindow::defender_interrupt ? opponent(attacker)
@@ -184,6 +206,28 @@ enum class EventKind {
   init_licenses_placed,
   processes_recruited,
   processes_restored,
+  job_submitted,
+  job_ran,
+  system_abend,
+  operator_changed,
+};
+
+struct IbmJobView {
+  std::string_view suit;
+  bool system;
+  bool ran;
+  bool operator==(const IbmJobView &) const = default;
+};
+
+struct IbmQueueView {
+  std::array<std::vector<IbmJobView>, 4> columns;
+  std::optional<JobColumn> next_column;
+  std::array<bool, 4> operators;
+  std::vector<NodeId> cold_start_nodes;
+  std::size_t submitted;
+  bool running;
+  bool choosing_operator;
+  bool operator==(const IbmQueueView &) const = default;
 };
 
 struct LogEntry {
@@ -198,6 +242,8 @@ struct LogEntry {
   std::optional<Phase> phase;
   std::optional<ServiceType> service;
   std::size_t amount;
+  std::optional<JobColumn> job_column;
+  std::optional<IbmOperator> system_operator;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -220,6 +266,7 @@ struct PlayerView {
   std::array<ModuleCounts, 2> compiled_modules;
   std::optional<StandardSetup> standard;
   std::optional<StandardTurn> turn;
+  std::optional<IbmQueueView> ibm_queue;
   bool can_draw;
   bool can_undo;
   bool can_redo;
@@ -278,6 +325,21 @@ private:
     std::optional<CasualtyPrompt> prompt;
   };
 
+  struct IbmJob {
+    std::optional<CardId> card;
+    bool ran = false;
+  };
+
+  struct IbmQueue {
+    std::array<std::vector<IbmJob>, 4> columns;
+    std::array<bool, 4> operators{true, true, true, true};
+    std::size_t submitted = 0;
+    bool submitted_root = false;
+    bool cold_started = false;
+    bool running = false;
+    bool choosing_operator = false;
+  };
+
   struct GameState {
     Seat active = Seat::one;
     std::array<std::vector<CardId>, 2> hands;
@@ -290,6 +352,7 @@ private:
     std::array<ModuleCounts, 2> compiled_modules{};
     std::optional<StandardSetup> standard;
     std::optional<StandardTurn> turn;
+    std::optional<IbmQueue> ibm_queue;
     std::optional<PendingBattle> battle;
     std::optional<PendingRestore> restore;
     std::optional<PendingDamage> damage;
@@ -312,6 +375,8 @@ private:
     std::optional<Phase> phase = std::nullopt;
     std::optional<ServiceType> service = std::nullopt;
     std::size_t amount = 0;
+    std::optional<JobColumn> job_column = std::nullopt;
+    std::optional<IbmOperator> system_operator = std::nullopt;
   };
 
   struct Frame {
@@ -330,7 +395,7 @@ private:
     void score(std::array<std::size_t, 2> points);
     void refresh_services(Seat actor);
     void start_turn();
-    CommandStatus end_phase();
+    CommandStatus end_phase(bool abended = false);
     CommandStatus check_phase(const Command &command) const;
     CommandStatus build(Seat actor, const BuildService &command);
     CommandStatus issue_license(Seat actor, const IssueLicense &command);
@@ -346,6 +411,19 @@ private:
                       std::optional<InterruptContinuation> continuation = {});
     void advance_damage();
     CommandStatus choose_casualties(const ChooseCasualties &command);
+    void add_system_jobs();
+    void reset_ibm_turn();
+    std::optional<JobColumn> next_job_column() const;
+    bool can_place_ibm(NodeId node) const;
+    std::vector<NodeId> cold_start_nodes() const;
+    bool can_start_battle(Seat actor, NodeId node) const;
+    CommandStatus validate_move(Seat actor, const MoveProcesses &command) const;
+    IbmQueueView view_ibm_queue() const;
+    CommandStatus submit_job(const SubmitIbmJob &command);
+    CommandStatus run_job(const RunIbmJob &command);
+    CommandStatus cold_start(const ColdStart &command);
+    CommandStatus choose_operator(const ChooseIbmOperator &command);
+    void abend();
   };
 
   MatchSession(std::uint32_t seed, std::uint32_t version, MatchMode mode);

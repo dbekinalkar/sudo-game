@@ -18,7 +18,7 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Implement Init licenses, Issue License, connected Build payments, Roll Out, and the private-hand System Restore prompt.
   - [x] Let Microsoft choose where limited Init licenses go.
   - [x] Handle battle losses of license and HQ tokens with the correct casualty choices.
-- [ ] Implement IBM's jobs, Mainframe Priority, System ABEND, and Sync scoring.
+- [x] Implement IBM's jobs, Mainframe Priority, System ABEND, and Sync scoring.
 - [ ] Implement the remaining Base effects and complete a match through victory in both CLI modes.
 
 ## 3. Expand the rules and clients

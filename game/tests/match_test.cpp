@@ -553,8 +553,12 @@ TEST_CASE("Standard Setup can start with IBM") {
 
 namespace {
 
-MatchSession ready_standard_session(std::uint32_t seed) {
-  MatchSession match(seed, MatchMode::standard);
+MatchSession ready_standard_session(std::uint32_t seed,
+                                    bool pre_queue = false) {
+  auto match =
+      pre_queue
+          ? MatchSession::replay({9, seed, {}, 0, MatchMode::standard}).value()
+          : MatchSession(seed, MatchMode::standard);
   REQUIRE(
       match.submit(Seat::one, 0,
                    SetupCommand{MicrosoftSetup{
@@ -692,7 +696,7 @@ TEST_CASE("System Restore pauses after Interrupt losses and can be repeated "
 
 TEST_CASE("Microsoft chooses which License Server receives the last available "
           "license") {
-  auto match = ready_standard_session(74);
+  auto match = ready_standard_session(74, true);
   const auto submit = [&](Seat seat, Command command) {
     return match.submit(seat, match.revision(), command);
   };
@@ -740,7 +744,7 @@ TEST_CASE("Microsoft chooses which License Server receives the last available "
 }
 
 TEST_CASE("Microsoft chooses non-process losses in Campus battles") {
-  auto match = ready_standard_session(42);
+  auto match = ready_standard_session(42, true);
   const auto submit = [&](Seat seat, Command command) {
     return match.submit(seat, match.revision(), command);
   };
@@ -809,4 +813,124 @@ TEST_CASE("Microsoft chooses non-process losses in Campus battles") {
           before.standard->license_supply + 1);
     CHECK(after.scores[1] == 1);
   }
+}
+
+TEST_CASE("IBM runs ordered jobs, scores Mainframes, and recovers from System "
+          "ABEND") {
+  auto match = ready_standard_session(42);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  const auto skip_microsoft = [&] {
+    for (int phase = 0; phase < 3; ++phase)
+      REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  };
+  skip_microsoft();
+  CHECK(submit(Seat::two, EndTurn{}) == CommandStatus::submit_job_required);
+  REQUIRE(submit(Seat::two, SubmitIbmJob{8, JobColumn::build}) ==
+          CommandStatus::accepted);
+  auto view = match.view_for(Seat::one);
+  CHECK(view.ibm_queue == match.view_for(Seat::two).ibm_queue);
+  CHECK(view.ibm_queue->columns[3] ==
+        std::vector{IbmJobView{"Root", false, false}});
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  CHECK(submit(Seat::two, MoveProcesses{NodeId::d3, NodeId::c2, 3}) ==
+        CommandStatus::run_job_required);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  CHECK(submit(Seat::two, RunIbmJob{0, NodeId::c2, {}}) ==
+        CommandStatus::invalid_job);
+  REQUIRE(submit(Seat::two, RunIbmJob{0, NodeId::d3, {}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two,
+                 RunIbmJob{0, {}, MoveProcesses{NodeId::d3, NodeId::c2, 3}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, RunIbmJob{0, NodeId::c2, {}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).scores[1] == 1);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+
+  skip_microsoft();
+  REQUIRE(submit(Seat::two, SubmitIbmJob{6, JobColumn::battle}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, RunIbmJob{0, NodeId::d3, {}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two,
+                 RunIbmJob{0, {}, MoveProcesses{NodeId::d3, NodeId::c2, 1}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, RunIbmJob{0, {}, {}}) == CommandStatus::accepted);
+  view = match.view_for(Seat::one);
+  REQUIRE(view.ibm_queue->choosing_operator);
+  CHECK(view.scores[1] == 0);
+  CHECK(view.ibm_queue->columns[3].empty());
+  CHECK(submit(Seat::two, ChooseIbmOperator{IbmOperator::compiler}) ==
+        CommandStatus::operator_required);
+  REQUIRE(submit(Seat::two, ChooseIbmOperator{IbmOperator::provisioning}) ==
+          CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).turn->phase == Phase::sync);
+  CHECK(match.view_for(Seat::two).standard->system_jobs ==
+        std::array{JobColumn::recruit, JobColumn::battle});
+  const auto replayed = MatchSession::replay(match.record());
+  REQUIRE(replayed);
+  CHECK(replayed->view_for(Seat::two) == match.view_for(Seat::two));
+  CHECK(replayed->log_for(Seat::one) == match.log_for(Seat::one));
+}
+
+TEST_CASE("Mainframe Priority breaks actual ties but leaves empty nodes "
+          "uncontrolled") {
+  NodeState node{};
+  CHECK_FALSE(node.ruler(true));
+  node.processes[0] = 1;
+  node.slots[0] = Service{Seat::two, ServiceType::mainframe};
+  CHECK_FALSE(node.ruler());
+  CHECK(node.ruler(true) == Seat::two);
+}
+
+TEST_CASE("IBM Cold Start replaces a lost Mainframe before Run") {
+  auto match = ready_standard_session(42);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  for (int phase = 0; phase < 3; ++phase)
+    REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, SubmitIbmJob{26, JobColumn::move}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, RunIbmJob{0, NodeId::d3, {}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two,
+                 RunIbmJob{0, {}, MoveProcesses{NodeId::d3, NodeId::c2, 7}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two,
+                 RunIbmJob{1, {}, MoveProcesses{NodeId::c2, NodeId::b4, 1}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+
+  REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::one, MoveProcesses{NodeId::c1, NodeId::d3, 1}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::one, StartBattle{NodeId::d3}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, BattleResponse{}) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).standard->service_tracks[1] == 7);
+  REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, SubmitIbmJob{6, JobColumn::battle}) ==
+          CommandStatus::accepted);
+  CHECK(submit(Seat::two, EndTurn{}) == CommandStatus::cold_start_required);
+  CHECK(submit(Seat::two, ColdStart{NodeId::a1}) ==
+        CommandStatus::cold_start_required);
+  REQUIRE(submit(Seat::two, ColdStart{NodeId::c1}) == CommandStatus::accepted);
+  const auto ready = match.view_for(Seat::two);
+  CHECK(ready.board[node_index(NodeId::c1)].processes[1] == 3);
+  CHECK(std::get<Service>(ready.board[node_index(NodeId::c1)].slots[1]).type ==
+        ServiceType::mainframe);
+  CHECK(submit(Seat::two, SubmitIbmJob{8, JobColumn::recruit}) ==
+        CommandStatus::invalid_job);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).turn->phase == Phase::run);
 }

@@ -87,12 +87,17 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
     }
     candidate[node_index(ibm_choice.home)].processes[1] = 6;
     ibm = ibm_choice;
-    system_jobs = operator_jobs[index];
+    set_operator(ibm_choice.system_operator);
     service_tracks[static_cast<std::size_t>(ServiceType::mainframe)] = 6;
   }
   board = candidate;
   waiting = microsoft && ibm ? std::nullopt : std::optional{opponent(actor)};
   return true;
+}
+
+void StandardSetup::set_operator(IbmOperator system_operator) {
+  ibm->system_operator = system_operator;
+  system_jobs = operator_jobs.at(static_cast<std::size_t>(system_operator));
 }
 
 std::optional<IbmOperator> parse_operator(std::string_view name) {

@@ -29,6 +29,7 @@ struct StandardSetup {
   std::array<std::size_t, 4> service_tracks{};
   std::array<JobColumn, 2> system_jobs{};
   std::size_t license_supply = 8;
+  bool headquarters_destroyed = false;
   std::array<std::size_t, campus_node_count> licenses{};
   bool operator==(const StandardSetup &) const = default;
 

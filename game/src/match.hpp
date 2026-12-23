@@ -49,6 +49,10 @@ struct RollOut {
 struct RestoreResponse {
   std::optional<CardId> card;
 };
+enum class Casualty { slot_one, slot_two, slot_three, license, headquarters };
+struct ChooseCasualties {
+  std::vector<Casualty> pieces;
+};
 struct EndTurn {};
 struct StartBattle {
   NodeId node;
@@ -65,7 +69,7 @@ using Command =
     std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle,
                  BattleResponse, CompileModule, SetupCommand, March,
                  RunAsAdministrator, BuildService, IssueLicense, RollOut,
-                 RestoreResponse, PlaceInitLicenses>;
+                 RestoreResponse, PlaceInitLicenses, ChooseCasualties>;
 
 struct PlayedCommand {
   Seat actor;
@@ -98,6 +102,7 @@ enum class CommandStatus {
   invalid_roll_out,
   restore_response_required,
   invalid_restore,
+  choose_casualties,
   invalid_compilation_pieces,
   module_unavailable,
   match_finished,
@@ -127,7 +132,16 @@ struct BattleResult {
   std::size_t defender_losses;
   std::size_t attacker_services_lost = 0;
   std::size_t defender_services_lost = 0;
+  std::size_t attacker_tokens_lost = 0;
+  std::size_t defender_tokens_lost = 0;
   bool operator==(const BattleResult &) const = default;
+};
+struct CasualtyPrompt {
+  NodeId node;
+  Seat victim;
+  std::size_t count;
+  std::vector<Casualty> options;
+  bool operator==(const CasualtyPrompt &) const = default;
 };
 
 struct RestorePrompt {
@@ -199,6 +213,7 @@ struct PlayerView {
   CampusBoard board;
   std::optional<BattlePrompt> battle;
   std::optional<RestorePrompt> restore;
+  std::optional<CasualtyPrompt> casualties;
   std::array<std::size_t, 2> scores;
   std::optional<Seat> winner;
   ModuleCounts module_market;
@@ -254,6 +269,15 @@ private:
     std::optional<InterruptContinuation> continuation;
   };
 
+  struct PendingDamage {
+    BattlePrompt battle;
+    BattleResult result;
+    std::array<std::size_t, 2> hits;
+    std::array<std::optional<std::vector<Casualty>>, 2> chosen;
+    std::optional<InterruptContinuation> continuation;
+    std::optional<CasualtyPrompt> prompt;
+  };
+
   struct GameState {
     Seat active = Seat::one;
     std::array<std::vector<CardId>, 2> hands;
@@ -268,9 +292,11 @@ private:
     std::optional<StandardTurn> turn;
     std::optional<PendingBattle> battle;
     std::optional<PendingRestore> restore;
+    std::optional<PendingDamage> damage;
     bool drew_this_turn = false;
     bool faction_actions = false;
     bool interactive_licenses = false;
+    bool manual_casualties = false;
   };
 
   struct Event {
@@ -314,6 +340,12 @@ private:
                        std::optional<InterruptContinuation> continuation = {});
     void finish_interrupt(const InterruptContinuation &continuation);
     CommandStatus restore(const RestoreResponse &response);
+    void begin_damage(const BattlePrompt &battle,
+                      std::optional<std::array<std::size_t, 2>> rolls,
+                      std::array<std::size_t, 2> hits,
+                      std::optional<InterruptContinuation> continuation = {});
+    void advance_damage();
+    CommandStatus choose_casualties(const ChooseCasualties &command);
   };
 
   MatchSession(std::uint32_t seed, std::uint32_t version, MatchMode mode);

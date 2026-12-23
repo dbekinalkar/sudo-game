@@ -1,0 +1,151 @@
+#include "match.hpp"
+
+#include <algorithm>
+#include <utility>
+
+namespace sudo_game {
+namespace {
+
+std::vector<Casualty> targets(const NodeState &node, NodeId id, Seat victim,
+                              const StandardSetup &standard) {
+  std::vector<Casualty> options;
+  for (std::size_t index = 0; index < node.slots.size(); ++index) {
+    const auto *service = std::get_if<Service>(&node.slots[index]);
+    if (service && service->owner == victim)
+      options.push_back(static_cast<Casualty>(index));
+  }
+  if (victim == Seat::one) {
+    options.insert(options.end(), standard.licenses[node_index(id)],
+                   Casualty::license);
+    if (standard.microsoft && standard.microsoft->headquarters == id &&
+        !standard.headquarters_destroyed)
+      options.push_back(Casualty::headquarters);
+  }
+  return options;
+}
+
+struct DamageLosses {
+  std::size_t processes;
+  std::size_t services = 0;
+  std::size_t tokens = 0;
+};
+
+DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
+                           StandardSetup &standard, std::size_t hits,
+                           const std::vector<Casualty> &choices) {
+  auto &processes = node.processes[seat_index(victim)];
+  DamageLosses losses{std::min(hits, processes)};
+  processes -= losses.processes;
+  for (const auto piece : choices) {
+    switch (piece) {
+    case Casualty::license:
+      --standard.licenses[node_index(id)];
+      ++standard.license_supply;
+      ++losses.tokens;
+      break;
+    case Casualty::headquarters:
+      standard.headquarters_destroyed = true;
+      ++losses.tokens;
+      break;
+    default: {
+      auto &slot = node.slots[static_cast<std::size_t>(piece)];
+      ++standard.service_tracks[static_cast<std::size_t>(
+          std::get<Service>(slot).type)];
+      slot = std::monostate{};
+      ++losses.services;
+      break;
+    }
+    }
+  }
+  return losses;
+}
+
+}  // namespace
+
+void MatchSession::Frame::begin_damage(
+    const BattlePrompt &battle, std::optional<std::array<std::size_t, 2>> rolls,
+    std::array<std::size_t, 2> hits,
+    std::optional<InterruptContinuation> continuation) {
+  state.damage = PendingDamage{
+      battle, BattleResult{battle.node, rolls, 0, 0}, hits, {}, continuation,
+      {}};
+  advance_damage();
+}
+
+void MatchSession::Frame::advance_damage() {
+  auto &damage = *state.damage;
+  const auto id = damage.battle.node;
+  auto &node = state.board[node_index(id)];
+  for (const auto victim : {state.active, opponent(state.active)}) {
+    const auto seat = seat_index(victim);
+    if (damage.chosen[seat])
+      continue;
+    auto options = targets(node, id, victim, *state.standard);
+    const auto hits = damage.hits[seat];
+    const auto after_processes = hits - std::min(hits, node.processes[seat]);
+    const auto required = std::min(after_processes, options.size());
+    if (required != 0 && required != options.size() &&
+        !std::ranges::all_of(options, [&](Casualty piece) {
+          return piece == options.front();
+        })) {
+      damage.prompt = CasualtyPrompt{id, victim, required, std::move(options)};
+      return;
+    }
+    options.resize(required);
+    damage.chosen[seat] = std::move(options);
+  }
+
+  const auto resolved = std::move(damage);
+  state.damage.reset();
+  const auto attacker = resolved.battle.attacker;
+  const auto defender = opponent(attacker);
+  const auto attacker_index = seat_index(attacker);
+  const auto defender_index = seat_index(defender);
+  const auto attacker_losses = remove_pieces(
+      node, id, attacker, *state.standard, resolved.hits[attacker_index],
+      *resolved.chosen[attacker_index]);
+  const auto defender_losses = remove_pieces(
+      node, id, defender, *state.standard, resolved.hits[defender_index],
+      *resolved.chosen[defender_index]);
+  auto result = resolved.result;
+  result.attacker_losses = attacker_losses.processes;
+  result.defender_losses = defender_losses.processes;
+  result.attacker_services_lost = attacker_losses.services;
+  result.defender_services_lost = defender_losses.services;
+  result.attacker_tokens_lost = attacker_losses.tokens;
+  result.defender_tokens_lost = defender_losses.tokens;
+  events.push_back({.kind = EventKind::battle_result,
+                    .actor = attacker,
+                    .card = {},
+                    .battle_result = result});
+
+  std::array<std::size_t, 2> points{};
+  points[attacker_index] = defender_losses.services + defender_losses.tokens;
+  points[defender_index] = attacker_losses.services + attacker_losses.tokens;
+  score(points);
+  const auto microsoft_losses = attacker == Seat::one
+                                    ? attacker_losses.processes
+                                    : defender_losses.processes;
+  if (!queue_restore(id, microsoft_losses, resolved.continuation) &&
+      resolved.continuation)
+    finish_interrupt(*resolved.continuation);
+}
+
+CommandStatus
+MatchSession::Frame::choose_casualties(const ChooseCasualties &command) {
+  const auto &prompt = *state.damage->prompt;
+  if (command.pieces.size() != prompt.count)
+    return CommandStatus::choose_casualties;
+  auto options = prompt.options;
+  for (const auto piece : command.pieces) {
+    const auto position = std::ranges::find(options, piece);
+    if (position == options.end())
+      return CommandStatus::choose_casualties;
+    options.erase(position);
+  }
+  state.damage->chosen[seat_index(prompt.victim)] = command.pieces;
+  advance_damage();
+  return CommandStatus::accepted;
+}
+
+}  // namespace sudo_game

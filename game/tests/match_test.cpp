@@ -518,7 +518,7 @@ TEST_CASE("Standard Setup commits faction choices, pieces, and Root jobs") {
             ServiceType::mainframe)] == 6);
   CHECK(ready.board[node_index(NodeId::d3)].processes[1] == 6);
   CHECK(process_reserve(ready.board, Seat::two) == 14);
-  CHECK(match.log_for(Seat::one).back().kind == EventKind::turn_started);
+  CHECK(match.log_for(Seat::one).back().phase == Phase::init);
 
   REQUIRE(match.undo(2) == CommandStatus::accepted);
   CHECK(match.view_for(Seat::two).standard == first.standard);
@@ -546,4 +546,71 @@ TEST_CASE("Standard Setup can start with IBM") {
   CHECK_FALSE(ready.standard->waiting);
   CHECK((ready.standard->system_jobs ==
          std::array{JobColumn::recruit, JobColumn::move}));
+}
+
+namespace {
+
+MatchSession ready_standard_session(std::uint32_t seed) {
+  MatchSession match(seed, MatchMode::standard);
+  REQUIRE(
+      match.submit(Seat::one, 0,
+                   SetupCommand{MicrosoftSetup{
+                       NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}}) ==
+      CommandStatus::accepted);
+  REQUIRE(
+      match.submit(Seat::two, 1,
+                   SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}}) ==
+      CommandStatus::accepted);
+  return match;
+}
+
+}  // namespace
+
+TEST_CASE("Standard turns advance through phases with bounded Run actions and "
+          "private Sync draws") {
+  auto match = ready_standard_session(74);
+  const auto initial = match.view_for(Seat::one);
+  REQUIRE(initial.turn);
+  CHECK(initial.turn->phase == Phase::init);
+  CHECK(initial.standard->licenses[node_index(NodeId::a2)] == 1);
+  const MoveProcesses move{NodeId::a1, NodeId::a2, 1};
+  CHECK(match.submit(Seat::one, 2, move) == CommandStatus::wrong_phase);
+  REQUIRE(match.submit(Seat::one, 2, EndTurn{}) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::one).turn->phase == Phase::run);
+  CHECK(match.submit(Seat::one, 3, DrawCard{}) == CommandStatus::wrong_phase);
+  REQUIRE(match.submit(Seat::one, 3, CompileModule{7, {NodeId::a1}}) ==
+          CommandStatus::accepted);
+
+  const March march{move, MoveProcesses{NodeId::a2, NodeId::a3, 1}};
+  REQUIRE(match.submit(Seat::one, 4, march) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::one).turn->actions_spent == 1);
+  CHECK(match.view_for(Seat::one).board[node_index(NodeId::a3)].processes[0] ==
+        2);
+  REQUIRE(
+      match.submit(Seat::one, 5, MoveProcesses{NodeId::a3, NodeId::b4, 1}) ==
+      CommandStatus::accepted);
+  REQUIRE(
+      match.submit(Seat::one, 6, MoveProcesses{NodeId::b4, NodeId::c2, 1}) ==
+      CommandStatus::accepted);
+  CHECK(match.submit(Seat::one, 7, MoveProcesses{NodeId::c2, NodeId::b3, 1}) ==
+        CommandStatus::action_limit);
+  REQUIRE(match.submit(Seat::one, 7, RunAsAdministrator{2}) ==
+          CommandStatus::accepted);
+  REQUIRE(
+      match.submit(Seat::one, 8, MoveProcesses{NodeId::c2, NodeId::b3, 1}) ==
+      CommandStatus::accepted);
+  CHECK(match.view_for(Seat::one).turn->actions_spent == 4);
+
+  REQUIRE(match.submit(Seat::one, 9, EndTurn{}) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::one).turn->phase == Phase::sync);
+  const auto drawn = match.log_for(Seat::one).back();
+  CHECK(drawn.kind == EventKind::drew);
+  CHECK(drawn.card.has_value());
+  CHECK_FALSE(match.log_for(Seat::two).back().card);
+  REQUIRE(match.undo(10) == CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::one, 11, EndTurn{}) == CommandStatus::accepted);
+  CHECK(match.log_for(Seat::one).back() == drawn);
+  REQUIRE(match.submit(Seat::one, 12, EndTurn{}) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).active == Seat::two);
+  CHECK(match.view_for(Seat::two).turn->phase == Phase::init);
 }

@@ -10,7 +10,8 @@ constexpr std::uint32_t card_only_record_version = 1;
 constexpr std::uint32_t movement_record_version = 2;
 constexpr std::uint32_t battle_record_version = 3;
 constexpr std::uint32_t infrastructure_record_version = 4;
-constexpr std::uint32_t record_version = 5;
+constexpr std::uint32_t standard_setup_record_version = 5;
+constexpr std::uint32_t record_version = 6;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -210,6 +211,104 @@ void MatchSession::Frame::refresh_services(Seat actor) {
   }
 }
 
+void MatchSession::Frame::start_turn() {
+  state.turn = StandardTurn{};
+  refresh_services(state.active);
+  events.push_back(
+      {.kind = EventKind::turn_started, .actor = state.active, .card = {}});
+  events.push_back({.kind = EventKind::phase_started,
+                    .actor = state.active,
+                    .card = {},
+                    .phase = Phase::init});
+  if (state.active == Seat::two) {
+    if (state.hands[1].empty() && !state.deck.empty())
+      draw(Seat::two);
+    return;
+  }
+
+  auto &standard = *state.standard;
+  for (std::size_t index = 0; index < state.board.size(); ++index) {
+    for (const auto &slot : state.board[index].slots) {
+      const auto *service = std::get_if<Service>(&slot);
+      if (service && service->type == ServiceType::license_server &&
+          standard.license_supply > 0) {
+        --standard.license_supply;
+        ++standard.licenses[index];
+      }
+    }
+  }
+}
+
+CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
+  if (std::holds_alternative<EndTurn>(command) ||
+      std::holds_alternative<BattleResponse>(command)) {
+    return CommandStatus::accepted;
+  }
+  const auto &turn = *state.turn;
+  if (std::holds_alternative<DiscardCard>(command)) {
+    return turn.phase == Phase::sync &&
+                   state.hands[seat_index(state.active)].size() > hand_limit
+               ? CommandStatus::accepted
+               : CommandStatus::wrong_phase;
+  }
+  if (turn.phase != Phase::run || std::holds_alternative<DrawCard>(command)) {
+    return CommandStatus::wrong_phase;
+  }
+  if (std::holds_alternative<CompileModule>(command)) {
+    return turn.actions_spent == 0 && turn.action_limit == 3
+               ? CommandStatus::accepted
+               : CommandStatus::wrong_phase;
+  }
+  if (std::holds_alternative<RunAsAdministrator>(command))
+    return CommandStatus::accepted;
+  return state.active == Seat::one && turn.actions_spent >= turn.action_limit
+             ? CommandStatus::action_limit
+             : CommandStatus::accepted;
+}
+
+CommandStatus MatchSession::Frame::end_phase() {
+  auto &turn = *state.turn;
+  if (turn.phase == Phase::sync) {
+    if (state.hands[seat_index(state.active)].size() > hand_limit)
+      return CommandStatus::hand_limit;
+    state.active = opponent(state.active);
+    start_turn();
+    return CommandStatus::accepted;
+  }
+
+  turn.phase = turn.phase == Phase::init ? Phase::run : Phase::sync;
+  events.push_back({.kind = EventKind::phase_started,
+                    .actor = state.active,
+                    .card = {},
+                    .phase = turn.phase});
+  if (turn.phase == Phase::run)
+    return CommandStatus::accepted;
+
+  const auto &tracks = state.standard->service_tracks;
+  std::size_t draws = 1;
+  if (state.active == Seat::two) {
+    constexpr std::array<std::size_t, 7> points{0, 1, 2, 3, 4, 4, 5};
+    const auto uncovered =
+        points.size() -
+        tracks[static_cast<std::size_t>(ServiceType::mainframe)];
+    if (uncovered > 0)
+      score({0, points[uncovered - 1]});
+    draws += (uncovered > 2) + (uncovered > 5);
+  } else {
+    constexpr std::size_t track_size = 6;
+    const auto uncovered =
+        track_size -
+        tracks[static_cast<std::size_t>(ServiceType::windows_update)];
+    draws += (uncovered > 2) + (uncovered > 4);
+  }
+  for (std::size_t draw_count = 0;
+       !state.winner && draw_count < draws && !state.deck.empty();
+       ++draw_count) {
+    draw(state.active);
+  }
+  return CommandStatus::accepted;
+}
+
 CommandStatus MatchSession::Frame::compile(Seat actor,
                                            const CompileModule &command) {
   auto &hand = state.hands[seat_index(actor)];
@@ -327,9 +426,10 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.module_market,
       state.compiled_modules,
       state.standard,
-      (!state.standard || !state.standard->waiting) && !state.winner &&
-          !state.battle && viewer == state.active && !state.drew_this_turn &&
-          !state.deck.empty(),
+      state.turn,
+      !state.turn && (!state.standard || !state.standard->waiting) &&
+          !state.winner && !state.battle && viewer == state.active &&
+          !state.drew_this_turn && !state.deck.empty(),
       cursor_ > 0,
       cursor_ + 1 < frames_.size(),
   };
@@ -348,7 +448,7 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
     for (const auto &event : frames_[index].events) {
       LogEntry entry{event.kind,        event.actor,       {},
                      event.move,        event.battle_node, event.battle_result,
-                     event.compilation, event.setup};
+                     event.compilation, event.setup,       event.phase};
       if (event.card && (!event.card_viewer || event.card_viewer == viewer)) {
         entry.card = base_card(*event.card).face;
       }
@@ -368,12 +468,17 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::match_finished;
   }
   const auto *setup = std::get_if<SetupCommand>(&command);
+  const auto *admin = std::get_if<RunAsAdministrator>(&command);
+  const auto *march = std::get_if<March>(&command);
+  const auto *discard = std::get_if<DiscardCard>(&command);
   const auto waiting =
       current.state.standard ? current.state.standard->waiting : std::nullopt;
   if (waiting && !setup)
     return CommandStatus::setup_required;
   if (setup && !waiting)
     return CommandStatus::invalid_setup;
+  if ((admin || march) && (!current.state.turn || actor != Seat::one))
+    return CommandStatus::wrong_phase;
   const auto *response = std::get_if<BattleResponse>(&command);
   if (waiting) {
     if (actor != *waiting)
@@ -387,6 +492,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (actor != current.state.active) {
     return CommandStatus::wrong_turn;
   }
+  if (current.state.turn) {
+    const auto status = current.check_phase(command);
+    if (status != CommandStatus::accepted)
+      return status;
+  }
   Frame next{current.state, current.random, PlayedCommand{actor, command}, {}};
   auto &state = next.state;
   auto &hand = state.hands[seat_index(actor)];
@@ -398,7 +508,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
                            .actor = actor,
                            .card = {},
                            .setup = *setup});
-    if (!state.standard->waiting) {
+    if (!state.standard->waiting && version_ >= record_version) {
+      next.start_turn();
+    } else if (!state.standard->waiting) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
   } else if (response) {
@@ -411,6 +523,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (status != CommandStatus::accepted) {
       return status;
     }
+    if (state.turn)
+      ++state.turn->actions_spent;
   } else if (std::holds_alternative<DrawCard>(command)) {
     if (state.drew_this_turn) {
       return CommandStatus::already_drew;
@@ -420,25 +534,45 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     }
     next.draw(actor);
     state.drew_this_turn = true;
-  } else if (const auto *discard = std::get_if<DiscardCard>(&command)) {
-    const auto card = std::ranges::find(hand, discard->card);
+  } else if (discard || admin) {
+    const auto card =
+        std::ranges::find(hand, discard ? discard->card : admin->card);
     if (card == hand.end()) {
       return CommandStatus::card_not_in_hand;
     }
+    if (admin) {
+      if (base_card(*card).face.suit != "Root")
+        return CommandStatus::root_card_required;
+      ++state.turn->action_limit;
+    }
     state.discard.push_back(*card);
+    next.events.push_back({EventKind::discarded, actor, *card});
     hand.erase(card);
-    next.events.push_back({EventKind::discarded, actor, discard->card});
     next.refill_deck();
+  } else if (march) {
+    auto status = next.move(actor, march->first);
+    if (status == CommandStatus::accepted && march->second) {
+      status = next.move(actor, *march->second);
+    }
+    if (status != CommandStatus::accepted)
+      return status;
+    ++state.turn->actions_spent;
   } else if (const auto *move = std::get_if<MoveProcesses>(&command)) {
     const auto status = next.move(actor, *move);
     if (status != CommandStatus::accepted) {
       return status;
     }
+    if (state.turn)
+      ++state.turn->actions_spent;
   } else if (const auto *compile = std::get_if<CompileModule>(&command)) {
     const auto status = next.compile(actor, *compile);
     if (status != CommandStatus::accepted) {
       return status;
     }
+  } else if (state.turn) {
+    const auto status = next.end_phase();
+    if (status != CommandStatus::accepted)
+      return status;
   } else {
     if (hand.size() > hand_limit) {
       return CommandStatus::hand_limit;
@@ -498,10 +632,11 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
       card_only || record.version == movement_record_version;
   if ((!pre_battle && record.version != battle_record_version &&
        record.version != infrastructure_record_version &&
+       record.version != standard_setup_record_version &&
        record.version != record_version) ||
       (record.mode != MatchMode::prototype &&
        (record.mode != MatchMode::standard ||
-        record.version < record_version)) ||
+        record.version < standard_setup_record_version)) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;
   }

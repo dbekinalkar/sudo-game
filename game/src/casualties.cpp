@@ -95,7 +95,7 @@ void MatchSession::Frame::advance_damage() {
     damage.chosen[seat] = std::move(options);
   }
 
-  const auto resolved = std::move(damage);
+  auto resolved = std::move(damage);
   state.damage.reset();
   const auto attacker = resolved.battle.attacker;
   const auto defender = opponent(attacker);
@@ -122,6 +122,12 @@ void MatchSession::Frame::advance_damage() {
   std::array<std::size_t, 2> points{};
   points[attacker_index] = defender_losses.services + defender_losses.tokens;
   points[defender_index] = attacker_losses.services + attacker_losses.tokens;
+  if (state.ibm_queue && points[1] > 0 && !resolved.battle.ibm_salvage_scored &&
+      state.standard->ibm->system_operator == IbmOperator::salvage) {
+    ++points[1];
+    if (resolved.continuation)
+      resolved.continuation->battle.ibm_salvage_scored = true;
+  }
   score(points);
   const auto microsoft_losses = attacker == Seat::one
                                     ? attacker_losses.processes

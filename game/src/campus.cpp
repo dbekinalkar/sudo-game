@@ -44,7 +44,7 @@ constexpr std::array<CampusLink, 18> links{{
 
 }  // namespace
 
-std::optional<Seat> NodeState::ruler() const {
+std::optional<Seat> NodeState::ruler(bool mainframe_priority) const {
   auto counts = processes;
   for (const auto &slot : slots) {
     if (const auto *service = std::get_if<Service>(&slot)) {
@@ -52,6 +52,8 @@ std::optional<Seat> NodeState::ruler() const {
     }
   }
   if (counts[0] == counts[1]) {
+    if (mainframe_priority && counts[1] != 0)
+      return Seat::two;
     return std::nullopt;
   }
   return counts[0] > counts[1] ? Seat::one : Seat::two;

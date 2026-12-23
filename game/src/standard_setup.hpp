@@ -34,6 +34,7 @@ struct StandardSetup {
   bool operator==(const StandardSetup &) const = default;
 
   bool apply(Seat actor, const SetupCommand &command, CampusBoard &board);
+  void set_operator(IbmOperator system_operator);
 };
 
 std::optional<IbmOperator> parse_operator(std::string_view name);

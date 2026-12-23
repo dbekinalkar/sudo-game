@@ -56,6 +56,8 @@ In Standard play, `end` advances from Init to Run, from Run to Sync, or from Syn
 
 Microsoft places licenses at Init. During Run, use `issue CARD_ID NODE` to spend a matching card at a License Server, `build license|server|update NODE [PAYMENT ...]` to build and name the source node of each license spent, and `roll-out [NODE ...]` to recruit through Windows Update services. At a System Restore prompt, use `restore CARD_ID` to spend a matching card and return the removed processes to HQ, or enter `pass`. Both seats see the prompt regardless of Microsoft's hand.
 
+If the license supply cannot cover every License Server at Init, enter `licenses NODE [NODE ...]` to allocate the remaining licenses before entering Run. List a node once per license it receives.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

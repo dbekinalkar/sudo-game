@@ -40,6 +40,9 @@ struct IssueLicense {
   CardId card;
   NodeId node;
 };
+struct PlaceInitLicenses {
+  std::vector<NodeId> nodes;
+};
 struct RollOut {
   std::vector<NodeId> nodes;
 };
@@ -62,7 +65,7 @@ using Command =
     std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle,
                  BattleResponse, CompileModule, SetupCommand, March,
                  RunAsAdministrator, BuildService, IssueLicense, RollOut,
-                 RestoreResponse>;
+                 RestoreResponse, PlaceInitLicenses>;
 
 struct PlayedCommand {
   Seat actor;
@@ -91,6 +94,7 @@ enum class CommandStatus {
   root_card_required,
   invalid_build,
   invalid_license,
+  choose_init_licenses,
   invalid_roll_out,
   restore_response_required,
   invalid_restore,
@@ -145,6 +149,7 @@ struct StandardTurn {
   std::size_t actions_spent = 0;
   std::size_t action_limit = 3;
   bool rolled_out = false;
+  bool awaiting_licenses = false;
   bool operator==(const StandardTurn &) const = default;
 };
 
@@ -162,6 +167,7 @@ enum class EventKind {
   phase_started,
   service_built,
   license_issued,
+  init_licenses_placed,
   processes_recruited,
   processes_restored,
 };
@@ -264,6 +270,7 @@ private:
     std::optional<PendingRestore> restore;
     bool drew_this_turn = false;
     bool faction_actions = false;
+    bool interactive_licenses = false;
   };
 
   struct Event {
@@ -301,6 +308,7 @@ private:
     CommandStatus check_phase(const Command &command) const;
     CommandStatus build(Seat actor, const BuildService &command);
     CommandStatus issue_license(Seat actor, const IssueLicense &command);
+    bool place_init_licenses(const PlaceInitLicenses &command);
     CommandStatus roll_out(Seat actor, const RollOut &command);
     bool queue_restore(NodeId node, std::size_t count,
                        std::optional<InterruptContinuation> continuation = {});

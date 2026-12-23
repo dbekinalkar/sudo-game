@@ -35,11 +35,11 @@ std::size_t count_service(const NodeState &node, ServiceType type) {
 }
 
 std::optional<std::array<std::size_t, campus_node_count>>
-recruitment_plan(const CampusBoard &board, std::size_t reserve,
-                 const std::vector<NodeId> &chosen) {
+placement_plan(const CampusBoard &board, ServiceType service,
+               std::size_t reserve, const std::vector<NodeId> &chosen) {
   std::array<std::size_t, campus_node_count> capacity{};
   for (std::size_t index = 0; index < board.size(); ++index) {
-    capacity[index] = count_service(board[index], ServiceType::windows_update);
+    capacity[index] = count_service(board[index], service);
   }
   const auto total =
       std::accumulate(capacity.begin(), capacity.end(), std::size_t{});
@@ -144,8 +144,9 @@ CommandStatus MatchSession::Frame::roll_out(Seat actor,
                                             const RollOut &command) {
   if (state.turn->rolled_out)
     return CommandStatus::invalid_roll_out;
-  const auto plan = recruitment_plan(
-      state.board, process_reserve(state.board, actor), command.nodes);
+  const auto plan =
+      placement_plan(state.board, ServiceType::windows_update,
+                     process_reserve(state.board, actor), command.nodes);
   if (!plan)
     return CommandStatus::invalid_roll_out;
   for (std::size_t index = 0; index < plan->size(); ++index) {
@@ -160,6 +161,29 @@ CommandStatus MatchSession::Frame::roll_out(Seat actor,
   }
   state.turn->rolled_out = true;
   return CommandStatus::accepted;
+}
+
+bool MatchSession::Frame::place_init_licenses(
+    const PlaceInitLicenses &command) {
+  auto &standard = *state.standard;
+  const auto plan = placement_plan(state.board, ServiceType::license_server,
+                                   standard.license_supply, command.nodes);
+  if (!plan)
+    return false;
+  for (std::size_t index = 0; index < plan->size(); ++index) {
+    const auto count = (*plan)[index];
+    if (count == 0)
+      continue;
+    standard.licenses[index] += count;
+    standard.license_supply -= count;
+    events.push_back({.kind = EventKind::init_licenses_placed,
+                      .actor = Seat::one,
+                      .card = {},
+                      .battle_node = static_cast<NodeId>(index),
+                      .amount = count});
+  }
+  state.turn->awaiting_licenses = false;
+  return true;
 }
 
 bool MatchSession::Frame::queue_restore(

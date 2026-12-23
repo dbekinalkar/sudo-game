@@ -12,7 +12,8 @@ constexpr std::uint32_t battle_record_version = 3;
 constexpr std::uint32_t infrastructure_record_version = 4;
 constexpr std::uint32_t standard_setup_record_version = 5;
 constexpr std::uint32_t phase_record_version = 6;
-constexpr std::uint32_t record_version = 7;
+constexpr std::uint32_t microsoft_record_version = 7;
+constexpr std::uint32_t record_version = 8;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -248,6 +249,10 @@ void MatchSession::Frame::start_turn() {
       draw(Seat::two);
     return;
   }
+  if (state.interactive_licenses) {
+    state.turn->awaiting_licenses = !place_init_licenses(PlaceInitLicenses{});
+    return;
+  }
 
   auto &standard = *state.standard;
   for (std::size_t index = 0; index < state.board.size(); ++index) {
@@ -263,6 +268,13 @@ void MatchSession::Frame::start_turn() {
 }
 
 CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
+  const bool giving_licenses =
+      std::holds_alternative<PlaceInitLicenses>(command);
+  if (state.turn->awaiting_licenses)
+    return giving_licenses ? CommandStatus::accepted
+                           : CommandStatus::choose_init_licenses;
+  if (giving_licenses)
+    return CommandStatus::wrong_phase;
   if (std::holds_alternative<EndTurn>(command) ||
       std::holds_alternative<BattleResponse>(command) ||
       std::holds_alternative<RestoreResponse>(command)) {
@@ -414,7 +426,8 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
       bounded_draw(initial.random, 2) == 0 ? Seat::one : Seat::two;
   if (mode == MatchMode::standard) {
     initial.state.standard.emplace().waiting = initial.state.active;
-    initial.state.faction_actions = version >= record_version;
+    initial.state.faction_actions = version >= microsoft_record_version;
+    initial.state.interactive_licenses = version >= record_version;
   }
   for (const auto &card : two_player_base_deck()) {
     initial.state.deck.push_back(card.id);
@@ -501,12 +514,15 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *build = std::get_if<BuildService>(&command);
   const auto *issue = std::get_if<IssueLicense>(&command);
   const auto *roll_out = std::get_if<RollOut>(&command);
+  const auto *licenses = std::get_if<PlaceInitLicenses>(&command);
   const auto waiting =
       current.state.standard ? current.state.standard->waiting : std::nullopt;
   if (waiting && !setup)
     return CommandStatus::setup_required;
   if (setup && !waiting)
     return CommandStatus::invalid_setup;
+  if (licenses && !current.state.turn)
+    return CommandStatus::wrong_phase;
   if ((admin || march) && (!current.state.turn || actor != Seat::one))
     return CommandStatus::wrong_phase;
   if ((build || issue || roll_out) &&
@@ -553,6 +569,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     } else if (!state.standard->waiting) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
+  } else if (licenses) {
+    if (!next.place_init_licenses(*licenses))
+      return CommandStatus::choose_init_licenses;
   } else if (restore) {
     const auto status = next.restore(*restore);
     if (status != CommandStatus::accepted)
@@ -685,6 +704,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != infrastructure_record_version &&
        record.version != standard_setup_record_version &&
        record.version != phase_record_version &&
+       record.version != microsoft_record_version &&
        record.version != record_version) ||
       (record.mode != MatchMode::prototype &&
        (record.mode != MatchMode::standard ||

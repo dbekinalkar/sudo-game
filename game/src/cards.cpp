@@ -9,16 +9,17 @@ struct CardDefinition {
   std::string_view name;
   std::string_view suit;
   int copies;
+  bool interrupt = false;
 };
 
 // Base deck in design/DECKS.md, with the two-player Monopoly filter from
 // Law 5.1.3.
 constexpr std::array definitions{
     CardDefinition{"SSH", "Network", 1},
-    CardDefinition{"Kernel Interrupt", "Root", 2},
-    CardDefinition{"Compute Interrupt", "Compute", 1},
-    CardDefinition{"Storage Interrupt", "Storage", 1},
-    CardDefinition{"Network Interrupt", "Network", 1},
+    CardDefinition{"Kernel Interrupt", "Root", 2, true},
+    CardDefinition{"Compute Interrupt", "Compute", 1, true},
+    CardDefinition{"Storage Interrupt", "Storage", 1, true},
+    CardDefinition{"Network Interrupt", "Network", 1, true},
     CardDefinition{"GCC", "Compute", 1},
     CardDefinition{"Firewall", "Root", 2},
     CardDefinition{"Exploit Database", "Root", 1},
@@ -59,7 +60,8 @@ constexpr auto deck = [] {
   CardId id = 1;
   for (const auto &definition : definitions) {
     for (int copy = 0; copy < definition.copies; ++copy) {
-      cards.at(id - 1) = Card{id, {definition.name, definition.suit}};
+      cards.at(id - 1) =
+          Card{id, {definition.name, definition.suit, definition.interrupt}};
       ++id;
     }
   }

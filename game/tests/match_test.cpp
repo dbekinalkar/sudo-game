@@ -1,5 +1,6 @@
 #include "match.hpp"
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 
 using namespace sudo_game;
@@ -110,6 +111,7 @@ TEST_CASE("A draw can reshuffle in one reversible frame") {
   CHECK(match.view_for(actor).discard_size == 0);
   CHECK(match.log_for(actor).back().kind == EventKind::reshuffled);
   const auto reshuffled_log = match.log_for(actor);
+  auto original = match;
 
   REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
   CHECK(match.view_for(actor).deck_size == 1);
@@ -122,6 +124,23 @@ TEST_CASE("A draw can reshuffle in one reversible frame") {
           CommandStatus::accepted);
   CHECK(match.log_for(actor) == reshuffled_log);
   CHECK_FALSE(match.view_for(actor).can_redo);
+
+  // Observe the shuffled deck through ordinary commands on both branches.
+  for (int turn = 0; turn < 43; ++turn) {
+    const auto take_next = [](MatchSession &session) {
+      const auto current = session.view_for(Seat::one).active;
+      REQUIRE(session.submit(current, session.revision(), EndTurn{}) ==
+              CommandStatus::accepted);
+      const auto next = opponent(current);
+      REQUIRE(session.submit(next, session.revision(), DrawCard{}) ==
+              CommandStatus::accepted);
+      const auto card = session.view_for(next).hand.back();
+      REQUIRE(session.submit(next, session.revision(), DiscardCard{card.id}) ==
+              CommandStatus::accepted);
+      return card;
+    };
+    CHECK(take_next(match) == take_next(original));
+  }
 }
 
 TEST_CASE("A Campus move is public and reversible") {
@@ -197,4 +216,137 @@ TEST_CASE("A Campus move can use control at either end of an ordinary link") {
   CHECK(move(NodeId::d3, NodeId::c1, 1) == CommandStatus::move_requires_rule);
   CHECK(match.view_for(Seat::two).board[node_index(NodeId::d3)] ==
         ProcessCounts{3, 3});
+}
+
+namespace {
+
+void move_to_c1(MatchSession &match, std::size_t count) {
+  for (const auto &step : {MoveProcesses{NodeId::a1, NodeId::b2, count},
+                           MoveProcesses{NodeId::b2, NodeId::b3, count},
+                           MoveProcesses{NodeId::b3, NodeId::c1, count}}) {
+    REQUIRE(match.submit(Seat::one, match.revision(), step) ==
+            CommandStatus::accepted);
+  }
+}
+
+}  // namespace
+
+TEST_CASE("A battle always waits for the defender and repeating a pass repeats "
+          "the roll") {
+  MatchSession match(42);
+  move_to_c1(match, 3);
+  REQUIRE(match.submit(Seat::one, match.revision(), EndTurn{}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::two, match.revision(),
+                       MoveProcesses{NodeId::d3, NodeId::c1, 1}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::two, match.revision(), EndTurn{}) ==
+          CommandStatus::accepted);
+
+  const auto before = match.view_for(Seat::one).board;
+  const auto defender = match.view_for(Seat::two);
+  CHECK(std::ranges::none_of(defender.hand, [](const Card &card) {
+    return card.face.interrupt &&
+           (card.face.suit == "Root" || card.face.suit == "Storage");
+  }));
+  REQUIRE(match.submit(Seat::one, match.revision(), StartBattle{NodeId::c1}) ==
+          CommandStatus::accepted);
+
+  const auto waiting = match.view_for(Seat::one);
+  REQUIRE(waiting.battle);
+  CHECK(waiting.battle == match.view_for(Seat::two).battle);
+  CHECK(waiting.battle->responder() == Seat::two);
+  CHECK(waiting.battle->window == BattleWindow::defender_interrupt);
+  CHECK(waiting.board == before);
+  CHECK(match.log_for(Seat::two).back().kind == EventKind::battle_started);
+  CHECK(match.submit(Seat::one, match.revision(), BattleResponse{}) ==
+        CommandStatus::battle_response_required);
+  CHECK(match.submit(Seat::two, match.revision(), BattleResponse{6}) ==
+        CommandStatus::invalid_interrupt);
+  CHECK(match.view_for(Seat::one) == waiting);
+
+  REQUIRE(match.submit(Seat::two, match.revision(), BattleResponse{}) ==
+          CommandStatus::accepted);
+  const auto original = match.log_for(Seat::one).back();
+  CHECK(original == match.log_for(Seat::two).back());
+  REQUIRE(original.battle_result);
+  REQUIRE(original.battle_result->rolls);
+  const auto [high, low] = *original.battle_result->rolls;
+  CHECK(high >= low);
+  CHECK(high <= 3);
+  CHECK(original.battle_result->attacker_losses ==
+        std::min(low, std::size_t{1}));
+  CHECK(original.battle_result->defender_losses ==
+        std::min(high, std::size_t{1}));
+  const auto after = match.view_for(Seat::one).board;
+
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::one).battle == waiting.battle);
+  CHECK(match.view_for(Seat::one).board == before);
+  REQUIRE(match.redo(match.revision()) == CommandStatus::accepted);
+  CHECK(match.log_for(Seat::one).back() == original);
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::two, match.revision(), BattleResponse{}) ==
+          CommandStatus::accepted);
+  CHECK_FALSE(match.view_for(Seat::one).can_redo);
+  CHECK(match.log_for(Seat::one).back() == original);
+  CHECK(match.view_for(Seat::one).board == after);
+}
+
+TEST_CASE("An Interrupt always opens a counter prompt and can end battle "
+          "before dice") {
+  MatchSession match(42);
+  move_to_c1(match, 2);
+  REQUIRE(match.submit(Seat::one, match.revision(),
+                       MoveProcesses{NodeId::c1, NodeId::d3, 2}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::one, match.revision(), StartBattle{NodeId::d3}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::two, match.revision(), BattleResponse{6}) ==
+          CommandStatus::accepted);
+
+  const auto waiting = match.view_for(Seat::one);
+  REQUIRE(waiting.battle);
+  CHECK(waiting.battle == match.view_for(Seat::two).battle);
+  CHECK(waiting.battle->window == BattleWindow::attacker_counter);
+  CHECK(waiting.battle->responder() == Seat::one);
+  CHECK(waiting.board[node_index(NodeId::d3)] == ProcessCounts{2, 3});
+  CHECK(match.log_for(Seat::one).back().card == base_card(6).face);
+
+  REQUIRE(match.submit(Seat::one, match.revision(), BattleResponse{}) ==
+          CommandStatus::accepted);
+  const auto result = match.log_for(Seat::two).back().battle_result;
+  REQUIRE(result);
+  CHECK_FALSE(result->rolls);
+  CHECK(result->attacker_losses == 2);
+  CHECK(match.view_for(Seat::two).board[node_index(NodeId::d3)] ==
+        ProcessCounts{0, 3});
+  CHECK(match.view_for(Seat::two).top_discard == base_card(6).face);
+
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::one).battle == waiting.battle);
+  REQUIRE(match.submit(Seat::one, match.revision(), BattleResponse{}) ==
+          CommandStatus::accepted);
+  CHECK(match.log_for(Seat::two).back().battle_result == result);
+}
+
+TEST_CASE("A matching counter cancels immediate Interrupt hits") {
+  MatchSession match(24);
+  move_to_c1(match, 2);
+  REQUIRE(match.submit(Seat::one, match.revision(),
+                       MoveProcesses{NodeId::c1, NodeId::d3, 2}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::one, match.revision(), StartBattle{NodeId::d3}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::two, match.revision(), BattleResponse{2}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::one, match.revision(), BattleResponse{6}) ==
+          CommandStatus::accepted);
+
+  const auto log = match.log_for(Seat::one);
+  REQUIRE(log.back().battle_result);
+  CHECK(log.back().battle_result->rolls.has_value());
+  CHECK(log[log.size() - 2].kind == EventKind::interrupt_played);
+  CHECK(match.view_for(Seat::one).discard_size == 2);
+  CHECK_FALSE(match.view_for(Seat::one).battle);
 }

@@ -151,8 +151,8 @@ TEST_CASE("A Campus move is public and reversible") {
   REQUIRE(match.submit(Seat::one, 0, move) == CommandStatus::accepted);
 
   const auto board = match.view_for(Seat::one).board;
-  CHECK(board[node_index(NodeId::a1)] == ProcessCounts{2, 0});
-  CHECK(board[node_index(NodeId::a2)] == ProcessCounts{1, 0});
+  CHECK(board[node_index(NodeId::a1)].processes == ProcessCounts{2, 0});
+  CHECK(board[node_index(NodeId::a2)].processes == ProcessCounts{1, 0});
   CHECK(board == match.view_for(Seat::two).board);
   const auto log = match.log_for(Seat::two);
   CHECK(log.back() == match.log_for(Seat::one).back());
@@ -214,7 +214,7 @@ TEST_CASE("A Campus move can use control at either end of an ordinary link") {
   REQUIRE(move(NodeId::d3, NodeId::c1, 1) == CommandStatus::accepted);
   REQUIRE(move(NodeId::c1, NodeId::d3, 3) == CommandStatus::accepted);
   CHECK(move(NodeId::d3, NodeId::c1, 1) == CommandStatus::move_requires_rule);
-  CHECK(match.view_for(Seat::two).board[node_index(NodeId::d3)] ==
+  CHECK(match.view_for(Seat::two).board[node_index(NodeId::d3)].processes ==
         ProcessCounts{3, 3});
 }
 
@@ -310,7 +310,7 @@ TEST_CASE("An Interrupt always opens a counter prompt and can end battle "
   CHECK(waiting.battle == match.view_for(Seat::two).battle);
   CHECK(waiting.battle->window == BattleWindow::attacker_counter);
   CHECK(waiting.battle->responder() == Seat::one);
-  CHECK(waiting.board[node_index(NodeId::d3)] == ProcessCounts{2, 3});
+  CHECK(waiting.board[node_index(NodeId::d3)].processes == ProcessCounts{2, 3});
   CHECK(match.log_for(Seat::one).back().card == base_card(6).face);
 
   REQUIRE(match.submit(Seat::one, match.revision(), BattleResponse{}) ==
@@ -319,7 +319,7 @@ TEST_CASE("An Interrupt always opens a counter prompt and can end battle "
   REQUIRE(result);
   CHECK_FALSE(result->rolls);
   CHECK(result->attacker_losses == 2);
-  CHECK(match.view_for(Seat::two).board[node_index(NodeId::d3)] ==
+  CHECK(match.view_for(Seat::two).board[node_index(NodeId::d3)].processes ==
         ProcessCounts{0, 3});
   CHECK(match.view_for(Seat::two).top_discard == base_card(6).face);
 
@@ -349,4 +349,127 @@ TEST_CASE("A matching counter cancels immediate Interrupt hits") {
   CHECK(log[log.size() - 2].kind == EventKind::interrupt_played);
   CHECK(match.view_for(Seat::one).discard_size == 2);
   CHECK_FALSE(match.view_for(Seat::one).battle);
+}
+
+TEST_CASE("Campus services control nodes and award points when lost") {
+  MatchSession match(42);
+  const auto setup = match.view_for(Seat::one);
+  CHECK(setup.board[node_index(NodeId::a1)].ruler() == Seat::one);
+  CHECK(std::holds_alternative<AbandonedHost>(
+      setup.board[node_index(NodeId::b2)].slots[0]));
+
+  REQUIRE(match.submit(Seat::one, match.revision(),
+                       MoveProcesses{NodeId::a1, NodeId::b2, 3}) ==
+          CommandStatus::accepted);
+  const auto empty_of_processes = match.view_for(Seat::two);
+  CHECK(empty_of_processes.board[node_index(NodeId::a1)].processes[0] == 0);
+  CHECK(empty_of_processes.board[node_index(NodeId::a1)].ruler() == Seat::one);
+
+  REQUIRE(match.submit(Seat::one, match.revision(), EndTurn{}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::two, match.revision(),
+                       MoveProcesses{NodeId::d3, NodeId::c1, 3}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::two, match.revision(), EndTurn{}) ==
+          CommandStatus::accepted);
+  for (const auto &move : {MoveProcesses{NodeId::b2, NodeId::b3, 1},
+                           MoveProcesses{NodeId::b3, NodeId::c2, 1},
+                           MoveProcesses{NodeId::c2, NodeId::d3, 1}}) {
+    REQUIRE(match.submit(Seat::one, match.revision(), move) ==
+            CommandStatus::accepted);
+  }
+
+  REQUIRE(match.submit(Seat::one, match.revision(), StartBattle{NodeId::d3}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::two, match.revision(), BattleResponse{}) ==
+          CommandStatus::accepted);
+  const auto scored = match.view_for(Seat::two);
+  const auto result = match.log_for(Seat::two).back();
+  REQUIRE(result.battle_result);
+  CHECK(result.battle_result->defender_services_lost == 1);
+  CHECK(result.battle_result->defender_losses == 0);
+  CHECK(scored.scores == std::array<std::size_t, 2>{1, 0});
+  CHECK(std::holds_alternative<std::monostate>(
+      scored.board[node_index(NodeId::d3)].slots[0]));
+
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).scores[0] == 0);
+  CHECK(std::holds_alternative<Service>(
+      match.view_for(Seat::two).board[node_index(NodeId::d3)].slots[0]));
+  REQUIRE(match.submit(Seat::two, match.revision(), BattleResponse{}) ==
+          CommandStatus::accepted);
+  CHECK(match.log_for(Seat::two).back() == result);
+  CHECK(match.view_for(Seat::two).scores == scored.scores);
+}
+
+TEST_CASE("Compiling a module changes service readiness, supply, score, and "
+          "public log together") {
+  MatchSession match(74);
+  const auto initial = match.view_for(Seat::one);
+  CHECK(match.submit(Seat::one, 0, CompileModule{7, {NodeId::d3}}) ==
+        CommandStatus::invalid_compilation_pieces);
+  CHECK(match.view_for(Seat::one) == initial);
+
+  const CompileModule compile{7, {NodeId::a1}};
+  REQUIRE(match.submit(Seat::one, 0, compile) == CommandStatus::accepted);
+  const auto compiled = match.view_for(Seat::two);
+  const auto result = match.log_for(Seat::two).back();
+  CHECK(compiled.scores == std::array<std::size_t, 2>{2, 0});
+  CHECK(compiled.module_market[module_index(Module::compiler)] == 0);
+  CHECK(compiled.compiled_modules[0][module_index(Module::compiler)] == 1);
+  CHECK(compiled.top_discard == base_card(7).face);
+  CHECK(std::get<Service>(compiled.board[node_index(NodeId::a1)].slots[0])
+            .activated);
+  CHECK(result.compilation == CompilationResult{Module::compiler, 2});
+
+  REQUIRE(match.undo(1) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::one).module_market == initial.module_market);
+  CHECK(match.view_for(Seat::one).board == initial.board);
+  CHECK(match.view_for(Seat::one).hand == initial.hand);
+  REQUIRE(match.submit(Seat::one, 2, compile) == CommandStatus::accepted);
+  CHECK(match.log_for(Seat::two).back() == result);
+  CHECK(match.view_for(Seat::two).scores == compiled.scores);
+
+  REQUIRE(match.submit(Seat::one, 3, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::two, 4, CompileModule{1, {NodeId::d3}}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::two, 5, EndTurn{}) == CommandStatus::accepted);
+  CHECK_FALSE(
+      std::get<Service>(
+          match.view_for(Seat::one).board[node_index(NodeId::a1)].slots[0])
+          .activated);
+  const auto restored = MatchSession::replay(match.record());
+  REQUIRE(restored);
+  CHECK(restored->view_for(Seat::one).scores ==
+        match.view_for(Seat::one).scores);
+  CHECK(restored->view_for(Seat::one).board == match.view_for(Seat::one).board);
+}
+
+TEST_CASE("Compilation respects service readiness and finite module supply") {
+  SECTION("An activated service can compile again on its next turn") {
+    MatchSession match(428);
+    REQUIRE(match.submit(Seat::one, 0, CompileModule{24, {NodeId::a1}}) ==
+            CommandStatus::accepted);
+    const auto before = match.view_for(Seat::one);
+    CHECK(match.submit(Seat::one, 1, CompileModule{7, {NodeId::a1}}) ==
+          CommandStatus::invalid_compilation_pieces);
+    CHECK(match.view_for(Seat::one) == before);
+    REQUIRE(match.submit(Seat::one, 1, EndTurn{}) == CommandStatus::accepted);
+    REQUIRE(match.submit(Seat::two, 2, EndTurn{}) == CommandStatus::accepted);
+    REQUIRE(match.submit(Seat::one, 3, CompileModule{7, {NodeId::a1}}) ==
+            CommandStatus::accepted);
+    CHECK(match.view_for(Seat::one).scores[0] == 3);
+  }
+
+  SECTION("A depleted module leaves the second card in hand") {
+    MatchSession match(767);
+    REQUIRE(match.submit(Seat::one, 0, CompileModule{24, {NodeId::a1}}) ==
+            CommandStatus::accepted);
+    REQUIRE(match.submit(Seat::one, 1, EndTurn{}) == CommandStatus::accepted);
+    REQUIRE(match.submit(Seat::two, 2, EndTurn{}) == CommandStatus::accepted);
+    const auto before = match.view_for(Seat::one);
+    CHECK(match.submit(Seat::one, 3, CompileModule{23, {NodeId::a1}}) ==
+          CommandStatus::module_unavailable);
+    CHECK(match.view_for(Seat::one) == before);
+  }
 }

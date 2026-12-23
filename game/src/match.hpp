@@ -11,16 +11,7 @@
 
 namespace sudo_game {
 
-enum class Seat { one, two };
 using Revision = std::uint64_t;
-
-constexpr std::size_t seat_index(Seat seat) {
-  return static_cast<std::size_t>(seat);
-}
-
-constexpr Seat opponent(Seat seat) {
-  return seat == Seat::one ? Seat::two : Seat::one;
-}
 
 struct DrawCard {};
 struct DiscardCard {
@@ -39,9 +30,13 @@ struct StartBattle {
 struct BattleResponse {
   std::optional<CardId> interrupt;
 };
+struct CompileModule {
+  CardId card;
+  std::vector<NodeId> nodes;
+};
 
 using Command = std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn,
-                             StartBattle, BattleResponse>;
+                             StartBattle, BattleResponse, CompileModule>;
 
 struct PlayedCommand {
   Seat actor;
@@ -62,6 +57,10 @@ enum class CommandStatus {
   battle_response_required,
   no_battle_response,
   invalid_interrupt,
+  invalid_module,
+  invalid_compilation_pieces,
+  module_unavailable,
+  match_finished,
   hand_limit,
   no_undo,
   no_redo,
@@ -86,7 +85,15 @@ struct BattleResult {
   std::optional<std::array<std::size_t, 2>> rolls;
   std::size_t attacker_losses;
   std::size_t defender_losses;
+  std::size_t attacker_services_lost = 0;
+  std::size_t defender_services_lost = 0;
   bool operator==(const BattleResult &) const = default;
+};
+
+struct CompilationResult {
+  Module module;
+  std::size_t points;
+  bool operator==(const CompilationResult &) const = default;
 };
 
 enum class EventKind {
@@ -98,6 +105,7 @@ enum class EventKind {
   battle_started,
   interrupt_played,
   battle_result,
+  module_compiled,
 };
 
 struct LogEntry {
@@ -107,6 +115,7 @@ struct LogEntry {
   std::optional<MoveProcesses> move;
   std::optional<NodeId> battle_node;
   std::optional<BattleResult> battle_result;
+  std::optional<CompilationResult> compilation;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -121,6 +130,10 @@ struct PlayerView {
   std::vector<Card> hand;
   CampusBoard board;
   std::optional<BattlePrompt> battle;
+  std::array<std::size_t, 2> scores;
+  std::optional<Seat> winner;
+  ModuleCounts module_market;
+  std::array<ModuleCounts, 2> compiled_modules;
   bool can_draw;
   bool can_undo;
   bool can_redo;
@@ -164,6 +177,10 @@ private:
     std::vector<CardId> deck;
     std::vector<CardId> discard;
     CampusBoard board{};
+    std::array<std::size_t, 2> scores{};
+    std::optional<Seat> winner;
+    ModuleCounts module_market{};
+    std::array<ModuleCounts, 2> compiled_modules{};
     std::optional<PendingBattle> battle;
     bool drew_this_turn = false;
   };
@@ -176,6 +193,7 @@ private:
     std::optional<MoveProcesses> move = std::nullopt;
     std::optional<NodeId> battle_node = std::nullopt;
     std::optional<BattleResult> battle_result = std::nullopt;
+    std::optional<CompilationResult> compilation = std::nullopt;
   };
 
   struct Frame {
@@ -190,8 +208,13 @@ private:
     CommandStatus start_battle(Seat actor, NodeId node);
     CommandStatus respond_to_battle(Seat actor, const BattleResponse &response);
     void roll_battle(const BattlePrompt &prompt);
+    CommandStatus compile(Seat actor, const CompileModule &command);
+    void score(std::array<std::size_t, 2> points);
+    void refresh_services(Seat actor);
   };
 
+  MatchSession(std::uint32_t seed, std::uint32_t version);
+  std::uint32_t version_;
   std::uint32_t seed_;
   Revision revision_ = 0;
   std::size_t cursor_ = 0;

@@ -1,12 +1,39 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
 namespace sudo_game {
 
 using CardId = std::uint16_t;
+
+enum class Module {
+  network_interface,
+  ram,
+  debugger,
+  compiler,
+  exploit,
+  cpu,
+  cache,
+  count
+};
+
+constexpr std::size_t module_index(Module module) {
+  return static_cast<std::size_t>(module);
+}
+
+using ModuleCounts = std::array<std::size_t, module_index(Module::count)>;
+
+struct ModuleRecipe {
+  Module module;
+  std::string_view cost_suit;
+  std::size_t cost;
+  std::size_t points;
+  bool operator==(const ModuleRecipe &) const = default;
+};
 
 struct CardFace {
   std::string_view name;
@@ -18,10 +45,13 @@ struct CardFace {
 struct Card {
   CardId id;
   CardFace face;
+  std::optional<ModuleRecipe> recipe;
   bool operator==(const Card &) const = default;
 };
 
 std::span<const Card> two_player_base_deck();
 Card base_card(CardId id);
+std::string_view module_name(Module module);
+ModuleCounts starting_module_market();
 
 }  // namespace sudo_game

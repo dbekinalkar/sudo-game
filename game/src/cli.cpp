@@ -19,6 +19,11 @@ std::string render_view(const PlayerView &view) {
   std::ostringstream out;
   out << "Seat " << seat_number(view.viewer) << " | Turn: seat "
       << seat_number(view.active) << " | Revision: " << view.revision << '\n';
+  out << "Score (seat 1 / seat 2): " << view.scores[0] << " / "
+      << view.scores[1] << '\n';
+  if (view.winner) {
+    out << "Seat " << seat_number(*view.winner) << " won.\n";
+  }
   if (view.battle) {
     const auto &prompt = *view.battle;
     out << "Battle at " << campus_node(prompt.node).name
@@ -43,6 +48,11 @@ std::string render_view(const PlayerView &view) {
   for (const auto &card : view.hand) {
     out << "  " << card.id << "  ";
     write_card(out, card.face);
+    if (card.recipe) {
+      out << " | " << module_name(card.recipe->module)
+          << " | Compile: " << card.recipe->cost << " x "
+          << card.recipe->cost_suit;
+    }
     out << '\n';
   }
   return out.str();
@@ -52,7 +62,8 @@ std::string render_board(const PlayerView &view) {
   std::ostringstream out;
   out << "Campus | Processes: seat 1 / seat 2 | Open links\n";
   for (const auto &node : campus_nodes()) {
-    const auto &processes = view.board[node_index(node.id)];
+    const auto &state = view.board[node_index(node.id)];
+    const auto &processes = state.processes;
     out << node.name << ' ' << node.suit << " | " << processes[0] << " / "
         << processes[1] << " |";
     for (const auto &link : campus_links()) {
@@ -62,7 +73,35 @@ std::string render_board(const PlayerView &view) {
         out << ' ' << campus_node(link.first).name;
       }
     }
+    out << " | Slots:";
+    for (std::size_t index = 0; index < node.expansion_slots; ++index) {
+      const auto &slot = state.slots[index];
+      out << ' ';
+      if (const auto *service = std::get_if<Service>(&slot)) {
+        out << service_name(service->type) << " (seat "
+            << seat_number(service->owner)
+            << (service->activated ? ", activated)" : ")");
+      } else if (std::holds_alternative<AbandonedHost>(slot)) {
+        out << "Abandoned Host";
+      } else {
+        out << "open";
+      }
+    }
+    if (const auto ruler = state.ruler()) {
+      out << " | Ruled by seat " << seat_number(*ruler);
+    }
     out << '\n';
+  }
+  return out.str();
+}
+
+std::string render_market(const PlayerView &view) {
+  std::ostringstream out;
+  out << "Modules | Market / seat 1 / seat 2\n";
+  for (std::size_t index = 0; index < view.module_market.size(); ++index) {
+    out << module_name(static_cast<Module>(index)) << " | "
+        << view.module_market[index] << " / " << view.compiled_modules[0][index]
+        << " / " << view.compiled_modules[1][index] << '\n';
   }
   return out.str();
 }
@@ -93,6 +132,30 @@ std::optional<CardId> parse_card_id(std::string_view input) {
     return std::nullopt;
   }
   return card;
+}
+
+std::optional<CompileModule> parse_compile(std::string_view input) {
+  std::istringstream fields{std::string(input)};
+  std::string id;
+  if (!(fields >> id)) {
+    return std::nullopt;
+  }
+  const auto card = parse_card_id(id);
+  if (!card) {
+    return std::nullopt;
+  }
+  CompileModule command{*card, {}};
+  for (std::string name; fields >> name;) {
+    const auto node = find_campus_node(name);
+    if (!node) {
+      return std::nullopt;
+    }
+    command.nodes.push_back(*node);
+  }
+  if (command.nodes.empty()) {
+    return std::nullopt;
+  }
+  return command;
 }
 
 std::string render_log(const std::vector<LogEntry> &log) {
@@ -143,8 +206,20 @@ std::string render_log(const std::vector<LogEntry> &log) {
       }
       out << "Processes lost (attacker / defender): " << result.attacker_losses
           << " / " << result.defender_losses;
+      if (result.attacker_services_lost || result.defender_services_lost) {
+        out << " | Services lost (attacker / defender): "
+            << result.attacker_services_lost << " / "
+            << result.defender_services_lost;
+      }
       break;
     }
+    case EventKind::module_compiled:
+      out << "Seat " << seat_number(*entry.actor) << " compiled ";
+      write_card(out, *entry.card);
+      out << " for " << entry.compilation->points << " point"
+          << (entry.compilation->points == 1 ? "" : "s") << " and gained "
+          << module_name(entry.compilation->module);
+      break;
     }
     out << ".\n";
   }
@@ -179,6 +254,15 @@ std::string_view status_message(CommandStatus status) {
     return "Battle responses require an open prompt.";
   case CommandStatus::invalid_interrupt:
     return "Choose a matching Interrupt in your hand or enter pass.";
+  case CommandStatus::invalid_module:
+    return "Choose a module card from your hand.";
+  case CommandStatus::invalid_compilation_pieces:
+    return "Choose one ready compilation service for each cost icon, on a node "
+           "of the matching suit.";
+  case CommandStatus::module_unavailable:
+    return "That module is unavailable in the market.";
+  case CommandStatus::match_finished:
+    return "The match has a winner.";
   case CommandStatus::hand_limit:
     return "Discard down to five cards before ending the turn.";
   case CommandStatus::no_undo:
@@ -192,7 +276,8 @@ std::string_view status_message(CommandStatus status) {
 }  // namespace
 
 std::string_view cli_help() {
-  return "Commands: view, board, log, draw, discard CARD_ID, move FROM TO "
+  return "Commands: view, board, market, log, draw, discard CARD_ID, compile "
+         "CARD_ID NODE..., move FROM TO "
          "COUNT, battle NODE, interrupt CARD_ID, pass, end, undo, redo, help, "
          "quit\n";
 }
@@ -207,6 +292,9 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
   }
   if (input == "board") {
     return render_board(match.view_for(viewer));
+  }
+  if (input == "market") {
+    return render_market(match.view_for(viewer));
   }
   if (input == "log") {
     return render_log(match.log_for(viewer));
@@ -228,6 +316,14 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
       return "Usage: discard CARD_ID\n";
     }
     status = match.submit(viewer, expected, DiscardCard{*card});
+  } else if (input == "compile" || input.starts_with("compile ")) {
+    const auto command = input.starts_with("compile ")
+                             ? parse_compile(input.substr(8))
+                             : std::nullopt;
+    if (!command) {
+      return "Usage: compile CARD_ID NODE [NODE ...]\n";
+    }
+    status = match.submit(viewer, expected, *command);
   } else if (input == "move" || input.starts_with("move ")) {
     const auto move = parse_move(input);
     if (!move) {

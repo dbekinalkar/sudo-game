@@ -28,7 +28,7 @@ This writes `build/compile_commands.json`. Use the Conan preset above to provide
 
 ## Play the native prototype
 
-The current two-seat rules deal three cards each from a seeded Base deck with Monopolies removed. For this prototype, seat 1 starts with three processes at A1 and seat 2 starts with three at D3 on Campus. On your turn you can move, battle, draw once, discard cards, and end the turn with at most five cards in hand. Battles support processes, ordinary dice, and Interrupts. Faction setup and victory are later milestones.
+The current two-seat rules deal three cards each from a seeded Base deck with Monopolies removed. On Campus, seat 1 starts with three processes and a Build Server at A1. Seat 2 starts with three processes and a Mainframe at D3. Each turn allows movement, battle, module compilation, one draw, and discards. End the turn with at most five cards in hand. Full faction setup and scoring actions are later milestones.
 
 ### Single terminal
 
@@ -38,9 +38,11 @@ The current two-seat rules deal three cards each from a seeded Base deck with Mo
 
 Use `seat 1` and `seat 2` to switch views, `view` to list your hand and public counts, and `log` to read your seat's transcript. Use `draw`, `discard CARD_ID`, and `end` to play. Use `undo` and `redo` to navigate the match history. The shared terminal keeps its scrollback, so use separate terminals for private play.
 
-Use `board` to see node suits, process counts, and open links. With seed `42`, seat 1 goes first and can enter `move A1 A2 1`. You must have strictly more processes than the other seat at either endpoint before moving. Moves use ordinary links and appear in both seats' logs. The same commands work in connected clients.
+Use `board` to see node suits, open links, processes, and services. With seed `42`, seat 1 goes first and can enter `move A1 A2 1`. You must have more processes and services combined than the other seat at either endpoint before moving. Moves use ordinary links and appear in both seats' logs. The same commands work in connected clients.
 
-Use `battle NODE` when both seats have processes there. In one terminal, switch seats to answer each prompt. The defender always enters `pass` or `interrupt CARD_ID`. If they play an Interrupt, the attacker gets the same choice to counter or pass. Each accepted response gets its own history frame. Undo a response and submit it again to reproduce the same dice and losses. Use `log` to see the rolls and casualties.
+Use `battle NODE` when you have a process at a node with enemy pieces. In one terminal, switch seats to answer each prompt. The defender always enters `pass` or `interrupt CARD_ID`. If they play an Interrupt, the attacker gets the same choice to counter or pass. Hits remove processes before services, and removing an enemy service awards one point. Undo a response and submit it again to reproduce the same dice and losses. Use `log` to see the rolls and casualties.
+
+Use `market` to see shared module stock and both seats' compiled modules. With seed `74`, seat 1 can enter `compile 7 A1` to compile GCC. Compiling uses a ready service for each cost icon, consumes one module from the market, discards the card, and awards points. A Mainframe scores one point per module. Services refresh at the start of their owner's turn.
 
 ### Server and two clients
 

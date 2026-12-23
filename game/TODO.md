@@ -7,8 +7,8 @@ Work through one playable slice at a time. Check off a slice after its rule test
 - [x] Seed the Base deck and implement private hands, player-specific logs, and deterministic undo, redo, and resubmission.
 - [x] Run the same match in one terminal or through two connected CLI clients.
 - [x] Add Campus movement and process battles with mandatory defender and counter response windows.
-- [ ] Add Campus service slots, starter services, node control, and scoring for service losses.
-- [ ] Compile Base-deck modules using eligible services, a finite market, and the shared score track.
+- [x] Add Campus service slots, starter services, node control, and scoring for service losses.
+- [x] Compile Base-deck modules using eligible services, a finite market, and the shared score track.
 
 ## 2. First complete match
 

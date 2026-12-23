@@ -1,9 +1,12 @@
 #pragma once
 
+#include "seat.hpp"
+
 #include <array>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <variant>
 
 namespace sudo_game {
 
@@ -15,12 +18,38 @@ constexpr std::size_t node_index(NodeId node) {
 
 constexpr std::size_t campus_node_count = node_index(NodeId::count);
 using ProcessCounts = std::array<std::size_t, 2>;
-using CampusBoard = std::array<ProcessCounts, campus_node_count>;
+
+enum class ServiceType { build_server, mainframe };
+
+struct Service {
+  Seat owner;
+  ServiceType type;
+  bool activated = false;
+  bool operator==(const Service &) const = default;
+};
+
+struct AbandonedHost {
+  bool operator==(const AbandonedHost &) const = default;
+};
+
+using ExpansionSlot = std::variant<std::monostate, AbandonedHost, Service>;
+
+struct NodeState {
+  ProcessCounts processes{};
+  std::array<ExpansionSlot, 3> slots{};
+  std::optional<Seat> ruler() const;
+  bool occupied_by(Seat seat) const;
+  bool operator==(const NodeState &) const = default;
+};
+
+using CampusBoard = std::array<NodeState, campus_node_count>;
 
 struct CampusNode {
   NodeId id;
   std::string_view name;
   std::string_view suit;
+  std::size_t expansion_slots;
+  bool abandoned_host = false;
 };
 
 struct CampusLink {
@@ -33,5 +62,7 @@ const CampusNode &campus_node(NodeId node);
 std::span<const CampusLink> campus_links();
 std::optional<NodeId> find_campus_node(std::string_view name);
 bool campus_link_is_open(NodeId from, NodeId to);
+std::string_view service_name(ServiceType type);
+CampusBoard starting_campus(bool with_services);
 
 }  // namespace sudo_game

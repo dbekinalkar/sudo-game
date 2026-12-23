@@ -7,18 +7,18 @@ namespace {
 
 // Printed nodes and ordinary links from the Campus tables in design/MAPS.md.
 constexpr std::array<CampusNode, campus_node_count> nodes{{
-    {NodeId::a1, "A1", "Compute"},
-    {NodeId::a2, "A2", "Storage"},
-    {NodeId::a3, "A3", "Network"},
-    {NodeId::b1, "B1", "Network"},
-    {NodeId::b2, "B2", "Network"},
-    {NodeId::b3, "B3", "Compute"},
-    {NodeId::b4, "B4", "Compute"},
-    {NodeId::c1, "C1", "Storage"},
-    {NodeId::c2, "C2", "Storage"},
-    {NodeId::d1, "D1", "Storage"},
-    {NodeId::d2, "D2", "Compute"},
-    {NodeId::d3, "D3", "Network"},
+    {NodeId::a1, "A1", "Compute", 1},
+    {NodeId::a2, "A2", "Storage", 2},
+    {NodeId::a3, "A3", "Network", 1},
+    {NodeId::b1, "B1", "Network", 2},
+    {NodeId::b2, "B2", "Network", 2, true},
+    {NodeId::b3, "B3", "Compute", 2, true},
+    {NodeId::b4, "B4", "Compute", 2},
+    {NodeId::c1, "C1", "Storage", 3, true},
+    {NodeId::c2, "C2", "Storage", 2},
+    {NodeId::d1, "D1", "Storage", 2},
+    {NodeId::d2, "D2", "Compute", 2, true},
+    {NodeId::d3, "D3", "Network", 1},
 }};
 
 constexpr std::array<CampusLink, 18> links{{
@@ -43,6 +43,27 @@ constexpr std::array<CampusLink, 18> links{{
 }};
 
 }  // namespace
+
+std::optional<Seat> NodeState::ruler() const {
+  auto counts = processes;
+  for (const auto &slot : slots) {
+    if (const auto *service = std::get_if<Service>(&slot)) {
+      ++counts[seat_index(service->owner)];
+    }
+  }
+  if (counts[0] == counts[1]) {
+    return std::nullopt;
+  }
+  return counts[0] > counts[1] ? Seat::one : Seat::two;
+}
+
+bool NodeState::occupied_by(Seat seat) const {
+  return processes[seat_index(seat)] != 0 ||
+         std::ranges::any_of(slots, [seat](const ExpansionSlot &slot) {
+           const auto *service = std::get_if<Service>(&slot);
+           return service && service->owner == seat;
+         });
+}
 
 std::span<const CampusNode, campus_node_count> campus_nodes() {
   return nodes;
@@ -69,6 +90,28 @@ bool campus_link_is_open(NodeId from, NodeId to) {
     return (link.first == from && link.second == to) ||
            (link.first == to && link.second == from);
   });
+}
+
+std::string_view service_name(ServiceType type) {
+  return type == ServiceType::build_server ? "Build Server" : "Mainframe";
+}
+
+CampusBoard starting_campus(bool with_services) {
+  CampusBoard board{};
+  auto &first = board[node_index(NodeId::a1)];
+  auto &second = board[node_index(NodeId::d3)];
+  first.processes[0] = 3;
+  second.processes[1] = 3;
+  if (with_services) {
+    for (const auto &node : nodes) {
+      if (node.abandoned_host) {
+        board[node_index(node.id)].slots[0] = AbandonedHost{};
+      }
+    }
+    first.slots[0] = Service{Seat::one, ServiceType::build_server};
+    second.slots[0] = Service{Seat::two, ServiceType::mainframe};
+  }
+  return board;
 }
 
 }  // namespace sudo_game

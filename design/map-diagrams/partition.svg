@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 460" role="img" aria-labelledby="title desc">
+  <title id="title">Partition topology</title>
+  <desc id="desc">Node IDs, movement links, backbones and off-grid regions. Exact information and a visual key are in the adjacent map text.</desc>
+  <style>
+    text { font-family: "DejaVu Sans", sans-serif; text-anchor: middle; dominant-baseline: central; fill: #172835; }
+    .node { font-size: 16px; font-weight: bold; }
+    .suit { font-size: 11px; font-weight: bold; }
+    .region { font-size: 16px; font-weight: bold; paint-order: stroke; stroke: #f7faf9; stroke-width: 5px; stroke-linejoin: round; }
+    .note { font-size: 14px; font-weight: bold; fill: #32485d; }
+    .hub { font-size: 20px; font-weight: bold; fill: #513781; }
+  </style>
+  <rect width="760" height="460" rx="14" fill="#f9fbfc"/>
+  <polygon points="122,58 380,58 380,127" fill="#e4eff2"/>
+  <polygon points="58,196 122,58 380,127 380,196" fill="#edf4f2"/>
+  <polygon points="380,58 638,58 702,196" fill="#dbe9ed"/>
+  <polygon points="702,299 638,402 380,264 380,196 702,196" fill="#e4eff2"/>
+  <polygon points="638,402 380,402 380,264" fill="#edf4f2"/>
+  <polygon points="380,402 122,402 58,299" fill="#dbe9ed"/>
+  <polygon points="380,58 702,196 380,196 380,127" fill="#e4eff2"/>
+  <polygon points="380,402 58,299 58,196 380,196 380,264" fill="#edf4f2"/>
+  <line x1="122" y1="58" x2="380" y2="58" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="122" y1="58" x2="58" y2="196" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="122" y1="58" x2="380" y2="127" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="638" y1="58" x2="380" y2="58" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="638" y1="58" x2="702" y2="196" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="638" y1="402" x2="702" y2="299" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="638" y1="402" x2="380" y2="402" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="638" y1="402" x2="380" y2="264" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="122" y1="402" x2="380" y2="402" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="122" y1="402" x2="58" y2="299" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="380" y1="58" x2="702" y2="196" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="380" y1="58" x2="380" y2="127" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="702" y1="196" x2="702" y2="299" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="380" y1="402" x2="58" y2="299" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="380" y1="402" x2="380" y2="264" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="58" y1="299" x2="58" y2="196" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="380" y1="127" x2="380" y2="264" stroke="#223345" stroke-width="4" stroke-linecap="round"/>
+  <line x1="638" y1="58" x2="380" y2="127" stroke="#67449b" stroke-width="4" stroke-dasharray="8 6" stroke-linecap="round"/>
+  <line x1="380" y1="402" x2="380" y2="127" stroke="#67449b" stroke-width="4" stroke-dasharray="8 6" stroke-linecap="round"/>
+  <line x1="58" y1="196" x2="380" y2="127" stroke="#67449b" stroke-width="4" stroke-dasharray="8 6" stroke-linecap="round"/>
+  <line x1="702" y1="196" x2="58" y2="196" stroke="#f9fbfc" stroke-width="17" stroke-linecap="round"/>
+  <line x1="702" y1="196" x2="58" y2="196" stroke="#57402d" stroke-width="7" stroke-linecap="round"/>
+  <line x1="702" y1="299" x2="58" y2="299" stroke="#f9fbfc" stroke-width="17" stroke-linecap="round"/>
+  <line x1="702" y1="299" x2="58" y2="299" stroke="#16748a" stroke-width="11" stroke-linecap="round"/>
+  <line x1="702" y1="299" x2="58" y2="299" stroke="#f4fcff" stroke-width="3" stroke-linecap="round"/>
+  <text x="294" y="81" class="region">F1</text>
+  <text x="217" y="143" class="region">F2</text>
+  <text x="573" y="104" class="region">F3</text>
+  <text x="560" y="272" class="region">F4</text>
+  <text x="466" y="356" class="region">F5</text>
+  <text x="187" y="368" class="region">F6</text>
+  <text x="487" y="150" class="region">F7</text>
+  <text x="237" y="276" class="region">F8</text>
+  <circle cx="122" cy="58" r="29" fill="#f9fbfc" stroke="#526478" stroke-width="1.5"/>
+  <circle cx="122" cy="58" r="23" fill="#eef2f6" stroke="#526478" stroke-width="3"/>
+  <text x="122" y="53" class="node">1</text>
+  <text x="122" y="69" class="suit">?</text>
+  <circle cx="638" cy="58" r="29" fill="#f9fbfc" stroke="#526478" stroke-width="1.5"/>
+  <circle cx="638" cy="58" r="23" fill="#eef2f6" stroke="#526478" stroke-width="3"/>
+  <text x="638" y="53" class="node">2</text>
+  <text x="638" y="69" class="suit">?</text>
+  <circle cx="638" cy="402" r="29" fill="#f9fbfc" stroke="#526478" stroke-width="1.5"/>
+  <circle cx="638" cy="402" r="23" fill="#eef2f6" stroke="#526478" stroke-width="3"/>
+  <text x="638" y="397" class="node">3</text>
+  <text x="638" y="413" class="suit">?</text>
+  <circle cx="122" cy="402" r="29" fill="#f9fbfc" stroke="#526478" stroke-width="1.5"/>
+  <circle cx="122" cy="402" r="23" fill="#eef2f6" stroke="#526478" stroke-width="3"/>
+  <text x="122" y="397" class="node">4</text>
+  <text x="122" y="413" class="suit">?</text>
+  <circle cx="380" cy="58" r="23" fill="#eef2f6" stroke="#526478" stroke-width="3"/>
+  <text x="380" y="53" class="node">5</text>
+  <text x="380" y="69" class="suit">?</text>
+  <circle cx="702" cy="196" r="23" fill="#eef2f6" stroke="#526478" stroke-width="3"/>
+  <text x="702" y="191" class="node">6</text>
+  <text x="702" y="207" class="suit">?</text>
+  <circle cx="702" cy="299" r="23" fill="#eef2f6" stroke="#526478" stroke-width="3"/>
+  <text x="702" y="294" class="node">7</text>
+  <text x="702" y="310" class="suit">?</text>
+  <circle cx="380" cy="402" r="23" fill="#eef2f6" stroke="#526478" stroke-width="3"/>
+  <text x="380" y="397" class="node">8</text>
+  <text x="380" y="413" class="suit">?</text>
+  <circle cx="58" cy="299" r="23" fill="#eef2f6" stroke="#526478" stroke-width="3"/>
+  <text x="58" y="294" class="node">9</text>
+  <text x="58" y="310" class="suit">?</text>
+  <circle cx="58" cy="196" r="23" fill="#eef2f6" stroke="#526478" stroke-width="3"/>
+  <text x="58" y="191" class="node">10</text>
+  <text x="58" y="207" class="suit">?</text>
+  <circle cx="380" cy="127" r="23" fill="#eef2f6" stroke="#526478" stroke-width="3"/>
+  <text x="380" y="122" class="node">11</text>
+  <text x="380" y="138" class="suit">?</text>
+  <circle cx="380" cy="264" r="23" fill="#eef2f6" stroke="#526478" stroke-width="3"/>
+  <text x="380" y="259" class="node">12</text>
+  <text x="380" y="275" class="suit">?</text>
+</svg>

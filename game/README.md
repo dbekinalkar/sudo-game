@@ -8,10 +8,19 @@ Use a C++20 compiler, CMake 3.23 or newer, Ninja, and Conan 2 (verified with 2.3
 conan install . -of build/native -pr:b default -pr:h default -s:h build_type=Debug -s:h compiler.cppstd=20 --build=missing
 cmake --preset native-debug
 cmake --build --preset native-debug
-ctest --preset native-debug --output-on-failure
+ctest --preset native-debug --output-on-failure --no-tests=error
 ```
 
 The native executable is `build/native/build/Debug/sudo_game` (`sudo_game.exe` on Windows). Add portable game logic to `sudo_game_core` and Catch2 tests to `tests/`. Keep `.hpp` files alongside their corresponding `.cpp` files. Keep platform code in the application target so the same core builds for native and web.
+
+For a standalone build or an editor compilation database, run:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build build
+```
+
+This writes `build/compile_commands.json`. Use the Conan preset above to provide Catch2 and run the tests.
 
 ## Build for the browser
 

@@ -35,6 +35,30 @@ struct ModuleRecipe {
   bool operator==(const ModuleRecipe &) const = default;
 };
 
+enum class Effect {
+  firewall,
+  data_synchronization,
+  brute_force,
+  process_migration,
+  packet_sniffer,
+  cron_job,
+  compute_failure,
+  data_corruption,
+  network_outage,
+  root_privileges,
+  intrusion_prevention,
+  sandbox,
+  data_exfiltration,
+  garbage_collection,
+};
+
+struct EffectRecipe {
+  Effect effect;
+  std::array<std::string_view, 4> icons;
+  bool persistent = true;
+  bool operator==(const EffectRecipe &) const = default;
+};
+
 struct CardFace {
   std::string_view name;
   std::string_view suit;
@@ -46,6 +70,7 @@ struct Card {
   CardId id;
   CardFace face;
   std::optional<ModuleRecipe> recipe;
+  std::optional<EffectRecipe> effect;
   bool operator==(const Card &) const = default;
 };
 

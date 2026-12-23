@@ -125,6 +125,14 @@ std::string render_view(const PlayerView &view) {
     write_card(out, *view.top_discard);
     out << '\n';
   }
+  for (std::size_t seat = 0; seat < view.play_areas.size(); ++seat) {
+    if (view.play_areas[seat].empty())
+      continue;
+    out << "Seat " << seat + 1 << " compiled effects:";
+    for (const auto &card : view.play_areas[seat])
+      out << ' ' << card.id << '=' << card.face.name;
+    out << '\n';
+  }
   out << "Your hand:\n";
   for (const auto &card : view.hand) {
     out << "  " << card.id << "  ";
@@ -133,6 +141,12 @@ std::string render_view(const PlayerView &view) {
       out << " | " << module_name(card.recipe->module)
           << " | Compile: " << card.recipe->cost << " x "
           << card.recipe->cost_suit;
+    }
+    if (card.effect) {
+      out << " | Compile:";
+      for (const auto icon : card.effect->icons)
+        if (!icon.empty())
+          out << ' ' << icon;
     }
     out << '\n';
   }
@@ -511,6 +525,17 @@ std::string render_log(const std::vector<LogEntry> &log) {
       out << "IBM chose the " << operator_name(*entry.system_operator)
           << " operator";
       break;
+    case EventKind::effect_compiled:
+    case EventKind::effect_used:
+      out << "Seat " << seat_number(*entry.actor)
+          << (entry.kind == EventKind::effect_compiled ? " compiled "
+                                                       : " used ");
+      write_card(out, *entry.card);
+      break;
+    case EventKind::private_card:
+      out << "Private card: ";
+      write_card(out, *entry.card);
+      break;
     }
     out << ".\n";
   }
@@ -588,6 +613,9 @@ std::string_view status_message(CommandStatus status) {
     return "IBM must choose an available operator after System ABEND.";
   case CommandStatus::cold_start_required:
     return "IBM must place its Cold Start pieces at an eligible node.";
+  case CommandStatus::invalid_effect:
+    return "That card effect is unavailable in the current state or timing "
+           "window.";
   case CommandStatus::invalid_compilation_pieces:
     return "Choose one ready compilation service for each cost icon, on a node "
            "of the matching suit.";
@@ -690,6 +718,21 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     if (!card)
       return "Usage: admin CARD_ID\n";
     status = match.submit(viewer, expected, RunAsAdministrator{*card});
+  } else if (input.starts_with("use ")) {
+    std::istringstream fields{std::string(input.substr(4))};
+    std::string id, target, extra;
+    if (!(fields >> id))
+      return "Usage: use CARD_ID [NODE]\n";
+    const auto card = parse_card_id(id);
+    if (!card)
+      return "Usage: use CARD_ID [NODE]\n";
+    std::optional<NodeId> node;
+    if (fields >> target) {
+      node = find_campus_node(target);
+      if (!node || fields >> extra)
+        return "Usage: use CARD_ID [NODE]\n";
+    }
+    status = match.submit(viewer, expected, UseEffect{*card, node});
   } else if (input.starts_with("build ")) {
     const auto build = parse_build(input.substr(6));
     if (!build)

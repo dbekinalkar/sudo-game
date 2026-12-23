@@ -20,6 +20,9 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Handle battle losses of license and HQ tokens with the correct casualty choices.
 - [x] Implement IBM's jobs, Mainframe Priority, System ABEND, and Sync scoring.
 - [ ] Implement the remaining Base effects and complete a match through victory in both CLI modes.
+  - [x] Add typed Base effect costs, persistent play areas, and private Packet Sniffer inspection.
+  - [ ] Verify the remaining Init and Run effects, add phase-start and battle effect windows, and implement immediate card effects.
+  - [ ] Play a seeded Standard match to victory in the standalone and connected CLIs.
 
 ## 3. Expand the rules and clients
 

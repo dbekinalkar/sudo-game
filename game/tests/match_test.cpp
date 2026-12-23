@@ -934,3 +934,44 @@ TEST_CASE("IBM Cold Start replaces a lost Mainframe before Run") {
   REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
   CHECK(match.view_for(Seat::two).turn->phase == Phase::run);
 }
+
+TEST_CASE(
+    "Compiled Packet Sniffer reveals the other hand only in the viewer's log") {
+  MatchSession match(18, MatchMode::standard);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  REQUIRE(submit(Seat::one,
+                 SetupCommand{MicrosoftSetup{
+                     NodeId::a1, {NodeId::a1, NodeId::a2, NodeId::b1}}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two,
+                 SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::one, CompileModule{19, {NodeId::a2}}) ==
+          CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).play_areas[0] == std::vector{base_card(19)});
+  CHECK(match.view_for(Seat::two).discard_size == 0);
+
+  const auto before = match.log_for(Seat::one);
+  const auto opponent_before = match.log_for(Seat::two);
+  const auto opponent_hand = match.view_for(Seat::two).hand;
+  REQUIRE(submit(Seat::one, UseEffect{19, {}}) == CommandStatus::accepted);
+  const auto after = match.log_for(Seat::one);
+  const auto opponent_after = match.log_for(Seat::two);
+  CHECK(after.size() == before.size() + 1 + opponent_hand.size());
+  CHECK(opponent_after.size() == opponent_before.size() + 1);
+  CHECK(opponent_after.back().kind == EventKind::effect_used);
+  for (std::size_t index = 0; index < opponent_hand.size(); ++index) {
+    const auto &entry = after.at(before.size() + 1 + index);
+    CHECK(entry.kind == EventKind::private_card);
+    CHECK(entry.card == opponent_hand[index].face);
+  }
+  CHECK(submit(Seat::one, UseEffect{19, {}}) == CommandStatus::invalid_effect);
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  CHECK(match.log_for(Seat::one) == before);
+  REQUIRE(submit(Seat::one, UseEffect{19, {}}) == CommandStatus::accepted);
+  CHECK(match.log_for(Seat::one) == after);
+  CHECK(match.log_for(Seat::two) == opponent_after);
+}

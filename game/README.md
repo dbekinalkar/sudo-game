@@ -62,6 +62,8 @@ If battle hits leave a choice after process losses, the seat taking hits uses `c
 
 IBM uses `submit CARD_ID recruit|move|battle|build` in Init. If Cold Start is required, use `cold-start NODE` at one of the listed nodes. After any Run compilation, enter `end` to start jobs. Use `jobs` to see the columns and `job INDEX NODE` for Recruit, Battle, or Build. For Move, use `job INDEX FROM TO COUNT`. Indices start at 1 in the current column. If a job has no legal target, `job INDEX` triggers System ABEND. Use `operator NAME` to replace the retired Operator and enter Sync.
 
+Persistent Base effects appear in the public play area after compilation. Use `use CARD_ID [NODE]` for supported effects. Packet Sniffer adds the inspected cards only to the inspecting seat's log.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

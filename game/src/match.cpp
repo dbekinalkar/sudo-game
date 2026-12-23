@@ -15,7 +15,8 @@ constexpr std::uint32_t phase_record_version = 6;
 constexpr std::uint32_t microsoft_record_version = 7;
 constexpr std::uint32_t license_record_version = 8;
 constexpr std::uint32_t casualty_record_version = 9;
-constexpr std::uint32_t record_version = 10;
+constexpr std::uint32_t ibm_record_version = 10;
+constexpr std::uint32_t record_version = 11;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -234,6 +235,16 @@ MatchSession::Frame::respond_to_battle(Seat actor,
 
   auto &node = state.board[node_index(prompt.node)];
   const InterruptContinuation continuation{prompt, *pending.defender_interrupt};
+  const bool sandbox =
+      state.base_effects &&
+      std::ranges::any_of(
+          state.play_areas[seat_index(prompt.attacker)], [](CardId card) {
+            return base_card(card).effect->effect == Effect::sandbox;
+          });
+  if (sandbox) {
+    finish_interrupt(continuation);
+    return CommandStatus::accepted;
+  }
   if (state.manual_casualties) {
     std::array<std::size_t, 2> hits{};
     hits[seat_index(prompt.attacker)] = 2;
@@ -280,6 +291,7 @@ void MatchSession::Frame::refresh_services(Seat actor) {
 
 void MatchSession::Frame::start_turn() {
   state.turn = StandardTurn{};
+  state.used_effects[seat_index(state.active)].clear();
   refresh_services(state.active);
   events.push_back(
       {.kind = EventKind::turn_started, .actor = state.active, .card = {}});
@@ -320,6 +332,8 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
                            : CommandStatus::choose_init_licenses;
   if (giving_licenses)
     return CommandStatus::wrong_phase;
+  if (std::holds_alternative<UseEffect>(command))
+    return CommandStatus::accepted;
   if (std::holds_alternative<EndTurn>(command) ||
       std::holds_alternative<BattleResponse>(command) ||
       std::holds_alternative<RestoreResponse>(command) ||
@@ -440,23 +454,49 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   if (card == hand.end()) {
     return CommandStatus::card_not_in_hand;
   }
-  const auto recipe = base_card(*card).recipe;
-  if (!recipe) {
-    return CommandStatus::invalid_module;
+  const auto definition = base_card(*card);
+  const auto recipe = definition.recipe;
+  std::array<std::string_view, 4> icons{};
+  if (recipe) {
+    if (state.module_market[module_index(recipe->module)] == 0)
+      return CommandStatus::module_unavailable;
+    std::fill_n(icons.begin(), recipe->cost, recipe->cost_suit);
+  } else {
+    if (!state.base_effects || !definition.effect)
+      return CommandStatus::invalid_module;
+    switch (definition.effect->effect) {
+    case Effect::packet_sniffer:
+    case Effect::root_privileges:
+    case Effect::sandbox:
+    case Effect::data_exfiltration:
+    case Effect::garbage_collection:
+      break;
+    default:
+      return CommandStatus::invalid_effect;
+    }
+    const auto &zone = state.play_areas[seat_index(actor)];
+    if (std::ranges::any_of(zone, [&](CardId id) {
+          return base_card(id).face.name == definition.face.name;
+        }))
+      return CommandStatus::invalid_effect;
+    icons = definition.effect->icons;
   }
-  auto &available = state.module_market[module_index(recipe->module)];
-  if (available == 0) {
-    return CommandStatus::module_unavailable;
-  }
-  if (command.nodes.size() != recipe->cost) {
+  const auto cost =
+      std::ranges::count_if(icons, [](auto icon) { return !icon.empty(); });
+  if (command.nodes.size() != static_cast<std::size_t>(cost)) {
     return CommandStatus::invalid_compilation_pieces;
   }
   std::vector<Service *> selected;
   for (const auto node : command.nodes) {
-    if (node_index(node) >= state.board.size() ||
-        campus_node(node).suit != recipe->cost_suit) {
+    if (node_index(node) >= state.board.size()) {
       return CommandStatus::invalid_compilation_pieces;
     }
+    auto icon = std::ranges::find(icons, campus_node(node).suit);
+    if (icon == icons.end())
+      icon = std::ranges::find(icons, "Any");
+    if (icon == icons.end())
+      return CommandStatus::invalid_compilation_pieces;
+    *icon = {};
     auto &slots = state.board[node_index(node)].slots;
     auto slot = std::ranges::find_if(slots, [&](ExpansionSlot &candidate) {
       auto *service = std::get_if<Service>(&candidate);
@@ -474,7 +514,14 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   for (auto *service : selected) {
     service->activated = true;
   }
-  --available;
+  if (!recipe) {
+    state.play_areas[seat_index(actor)].push_back(*card);
+    events.push_back(
+        {.kind = EventKind::effect_compiled, .actor = actor, .card = *card});
+    hand.erase(card);
+    return CommandStatus::accepted;
+  }
+  --state.module_market[module_index(recipe->module)];
   ++state.compiled_modules[seat_index(actor)][module_index(recipe->module)];
   const bool compiler_operator =
       state.standard && state.standard->ibm &&
@@ -494,6 +541,85 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   hand.erase(card);
   refill_deck();
   return CommandStatus::accepted;
+}
+
+CommandStatus MatchSession::Frame::use_effect(Seat actor,
+                                              const UseEffect &command) {
+  const auto seat = seat_index(actor);
+  const auto rival = seat_index(opponent(actor));
+  auto &play_area = state.play_areas[seat];
+  const auto card = std::ranges::find(play_area, command.card);
+  auto &used = state.used_effects[seat];
+  if (card == play_area.end() ||
+      std::ranges::find(used, command.card) != used.end())
+    return CommandStatus::invalid_effect;
+  const auto effect = base_card(*card).effect->effect;
+  const auto announce = [&] {
+    events.push_back(
+        {.kind = EventKind::effect_used, .actor = actor, .card = *card});
+  };
+  const auto privately_show = [&](Seat viewer, CardId shown) {
+    events.push_back({EventKind::private_card, actor, shown, viewer});
+  };
+  switch (effect) {
+  case Effect::packet_sniffer:
+    if (state.turn->phase != Phase::run || command.node)
+      return CommandStatus::invalid_effect;
+    announce();
+    for (const auto shown : state.hands[rival])
+      privately_show(actor, shown);
+    used.push_back(*card);
+    return CommandStatus::accepted;
+  case Effect::root_privileges: {
+    if (state.turn->phase != Phase::init || command.node)
+      return CommandStatus::invalid_effect;
+    announce();
+    std::array<std::size_t, 2> points{};
+    points[seat] =
+        std::ranges::count_if(state.board, [&](const NodeState &node) {
+          return node.ruler(state.ibm_queue.has_value()) == actor;
+        });
+    score(points);
+    state.discard.push_back(*card);
+    play_area.erase(card);
+    refill_deck();
+    return CommandStatus::accepted;
+  }
+  case Effect::data_exfiltration: {
+    auto &other_hand = state.hands[rival];
+    if (state.turn->phase != Phase::init || command.node || other_hand.empty())
+      return CommandStatus::invalid_effect;
+    announce();
+    const auto index = bounded_draw(random, other_hand.size());
+    const auto taken = other_hand[index];
+    state.hands[seat].push_back(taken);
+    other_hand.erase(other_hand.begin() + index);
+    privately_show(actor, taken);
+    privately_show(opponent(actor), taken);
+    std::array<std::size_t, 2> points{};
+    points[rival] = 1;
+    score(points);
+    used.push_back(*card);
+    return CommandStatus::accepted;
+  }
+  case Effect::garbage_collection: {
+    if (state.turn->phase != Phase::run || !command.node ||
+        state.deck.empty() || node_index(*command.node) >= state.board.size())
+      return CommandStatus::invalid_effect;
+    auto &processes = state.board[node_index(*command.node)].processes[seat];
+    if (processes == 0)
+      return CommandStatus::invalid_effect;
+    announce();
+    --processes;
+    draw(actor);
+    if (actor == Seat::one)
+      queue_restore(*command.node, 1);
+    used.push_back(*card);
+    return CommandStatus::accepted;
+  }
+  default:
+    return CommandStatus::invalid_effect;
+  }
 }
 
 MatchSession::MatchSession(std::uint32_t seed, MatchMode mode)
@@ -517,8 +643,9 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     initial.state.faction_actions = version >= microsoft_record_version;
     initial.state.interactive_licenses = version >= license_record_version;
     initial.state.manual_casualties = version >= casualty_record_version;
-    if (version >= record_version)
+    if (version >= ibm_record_version)
       initial.state.ibm_queue.emplace();
+    initial.state.base_effects = version >= record_version;
   }
   for (const auto &card : two_player_base_deck()) {
     initial.state.deck.push_back(card.id);
@@ -560,6 +687,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.turn,
       state.ibm_queue ? std::optional{frames_[cursor_].view_ibm_queue()}
                       : std::nullopt,
+      {},
       !state.turn && (!state.standard || !state.standard->waiting) &&
           !state.winner && !state.battle && viewer == state.active &&
           !state.drew_this_turn && !state.deck.empty(),
@@ -572,6 +700,10 @@ PlayerView MatchSession::view_for(Seat viewer) const {
   for (const auto card : state.hands.at(seat_index(viewer))) {
     view.hand.push_back(base_card(card));
   }
+  for (std::size_t seat = 0; seat < state.play_areas.size(); ++seat) {
+    for (const auto card : state.play_areas[seat])
+      view.play_areas[seat].push_back(base_card(card));
+  }
   return view;
 }
 
@@ -579,6 +711,8 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
   std::vector<LogEntry> log;
   for (std::size_t index = 0; index <= cursor_; ++index) {
     for (const auto &event : frames_[index].events) {
+      if (event.kind == EventKind::private_card && event.card_viewer != viewer)
+        continue;
       LogEntry entry{
           event.kind,           event.actor,       {},
           event.move,           event.battle_node, event.battle_result,
@@ -615,6 +749,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *run_job = std::get_if<RunIbmJob>(&command);
   const auto *cold_start = std::get_if<ColdStart>(&command);
   const auto *ibm_operator = std::get_if<ChooseIbmOperator>(&command);
+  const auto *use_effect = std::get_if<UseEffect>(&command);
   const auto waiting =
       current.state.standard ? current.state.standard->waiting : std::nullopt;
   if (waiting && !setup)
@@ -623,6 +758,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::invalid_setup;
   if (licenses && !current.state.turn)
     return CommandStatus::wrong_phase;
+  if (use_effect && (!current.state.turn || !current.state.base_effects))
+    return CommandStatus::invalid_effect;
   if ((submit_job || run_job || cold_start || ibm_operator) &&
       (!current.state.turn || !current.state.ibm_queue || actor != Seat::two))
     return CommandStatus::wrong_phase;
@@ -681,6 +818,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     } else if (!state.standard->waiting) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
+  } else if (use_effect) {
+    const auto status = next.use_effect(actor, *use_effect);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (casualties) {
     const auto status = next.choose_casualties(*casualties);
     if (status != CommandStatus::accepted)
@@ -830,6 +971,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != microsoft_record_version &&
        record.version != license_record_version &&
        record.version != casualty_record_version &&
+       record.version != ibm_record_version &&
        record.version != record_version) ||
       (record.mode != MatchMode::prototype &&
        (record.mode != MatchMode::standard ||

@@ -1,6 +1,6 @@
 # SUDO Implementation Design
 
-This plan applies the [game framework](FRAMEWORK.md) to the [SUDO rulebook](../design/README.md). The C++ scaffold currently contains a title and a smoke test. The first playable target is a two-player Standard Setup game on Campus with the Base deck, Microsoft, and IBM. Those factions meet the recommended two-player Reach of 17 and exercise both flexible actions and a fixed job queue. [Standard Setup and Reach](../design/LAW.md#law-95)
+This plan applies the [game framework](FRAMEWORK.md) to the [SUDO rulebook](../design/README.md). The native prototype implements the card-draw loop, projected log, and history in local and two-client CLI modes. The first complete match target is a two-player Standard Setup game on Campus with the Base deck, Microsoft, and IBM. Those factions meet the recommended two-player Reach of 17 and exercise both flexible actions and a fixed job queue. [Standard Setup and Reach](../design/LAW.md#law-95)
 
 ## How the rules become software
 

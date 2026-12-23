@@ -25,6 +25,34 @@ cmake --build build
 
 This writes `build/compile_commands.json`. Use the Conan preset above to provide Catch2 and run the tests.
 
+## Play the native prototype
+
+The current two-seat rules deal three cards each from a seeded Base deck with Monopolies removed. On your turn you can draw once, discard cards, and pass the turn with at most five cards in hand. Board play, faction actions, and victory are later milestones.
+
+### Single terminal
+
+```sh
+./build/native/build/Debug/sudo_game local 42
+```
+
+Use `seat 1` and `seat 2` to switch views, `view` to list your hand and public counts, and `log` to read your seat's transcript. Use `draw`, `discard CARD_ID`, and `end` to play. Use `undo` and `redo` to navigate the match history. The shared terminal keeps its scrollback, so use separate terminals for private play.
+
+### Server and two clients
+
+Use the native Conan build, which supplies Asio. Start the server in one terminal:
+
+```sh
+./build/native/build/Debug/sudo_game serve 7777 42
+```
+
+Run this in each of two other terminals:
+
+```sh
+./build/native/build/Debug/sudo_game connect 7777
+```
+
+The server listens on IPv4 loopback. The first two connections claim seats for the lifetime of the match. Each client receives only its own hand and log projection, and seat 1 has the history controls. Use `view` or `log` to refresh after the other seat acts. Restart the server for a new match or after a seat disconnects. Omitting the seed in either local or server mode chooses one automatically.
+
 ## Editor and formatting
 
 The repository's `.clang-format` defines the style used by clangd and the standalone formatter. The native configure command above generates a compile database that includes the tests.

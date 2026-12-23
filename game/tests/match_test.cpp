@@ -81,6 +81,11 @@ TEST_CASE("A match record restores the cursor and redo outcomes") {
   CHECK(restored->view_for(Seat::one).hand.back() == drawn);
   CHECK_FALSE(restored->log_for(Seat::two).back().card);
 
+  record.version = 1;
+  auto legacy = MatchSession::replay(record);
+  REQUIRE(legacy);
+  CHECK(legacy->log_for(Seat::one) == original.log_for(Seat::one));
+
   record.commands.front().actor = Seat::two;
   CHECK_FALSE(MatchSession::replay(record));
 }
@@ -117,4 +122,79 @@ TEST_CASE("A draw can reshuffle in one reversible frame") {
           CommandStatus::accepted);
   CHECK(match.log_for(actor) == reshuffled_log);
   CHECK_FALSE(match.view_for(actor).can_redo);
+}
+
+TEST_CASE("A Campus move is public and reversible") {
+  MatchSession match(42);
+  const auto initial = match.view_for(Seat::one).board;
+  const auto initial_log = match.log_for(Seat::two);
+  const MoveProcesses move{NodeId::a1, NodeId::a2, 1};
+  REQUIRE(match.submit(Seat::one, 0, move) == CommandStatus::accepted);
+
+  const auto board = match.view_for(Seat::one).board;
+  CHECK(board[node_index(NodeId::a1)] == ProcessCounts{2, 0});
+  CHECK(board[node_index(NodeId::a2)] == ProcessCounts{1, 0});
+  CHECK(board == match.view_for(Seat::two).board);
+  const auto log = match.log_for(Seat::two);
+  CHECK(log.back() == match.log_for(Seat::one).back());
+  CHECK(log.back().kind == EventKind::moved);
+  CHECK(log.back().move == move);
+
+  REQUIRE(match.undo(1) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).board == initial);
+  CHECK(match.log_for(Seat::two) == initial_log);
+
+  auto restored = MatchSession::replay(match.record());
+  REQUIRE(restored);
+  CHECK(restored->view_for(Seat::one).board == initial);
+  REQUIRE(restored->redo(restored->revision()) == CommandStatus::accepted);
+  CHECK(restored->view_for(Seat::one).board == board);
+  CHECK(restored->log_for(Seat::two) == log);
+
+  auto legacy = match.record();
+  legacy.version = 1;
+  CHECK_FALSE(MatchSession::replay(legacy));
+
+  REQUIRE(match.redo(2) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).board == board);
+  CHECK(match.log_for(Seat::two) == log);
+}
+
+TEST_CASE("Campus rejects invalid movement without changing the match") {
+  MatchSession match(42);
+  const auto initial = match.view_for(Seat::one);
+  const auto log = match.log_for(Seat::two);
+  CHECK(match.submit(Seat::two, 0, MoveProcesses{NodeId::d3, NodeId::c1, 1}) ==
+        CommandStatus::wrong_turn);
+  CHECK(match.submit(Seat::one, 1, MoveProcesses{NodeId::a1, NodeId::a2, 1}) ==
+        CommandStatus::stale_revision);
+  CHECK(match.submit(Seat::one, 0, MoveProcesses{NodeId::a1, NodeId::a3, 1}) ==
+        CommandStatus::move_requires_link);
+  CHECK(match.submit(Seat::one, 0, MoveProcesses{NodeId::b2, NodeId::c1, 1}) ==
+        CommandStatus::move_requires_link);
+  CHECK(match.submit(Seat::one, 0, MoveProcesses{NodeId::a1, NodeId::a2, 0}) ==
+        CommandStatus::invalid_process_count);
+  CHECK(match.submit(Seat::one, 0, MoveProcesses{NodeId::a1, NodeId::a2, 4}) ==
+        CommandStatus::invalid_process_count);
+  CHECK(match.view_for(Seat::one) == initial);
+  CHECK(match.log_for(Seat::two) == log);
+}
+
+TEST_CASE("A Campus move can use control at either end of an ordinary link") {
+  MatchSession match(42);
+  const auto move = [&](NodeId from, NodeId to, std::size_t count) {
+    return match.submit(Seat::one, match.revision(),
+                        MoveProcesses{from, to, count});
+  };
+
+  REQUIRE(move(NodeId::a1, NodeId::b2, 3) == CommandStatus::accepted);
+  REQUIRE(move(NodeId::b2, NodeId::b3, 3) == CommandStatus::accepted);
+  REQUIRE(move(NodeId::b3, NodeId::c1, 3) == CommandStatus::accepted);
+  REQUIRE(move(NodeId::c1, NodeId::d3, 1) == CommandStatus::accepted);
+  CHECK(move(NodeId::d3, NodeId::d2, 1) == CommandStatus::move_requires_rule);
+  REQUIRE(move(NodeId::d3, NodeId::c1, 1) == CommandStatus::accepted);
+  REQUIRE(move(NodeId::c1, NodeId::d3, 3) == CommandStatus::accepted);
+  CHECK(move(NodeId::d3, NodeId::c1, 1) == CommandStatus::move_requires_rule);
+  CHECK(match.view_for(Seat::two).board[node_index(NodeId::d3)] ==
+        ProcessCounts{3, 3});
 }

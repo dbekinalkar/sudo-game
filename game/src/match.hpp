@@ -1,5 +1,6 @@
 #pragma once
 
+#include "campus.hpp"
 #include "cards.hpp"
 
 #include <array>
@@ -21,9 +22,15 @@ struct DrawCard {};
 struct DiscardCard {
   CardId card;
 };
+struct MoveProcesses {
+  NodeId from;
+  NodeId to;
+  std::size_t count;
+  bool operator==(const MoveProcesses &) const = default;
+};
 struct EndTurn {};
 
-using Command = std::variant<DrawCard, DiscardCard, EndTurn>;
+using Command = std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn>;
 
 struct PlayedCommand {
   Seat actor;
@@ -37,17 +44,21 @@ enum class CommandStatus {
   already_drew,
   empty_deck,
   card_not_in_hand,
+  move_requires_link,
+  invalid_process_count,
+  move_requires_rule,
   hand_limit,
   no_undo,
   no_redo,
 };
 
-enum class EventKind { drew, discarded, reshuffled, turn_started };
+enum class EventKind { drew, discarded, reshuffled, moved, turn_started };
 
 struct LogEntry {
   EventKind kind;
   std::optional<Seat> actor;
   std::optional<CardFace> card;
+  std::optional<MoveProcesses> move;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -60,6 +71,7 @@ struct PlayerView {
   std::size_t discard_size;
   std::optional<CardFace> top_discard;
   std::vector<Card> hand;
+  CampusBoard board;
   bool can_draw;
   bool can_undo;
   bool can_redo;
@@ -97,6 +109,7 @@ private:
     std::array<std::vector<CardId>, 2> hands;
     std::vector<CardId> deck;
     std::vector<CardId> discard;
+    CampusBoard board{};
     bool drew_this_turn = false;
   };
 
@@ -105,6 +118,7 @@ private:
     std::optional<Seat> actor;
     std::optional<CardId> card;
     std::optional<Seat> card_viewer = std::nullopt;
+    std::optional<MoveProcesses> move = std::nullopt;
   };
 
   struct Frame {
@@ -115,6 +129,7 @@ private:
 
     void draw(Seat actor);
     void refill_deck();
+    CommandStatus move(Seat actor, const MoveProcesses &command);
   };
 
   std::uint32_t seed_;

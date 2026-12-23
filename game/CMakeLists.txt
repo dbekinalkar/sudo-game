@@ -3,7 +3,7 @@ project(SudoGame LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_library(sudo_game_core STATIC src/cards.cpp src/game.cpp src/match.cpp)
+add_library(sudo_game_core STATIC src/campus.cpp src/cards.cpp src/game.cpp src/match.cpp)
 target_include_directories(sudo_game_core PUBLIC src)
 target_compile_features(sudo_game_core PUBLIC cxx_std_20)
 

@@ -6,9 +6,11 @@
 namespace sudo_game {
 namespace {
 
-constexpr std::uint32_t record_version = 1;
+constexpr std::uint32_t card_only_record_version = 1;
+constexpr std::uint32_t record_version = 2;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
+constexpr std::size_t starting_processes = 3;
 
 std::size_t bounded_draw(std::mt19937 &random, std::size_t bound) {
   constexpr auto range = std::uint64_t{1} << 32;
@@ -45,8 +47,34 @@ void MatchSession::Frame::draw(Seat actor) {
   refill_deck();
 }
 
+CommandStatus MatchSession::Frame::move(Seat actor,
+                                        const MoveProcesses &command) {
+  if (!campus_link_is_open(command.from, command.to)) {
+    return CommandStatus::move_requires_link;
+  }
+  const auto player = seat_index(actor);
+  const auto rival = 1 - player;
+  auto &origin = state.board[node_index(command.from)];
+  auto &destination = state.board[node_index(command.to)];
+  if (command.count == 0 || command.count > origin[player]) {
+    return CommandStatus::invalid_process_count;
+  }
+  if (origin[player] <= origin[rival] &&
+      destination[player] <= destination[rival]) {
+    return CommandStatus::move_requires_rule;
+  }
+  origin[player] -= command.count;
+  destination[player] += command.count;
+  events.push_back({EventKind::moved, actor, {}, {}, command});
+  return CommandStatus::accepted;
+}
+
 MatchSession::MatchSession(std::uint32_t seed) : seed_(seed) {
   Frame initial{{}, std::mt19937{seed}, {}, {}};
+  initial.state.board[node_index(NodeId::a1)][seat_index(Seat::one)] =
+      starting_processes;
+  initial.state.board[node_index(NodeId::d3)][seat_index(Seat::two)] =
+      starting_processes;
   initial.state.active =
       bounded_draw(initial.random, 2) == 0 ? Seat::one : Seat::two;
   for (const auto &card : two_player_base_deck()) {
@@ -75,6 +103,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.discard.size(),
       {},
       {},
+      state.board,
       viewer == state.active && !state.drew_this_turn && !state.deck.empty(),
       cursor_ > 0,
       cursor_ + 1 < frames_.size(),
@@ -92,7 +121,7 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
   std::vector<LogEntry> log;
   for (std::size_t index = 0; index <= cursor_; ++index) {
     for (const auto &event : frames_[index].events) {
-      LogEntry entry{event.kind, event.actor, {}};
+      LogEntry entry{event.kind, event.actor, {}, event.move};
       if (event.card && (!event.card_viewer || event.card_viewer == viewer)) {
         entry.card = base_card(*event.card).face;
       }
@@ -132,6 +161,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     hand.erase(card);
     next.events.push_back({EventKind::discarded, actor, discard->card});
     next.refill_deck();
+  } else if (const auto *move = std::get_if<MoveProcesses>(&command)) {
+    const auto status = next.move(actor, *move);
+    if (status != CommandStatus::accepted) {
+      return status;
+    }
   } else {
     if (hand.size() > hand_limit) {
       return CommandStatus::hand_limit;
@@ -185,14 +219,16 @@ MatchRecord MatchSession::record() const {
 }
 
 std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
-  if (record.version != record_version ||
+  const bool card_only = record.version == card_only_record_version;
+  if ((!card_only && record.version != record_version) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;
   }
   MatchSession session{record.seed};
   for (const auto &play : record.commands) {
-    if (session.submit(play.actor, session.revision(), play.command) !=
-        CommandStatus::accepted) {
+    if ((card_only && std::holds_alternative<MoveProcesses>(play.command)) ||
+        session.submit(play.actor, session.revision(), play.command) !=
+            CommandStatus::accepted) {
       return std::nullopt;
     }
   }

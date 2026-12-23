@@ -26,7 +26,7 @@ This writes `build/compile_commands.json`. Use the Conan preset above to provide
 
 ## Editor and formatting
 
-Clangd uses the native preset's compile database for both game code and tests. Run the native configure command above to generate it. The repository's `.clang-format` defines the style used by clangd and the standalone formatter.
+The repository's `.clang-format` defines the style used by clangd and the standalone formatter. The native configure command above generates a compile database that includes the tests.
 
 ```sh
 clang-format --dry-run --Werror src/*.cpp src/*.hpp tests/*.cpp

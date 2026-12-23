@@ -13,6 +13,7 @@ The C++ core runs one authoritative simulation per match. Each player gets an ow
 | `Rules` | Creates the initial state, validates and resolves typed commands, and projects a state and its events for an authorized viewer. SUDO-specific state, command payloads, and visibility rules live together here. |
 | `RandomStream` | Provides versioned, deterministic random draws to setup and command resolution. Its serializable position travels with each frame. |
 | `PlayerView` | Contains only visible values, such as the public board, the viewer's own hand, opponents' hand sizes, and choices the viewer is allowed to make. It can be copied or serialized independently. |
+| Game log | Resolves authoritative events from the current history prefix into a seat-specific transcript. A draw is public, its card face is private to the drawing seat, and a public discard shows the face to every seat. |
 | `MatchRecord` | Versioned, authority-only save data containing setup inputs, accepted commands in order, and the history cursor. |
 
 Use value types and stable IDs for game objects. Keep rendering, input, networking, and storage adapters outside `sudo_game_core`. Add framework headers and implementations side by side in `game/src/`. Start with concrete C++ types and extract shared interfaces when another ruleset needs them.
@@ -32,6 +33,8 @@ An accepted command commits one frame containing its complete effect. For exampl
 | **Act after undo** | Resolve against the current frame. On success, discard the redo tail and append the new frame. A rejected command preserves the redo tail. |
 
 Each successful undo or redo increments the session revision, so a request from an old view stays stale even if the cursor returns to the same frame. All accepted gameplay commands use this history path. In local play, the host controls history navigation. A future multiplayer host can apply a consent policy, since restoring an earlier state cannot erase information a player already saw.
+
+`log_for(viewer)` projects the events from setup through the current cursor. Undo hides events after that cursor, redo restores them, and a successful new branch drops the old redo events. Rejected requests leave the transcript unchanged. Clients request their assigned seat's transcript from the host.
 
 ## Deterministic setup and replay
 

@@ -3,22 +3,29 @@ project(SudoGame LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_library(sudo_game_core STATIC src/game.cpp)
+add_library(sudo_game_core STATIC src/cards.cpp src/game.cpp src/match.cpp)
 target_include_directories(sudo_game_core PUBLIC src)
 target_compile_features(sudo_game_core PUBLIC cxx_std_20)
 
-add_executable(sudo_game src/main.cpp)
+add_executable(sudo_game src/cli.cpp src/main.cpp)
 target_link_libraries(sudo_game PRIVATE sudo_game_core)
 
 if(EMSCRIPTEN)
   set_target_properties(sudo_game PROPERTIES SUFFIX ".html")
+else()
+  find_package(asio CONFIG QUIET)
+  if(asio_FOUND)
+    target_sources(sudo_game PRIVATE src/network.cpp)
+    target_link_libraries(sudo_game PRIVATE asio::asio)
+    target_compile_definitions(sudo_game PRIVATE SUDO_GAME_NETWORK)
+  endif()
 endif()
 
 include(CTest)
 if(BUILD_TESTING AND NOT EMSCRIPTEN)
   find_package(Catch2 3 CONFIG QUIET)
   if(Catch2_FOUND)
-    add_executable(sudo_game_tests tests/game_test.cpp)
+    add_executable(sudo_game_tests tests/game_test.cpp tests/match_test.cpp)
     target_link_libraries(sudo_game_tests PRIVATE sudo_game_core Catch2::Catch2WithMain)
 
     include(Catch)

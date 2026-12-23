@@ -1,0 +1,155 @@
+#include "cli.hpp"
+
+#include <charconv>
+#include <iostream>
+#include <sstream>
+
+namespace sudo_game {
+namespace {
+
+std::size_t seat_number(Seat seat) {
+  return seat_index(seat) + 1;
+}
+
+void write_card(std::ostream &out, const CardFace &card) {
+  out << card.name << " (" << card.suit << ')';
+}
+
+std::string render_view(const PlayerView &view) {
+  std::ostringstream out;
+  out << "Seat " << seat_number(view.viewer) << " | Turn: seat "
+      << seat_number(view.active) << " | Revision: " << view.revision << '\n';
+  out << "Deck: " << view.deck_size << " | Discard: " << view.discard_size
+      << " | Hands: " << view.hand_sizes[0] << ", " << view.hand_sizes[1]
+      << '\n';
+  if (view.top_discard) {
+    out << "Top discard: ";
+    write_card(out, *view.top_discard);
+    out << '\n';
+  }
+  out << "Your hand:\n";
+  for (const auto &card : view.hand) {
+    out << "  " << card.id << "  ";
+    write_card(out, card.face);
+    out << '\n';
+  }
+  return out.str();
+}
+
+std::string render_log(const std::vector<LogEntry> &log) {
+  std::ostringstream out;
+  for (const auto &entry : log) {
+    switch (entry.kind) {
+    case EventKind::drew:
+      out << "Seat " << seat_number(*entry.actor) << " drew ";
+      if (entry.card) {
+        write_card(out, *entry.card);
+      } else {
+        out << "a card";
+      }
+      break;
+    case EventKind::discarded:
+      out << "Seat " << seat_number(*entry.actor) << " discarded ";
+      write_card(out, *entry.card);
+      break;
+    case EventKind::reshuffled:
+      out << "The discard pile was shuffled into the deck";
+      break;
+    case EventKind::turn_started:
+      out << "Seat " << seat_number(*entry.actor) << " began a turn";
+      break;
+    }
+    out << ".\n";
+  }
+  return out.str();
+}
+
+std::string_view status_message(CommandStatus status) {
+  switch (status) {
+  case CommandStatus::accepted:
+    return "OK.";
+  case CommandStatus::stale_revision:
+    return "The match changed. Review the current view and try again.";
+  case CommandStatus::wrong_turn:
+    return "Wait for your turn.";
+  case CommandStatus::already_drew:
+    return "You already drew this turn.";
+  case CommandStatus::empty_deck:
+    return "The deck is empty.";
+  case CommandStatus::card_not_in_hand:
+    return "That card is unavailable in your hand.";
+  case CommandStatus::hand_limit:
+    return "Discard down to five cards before ending the turn.";
+  case CommandStatus::no_undo:
+    return "Reached the beginning of the match.";
+  case CommandStatus::no_redo:
+    return "Reached the end of the match history.";
+  }
+  return "Invalid command.";
+}
+
+}  // namespace
+
+std::string_view cli_help() {
+  return "Commands: view, log, draw, discard CARD_ID, end, undo, redo, help, "
+         "quit\n";
+}
+
+std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
+                           bool controls_history, std::string_view input) {
+  if (input == "help") {
+    return std::string(cli_help());
+  }
+  if (input == "view") {
+    return render_view(match.view_for(viewer));
+  }
+  if (input == "log") {
+    return render_log(match.log_for(viewer));
+  }
+
+  CommandStatus status;
+  if (input == "undo" || input == "redo") {
+    if (!controls_history) {
+      return "History controls belong to the host seat.\n";
+    }
+    status = input == "undo" ? match.undo(expected) : match.redo(expected);
+  } else if (input == "draw") {
+    status = match.submit(viewer, expected, DrawCard{});
+  } else if (input == "end") {
+    status = match.submit(viewer, expected, EndTurn{});
+  } else if (input.starts_with("discard ")) {
+    const auto id = input.substr(8);
+    CardId card{};
+    const auto [end, error] =
+        std::from_chars(id.data(), id.data() + id.size(), card);
+    if (error != std::errc{} || end != id.data() + id.size()) {
+      return "Usage: discard CARD_ID\n";
+    }
+    status = match.submit(viewer, expected, DiscardCard{card});
+  } else {
+    return "Unknown command. Enter help for available commands.\n";
+  }
+  return std::string(status_message(status)) + '\n' +
+         render_view(match.view_for(viewer));
+}
+
+void run_local(std::uint32_t seed) {
+  MatchSession match(seed);
+  auto viewer = match.view_for(Seat::one).active;
+  std::cout << "Local two-seat match | Seed: " << seed << '\n'
+            << cli_help() << "Use seat 1 or seat 2 to switch the local view.\n"
+            << render_view(match.view_for(viewer));
+
+  std::string input;
+  while (std::cout << "> " && std::getline(std::cin, input) &&
+         input != "quit") {
+    if (input == "seat 1" || input == "seat 2") {
+      viewer = input == "seat 1" ? Seat::one : Seat::two;
+      std::cout << render_view(match.view_for(viewer));
+    } else {
+      std::cout << handle_request(match, viewer, match.revision(), true, input);
+    }
+  }
+}
+
+}  // namespace sudo_game

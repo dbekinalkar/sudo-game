@@ -8,6 +8,10 @@ class SudoGame(ConanFile):
     def layout(self):
         cmake_layout(self, generator="Ninja")
 
+    def requirements(self):
+        if self.settings.os != "Emscripten":
+            self.requires("asio/1.30.2")
+
     def build_requirements(self):
         if self.settings.os != "Emscripten":
             self.test_requires("catch2/3.8.1")

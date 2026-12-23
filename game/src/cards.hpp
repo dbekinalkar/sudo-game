@@ -11,6 +11,7 @@ using CardId = std::uint16_t;
 struct CardFace {
   std::string_view name;
   std::string_view suit;
+  bool interrupt = false;
   bool operator==(const CardFace &) const = default;
 };
 

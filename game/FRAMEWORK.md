@@ -30,11 +30,13 @@ An accepted command commits one frame containing its complete effect. For exampl
 | --- | --- |
 | **Undo** | Move the cursor back one frame and restore that frame's state and random position. The initial frame is the lower bound. |
 | **Redo** | Move forward to the stored frame, preserving the original outcome. The latest frame is the upper bound. |
-| **Act after undo** | Resolve against the current frame. On success, discard the redo tail and append the new frame. A rejected command preserves the redo tail. |
+| **Act after undo** | Resolve against the restored state and random stream. Submitting the same command from the same frame produces the same outcome. On success, replace the redo tail with the new frame. A rejected command preserves the redo tail. |
 
 Each successful undo or redo increments the session revision, so a request from an old view stays stale even if the cursor returns to the same frame. All accepted gameplay commands use this history path. In local play, the host controls history navigation. A future multiplayer host can apply a consent policy, since restoring an earlier state cannot erase information a player already saw.
 
 `log_for(viewer)` projects the events from setup through the current cursor. Undo hides events after that cursor, redo restores them, and a successful new branch drops the old redo events. Rejected requests leave the transcript unchanged. Clients request their assigned seat's transcript from the host.
+
+When the rules offer a response from a private hand, open the response window regardless of eligibility. Public views show the responding seat and window. That seat explicitly plays a legal card or passes. Repeating a compound action from the same frame with the same responses reproduces its results.
 
 ## Deterministic setup and replay
 

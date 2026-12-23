@@ -18,6 +18,10 @@ constexpr std::size_t seat_index(Seat seat) {
   return static_cast<std::size_t>(seat);
 }
 
+constexpr Seat opponent(Seat seat) {
+  return seat == Seat::one ? Seat::two : Seat::one;
+}
+
 struct DrawCard {};
 struct DiscardCard {
   CardId card;
@@ -29,8 +33,15 @@ struct MoveProcesses {
   bool operator==(const MoveProcesses &) const = default;
 };
 struct EndTurn {};
+struct StartBattle {
+  NodeId node;
+};
+struct BattleResponse {
+  std::optional<CardId> interrupt;
+};
 
-using Command = std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn>;
+using Command = std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn,
+                             StartBattle, BattleResponse>;
 
 struct PlayedCommand {
   Seat actor;
@@ -47,18 +58,55 @@ enum class CommandStatus {
   move_requires_link,
   invalid_process_count,
   move_requires_rule,
+  battle_requires_two_sides,
+  battle_response_required,
+  no_battle_response,
+  invalid_interrupt,
   hand_limit,
   no_undo,
   no_redo,
 };
 
-enum class EventKind { drew, discarded, reshuffled, moved, turn_started };
+enum class BattleWindow { defender_interrupt, attacker_counter };
+
+struct BattlePrompt {
+  NodeId node;
+  Seat attacker;
+  BattleWindow window;
+
+  Seat responder() const {
+    return window == BattleWindow::defender_interrupt ? opponent(attacker)
+                                                      : attacker;
+  }
+  bool operator==(const BattlePrompt &) const = default;
+};
+
+struct BattleResult {
+  NodeId node;
+  std::optional<std::array<std::size_t, 2>> rolls;
+  std::size_t attacker_losses;
+  std::size_t defender_losses;
+  bool operator==(const BattleResult &) const = default;
+};
+
+enum class EventKind {
+  drew,
+  discarded,
+  reshuffled,
+  moved,
+  turn_started,
+  battle_started,
+  interrupt_played,
+  battle_result,
+};
 
 struct LogEntry {
   EventKind kind;
   std::optional<Seat> actor;
   std::optional<CardFace> card;
   std::optional<MoveProcesses> move;
+  std::optional<NodeId> battle_node;
+  std::optional<BattleResult> battle_result;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -72,6 +120,7 @@ struct PlayerView {
   std::optional<CardFace> top_discard;
   std::vector<Card> hand;
   CampusBoard board;
+  std::optional<BattlePrompt> battle;
   bool can_draw;
   bool can_undo;
   bool can_redo;
@@ -104,12 +153,18 @@ public:
   static std::optional<MatchSession> replay(const MatchRecord &record);
 
 private:
+  struct PendingBattle {
+    BattlePrompt prompt;
+    std::optional<CardId> defender_interrupt;
+  };
+
   struct GameState {
     Seat active = Seat::one;
     std::array<std::vector<CardId>, 2> hands;
     std::vector<CardId> deck;
     std::vector<CardId> discard;
     CampusBoard board{};
+    std::optional<PendingBattle> battle;
     bool drew_this_turn = false;
   };
 
@@ -119,6 +174,8 @@ private:
     std::optional<CardId> card;
     std::optional<Seat> card_viewer = std::nullopt;
     std::optional<MoveProcesses> move = std::nullopt;
+    std::optional<NodeId> battle_node = std::nullopt;
+    std::optional<BattleResult> battle_result = std::nullopt;
   };
 
   struct Frame {
@@ -130,6 +187,9 @@ private:
     void draw(Seat actor);
     void refill_deck();
     CommandStatus move(Seat actor, const MoveProcesses &command);
+    CommandStatus start_battle(Seat actor, NodeId node);
+    CommandStatus respond_to_battle(Seat actor, const BattleResponse &response);
+    void roll_battle(const BattlePrompt &prompt);
   };
 
   std::uint32_t seed_;

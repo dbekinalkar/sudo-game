@@ -19,6 +19,18 @@ std::string render_view(const PlayerView &view) {
   std::ostringstream out;
   out << "Seat " << seat_number(view.viewer) << " | Turn: seat "
       << seat_number(view.active) << " | Revision: " << view.revision << '\n';
+  if (view.battle) {
+    const auto &prompt = *view.battle;
+    out << "Battle at " << campus_node(prompt.node).name
+        << " | Waiting for seat " << seat_number(prompt.responder())
+        << (prompt.window == BattleWindow::defender_interrupt
+                ? " to respond"
+                : " to counter or pass")
+        << '\n';
+    if (view.viewer == prompt.responder()) {
+      out << "Enter pass or interrupt CARD_ID.\n";
+    }
+  }
   out << "Deck: " << view.deck_size << " | Discard: " << view.discard_size
       << " | Hands: " << view.hand_sizes[0] << ", " << view.hand_sizes[1]
       << '\n';
@@ -73,6 +85,16 @@ std::optional<MoveProcesses> parse_move(std::string_view input) {
   return MoveProcesses{*from, *to, count};
 }
 
+std::optional<CardId> parse_card_id(std::string_view input) {
+  CardId card{};
+  const auto [end, error] =
+      std::from_chars(input.data(), input.data() + input.size(), card);
+  if (error != std::errc{} || end != input.data() + input.size()) {
+    return std::nullopt;
+  }
+  return card;
+}
+
 std::string render_log(const std::vector<LogEntry> &log) {
   std::ostringstream out;
   for (const auto &entry : log) {
@@ -102,6 +124,27 @@ std::string render_log(const std::vector<LogEntry> &log) {
     case EventKind::turn_started:
       out << "Seat " << seat_number(*entry.actor) << " began a turn";
       break;
+    case EventKind::battle_started:
+      out << "Seat " << seat_number(*entry.actor) << " started a battle at "
+          << campus_node(*entry.battle_node).name;
+      break;
+    case EventKind::interrupt_played:
+      out << "Seat " << seat_number(*entry.actor) << " played ";
+      write_card(out, *entry.card);
+      break;
+    case EventKind::battle_result: {
+      const auto &result = *entry.battle_result;
+      out << "Battle at " << campus_node(result.node).name << " | ";
+      if (result.rolls) {
+        out << "Dice (attacker / defender): " << (*result.rolls)[0] << " / "
+            << (*result.rolls)[1] << " | ";
+      } else {
+        out << "Interrupt hits | ";
+      }
+      out << "Processes lost (attacker / defender): " << result.attacker_losses
+          << " / " << result.defender_losses;
+      break;
+    }
     }
     out << ".\n";
   }
@@ -128,6 +171,14 @@ std::string_view status_message(CommandStatus status) {
     return "Choose a positive number of your processes at the origin.";
   case CommandStatus::move_requires_rule:
     return "You must rule the origin or destination.";
+  case CommandStatus::battle_requires_two_sides:
+    return "Choose a node with processes from both seats.";
+  case CommandStatus::battle_response_required:
+    return "Wait for the designated seat to respond to the battle.";
+  case CommandStatus::no_battle_response:
+    return "Battle responses require an open prompt.";
+  case CommandStatus::invalid_interrupt:
+    return "Choose a matching Interrupt in your hand or enter pass.";
   case CommandStatus::hand_limit:
     return "Discard down to five cards before ending the turn.";
   case CommandStatus::no_undo:
@@ -142,7 +193,8 @@ std::string_view status_message(CommandStatus status) {
 
 std::string_view cli_help() {
   return "Commands: view, board, log, draw, discard CARD_ID, move FROM TO "
-         "COUNT, end, undo, redo, help, quit\n";
+         "COUNT, battle NODE, interrupt CARD_ID, pass, end, undo, redo, help, "
+         "quit\n";
 }
 
 std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
@@ -171,14 +223,11 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
   } else if (input == "end") {
     status = match.submit(viewer, expected, EndTurn{});
   } else if (input.starts_with("discard ")) {
-    const auto id = input.substr(8);
-    CardId card{};
-    const auto [end, error] =
-        std::from_chars(id.data(), id.data() + id.size(), card);
-    if (error != std::errc{} || end != id.data() + id.size()) {
+    const auto card = parse_card_id(input.substr(8));
+    if (!card) {
       return "Usage: discard CARD_ID\n";
     }
-    status = match.submit(viewer, expected, DiscardCard{card});
+    status = match.submit(viewer, expected, DiscardCard{*card});
   } else if (input == "move" || input.starts_with("move ")) {
     const auto move = parse_move(input);
     if (!move) {
@@ -186,6 +235,22 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
              "A2.\n";
     }
     status = match.submit(viewer, expected, *move);
+  } else if (input == "battle" || input.starts_with("battle ")) {
+    const auto node = input.starts_with("battle ")
+                          ? find_campus_node(input.substr(7))
+                          : std::nullopt;
+    if (!node) {
+      return "Usage: battle NODE, with a Campus node name such as C1.\n";
+    }
+    status = match.submit(viewer, expected, StartBattle{*node});
+  } else if (input == "pass") {
+    status = match.submit(viewer, expected, BattleResponse{});
+  } else if (input.starts_with("interrupt ")) {
+    const auto card = parse_card_id(input.substr(10));
+    if (!card) {
+      return "Usage: interrupt CARD_ID\n";
+    }
+    status = match.submit(viewer, expected, BattleResponse{card});
   } else {
     return "Unknown command. Enter help for available commands.\n";
   }

@@ -54,6 +54,8 @@ Use `board` to see the garrison and starting structures. `view` shows the proces
 
 In Standard play, `end` advances from Init to Run, from Run to Sync, or from Sync to the next seat's Init. Sync scores IBM's Mainframe track and draws cards automatically. Use `discard CARD_ID` during Sync if your hand exceeds five cards. Microsoft can `march FROM TO COUNT [FROM TO COUNT]` to take up to two moves as one Run action, or `admin CARD_ID` to spend a Root card for one more action.
 
+Microsoft places licenses at Init. During Run, use `issue CARD_ID NODE` to spend a matching card at a License Server, `build license|server|update NODE [PAYMENT ...]` to build and name the source node of each license spent, and `roll-out [NODE ...]` to recruit through Windows Update services. At a System Restore prompt, use `restore CARD_ID` to spend a matching card and return the removed processes to HQ, or enter `pass`. Both seats see the prompt regardless of Microsoft's hand.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

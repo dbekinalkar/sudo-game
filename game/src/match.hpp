@@ -31,6 +31,21 @@ struct March {
 struct RunAsAdministrator {
   CardId card;
 };
+struct BuildService {
+  ServiceType service;
+  NodeId node;
+  std::vector<NodeId> payments;
+};
+struct IssueLicense {
+  CardId card;
+  NodeId node;
+};
+struct RollOut {
+  std::vector<NodeId> nodes;
+};
+struct RestoreResponse {
+  std::optional<CardId> card;
+};
 struct EndTurn {};
 struct StartBattle {
   NodeId node;
@@ -43,9 +58,11 @@ struct CompileModule {
   std::vector<NodeId> nodes;
 };
 
-using Command = std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn,
-                             StartBattle, BattleResponse, CompileModule,
-                             SetupCommand, March, RunAsAdministrator>;
+using Command =
+    std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle,
+                 BattleResponse, CompileModule, SetupCommand, March,
+                 RunAsAdministrator, BuildService, IssueLicense, RollOut,
+                 RestoreResponse>;
 
 struct PlayedCommand {
   Seat actor;
@@ -72,6 +89,11 @@ enum class CommandStatus {
   wrong_phase,
   action_limit,
   root_card_required,
+  invalid_build,
+  invalid_license,
+  invalid_roll_out,
+  restore_response_required,
+  invalid_restore,
   invalid_compilation_pieces,
   module_unavailable,
   match_finished,
@@ -104,6 +126,12 @@ struct BattleResult {
   bool operator==(const BattleResult &) const = default;
 };
 
+struct RestorePrompt {
+  NodeId from;
+  std::size_t count;
+  bool operator==(const RestorePrompt &) const = default;
+};
+
 struct CompilationResult {
   Module module;
   std::size_t points;
@@ -116,6 +144,7 @@ struct StandardTurn {
   Phase phase = Phase::init;
   std::size_t actions_spent = 0;
   std::size_t action_limit = 3;
+  bool rolled_out = false;
   bool operator==(const StandardTurn &) const = default;
 };
 
@@ -131,6 +160,10 @@ enum class EventKind {
   module_compiled,
   faction_set_up,
   phase_started,
+  service_built,
+  license_issued,
+  processes_recruited,
+  processes_restored,
 };
 
 struct LogEntry {
@@ -143,6 +176,8 @@ struct LogEntry {
   std::optional<CompilationResult> compilation;
   std::optional<SetupCommand> setup;
   std::optional<Phase> phase;
+  std::optional<ServiceType> service;
+  std::size_t amount;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -157,6 +192,7 @@ struct PlayerView {
   std::vector<Card> hand;
   CampusBoard board;
   std::optional<BattlePrompt> battle;
+  std::optional<RestorePrompt> restore;
   std::array<std::size_t, 2> scores;
   std::optional<Seat> winner;
   ModuleCounts module_market;
@@ -202,6 +238,16 @@ private:
     std::optional<CardId> defender_interrupt;
   };
 
+  struct InterruptContinuation {
+    BattlePrompt battle;
+    CardId interrupt;
+  };
+
+  struct PendingRestore {
+    RestorePrompt prompt;
+    std::optional<InterruptContinuation> continuation;
+  };
+
   struct GameState {
     Seat active = Seat::one;
     std::array<std::vector<CardId>, 2> hands;
@@ -215,7 +261,9 @@ private:
     std::optional<StandardSetup> standard;
     std::optional<StandardTurn> turn;
     std::optional<PendingBattle> battle;
+    std::optional<PendingRestore> restore;
     bool drew_this_turn = false;
+    bool faction_actions = false;
   };
 
   struct Event {
@@ -229,6 +277,8 @@ private:
     std::optional<CompilationResult> compilation = std::nullopt;
     std::optional<SetupCommand> setup = std::nullopt;
     std::optional<Phase> phase = std::nullopt;
+    std::optional<ServiceType> service = std::nullopt;
+    std::size_t amount = 0;
   };
 
   struct Frame {
@@ -249,6 +299,13 @@ private:
     void start_turn();
     CommandStatus end_phase();
     CommandStatus check_phase(const Command &command) const;
+    CommandStatus build(Seat actor, const BuildService &command);
+    CommandStatus issue_license(Seat actor, const IssueLicense &command);
+    CommandStatus roll_out(Seat actor, const RollOut &command);
+    bool queue_restore(NodeId node, std::size_t count,
+                       std::optional<InterruptContinuation> continuation = {});
+    void finish_interrupt(const InterruptContinuation &continuation);
+    CommandStatus restore(const RestoreResponse &response);
   };
 
   MatchSession(std::uint32_t seed, std::uint32_t version, MatchMode mode);

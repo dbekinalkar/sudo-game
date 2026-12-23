@@ -15,6 +15,8 @@ Work through one playable slice at a time. Check off a slice after its rule test
 - [x] Implement interactive Standard Setup for Microsoft and IBM, including starting structures, reserves, and IBM's Operator and Job Queue.
 - [x] Add Init, Run, and Sync, including action budgets, draws, and end-of-phase effects.
 - [ ] Implement Microsoft licenses, builds, recruitment, and System Restore.
+  - [x] Implement Init licenses, Issue License, connected Build payments, Roll Out, and the private-hand System Restore prompt.
+  - [ ] Let Microsoft choose where limited Init licenses go, and handle battle losses of license and HQ tokens with the correct casualty choices.
 - [ ] Implement IBM's jobs, Mainframe Priority, System ABEND, and Sync scoring.
 - [ ] Implement the remaining Base effects and complete a match through victory in both CLI modes.
 

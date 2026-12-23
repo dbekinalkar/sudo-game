@@ -614,3 +614,75 @@ TEST_CASE("Standard turns advance through phases with bounded Run actions and "
   CHECK(match.view_for(Seat::two).active == Seat::two);
   CHECK(match.view_for(Seat::two).turn->phase == Phase::init);
 }
+
+TEST_CASE("Microsoft spends connected licenses to build and recruits from "
+          "Windows Update") {
+  auto match = ready_standard_session(74);
+  REQUIRE(match.submit(Seat::one, 2, EndTurn{}) == CommandStatus::accepted);
+  const auto initial = match.view_for(Seat::one);
+  CHECK(
+      match.submit(
+          Seat::one, 3,
+          BuildService{ServiceType::build_server, NodeId::b2, {NodeId::d3}}) ==
+      CommandStatus::invalid_build);
+  CHECK(match.view_for(Seat::one) == initial);
+
+  REQUIRE(match.submit(Seat::one, 3, IssueLicense{26, NodeId::a2}) ==
+          CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).standard->licenses[node_index(NodeId::a2)] ==
+        2);
+  const BuildService build{ServiceType::build_server, NodeId::b2, {NodeId::a2}};
+  REQUIRE(match.submit(Seat::one, 4, build) == CommandStatus::accepted);
+  const auto constructed = match.view_for(Seat::two);
+  CHECK(constructed.scores[0] == 2);
+  CHECK(constructed.standard->licenses[node_index(NodeId::a2)] == 1);
+  CHECK(std::holds_alternative<AbandonedHost>(
+      constructed.board[node_index(NodeId::b2)].slots[0]));
+  CHECK(std::get<Service>(constructed.board[node_index(NodeId::b2)].slots[1])
+            .type == ServiceType::build_server);
+  REQUIRE(match.submit(Seat::one, 5, RollOut{}) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).board[node_index(NodeId::b1)].processes[0] ==
+        2);
+  REQUIRE(match.submit(Seat::one, 6, RunAsAdministrator{2}) ==
+          CommandStatus::accepted);
+  CHECK(match.submit(Seat::one, 7, RollOut{}) ==
+        CommandStatus::invalid_roll_out);
+  CHECK(match.log_for(Seat::two).back().kind == EventKind::discarded);
+}
+
+TEST_CASE("System Restore pauses after Interrupt losses and can be repeated "
+          "after undo") {
+  auto match = ready_standard_session(42);
+  REQUIRE(match.submit(Seat::one, 2, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(
+      match.submit(Seat::one, 3, MoveProcesses{NodeId::c1, NodeId::d3, 1}) ==
+      CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::one, 4, StartBattle{NodeId::d3}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::two, 5, BattleResponse{6}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::one, 6, BattleResponse{}) ==
+          CommandStatus::accepted);
+
+  const auto waiting = match.view_for(Seat::two);
+  REQUIRE(waiting.restore);
+  CHECK(waiting.restore == RestorePrompt{NodeId::d3, 1});
+  CHECK(waiting.restore == match.view_for(Seat::one).restore);
+  CHECK(match.submit(Seat::two, 7, RestoreResponse{}) ==
+        CommandStatus::restore_response_required);
+  CHECK(match.submit(Seat::one, 7, RestoreResponse{47}) ==
+        CommandStatus::invalid_restore);
+  REQUIRE(match.submit(Seat::one, 7, RestoreResponse{12}) ==
+          CommandStatus::accepted);
+  const auto restored = match.view_for(Seat::two);
+  CHECK(restored.board[node_index(NodeId::a1)].processes[0] == 2);
+  CHECK_FALSE(restored.restore);
+  CHECK(restored.top_discard == base_card(6).face);
+  CHECK(match.log_for(Seat::two).back().kind == EventKind::processes_restored);
+
+  REQUIRE(match.undo(8) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).restore == waiting.restore);
+  REQUIRE(match.submit(Seat::one, 9, RestoreResponse{12}) ==
+          CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).board == restored.board);
+}

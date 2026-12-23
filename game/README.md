@@ -28,6 +28,14 @@ This writes `build/compile_commands.json`. Use the Conan preset above to provide
 
 The repository's `.clang-format` defines the style used by clangd and the standalone formatter. The native configure command above generates a compile database that includes the tests.
 
+Before committing, run `clang-format -i` on every changed `.cpp` and `.hpp` file. For example, from `game/`:
+
+```sh
+clang-format -i src/game.cpp src/game.hpp
+```
+
+Verify formatting before staging the files.
+
 ```sh
 clang-format --dry-run --Werror src/*.cpp src/*.hpp tests/*.cpp
 ```

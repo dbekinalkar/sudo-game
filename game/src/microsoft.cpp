@@ -1,0 +1,203 @@
+#include "match.hpp"
+
+#include <algorithm>
+#include <numeric>
+
+namespace sudo_game {
+namespace {
+
+constexpr std::array<std::size_t, 6> build_costs{0, 1, 2, 3, 3, 4};
+
+std::array<bool, campus_node_count> ruled_network(const CampusBoard &board,
+                                                  NodeId origin, Seat actor) {
+  std::array<bool, campus_node_count> reachable{};
+  std::vector<NodeId> frontier{origin};
+  reachable[node_index(origin)] = true;
+  for (std::size_t index = 0; index < frontier.size(); ++index) {
+    const auto current = frontier[index];
+    for (const auto &node : campus_nodes()) {
+      if (!reachable[node_index(node.id)] &&
+          board[node_index(node.id)].ruler() == actor &&
+          campus_link_is_open(current, node.id)) {
+        reachable[node_index(node.id)] = true;
+        frontier.push_back(node.id);
+      }
+    }
+  }
+  return reachable;
+}
+
+std::size_t count_service(const NodeState &node, ServiceType type) {
+  return std::ranges::count_if(node.slots, [type](const auto &slot) {
+    const auto *service = std::get_if<Service>(&slot);
+    return service && service->type == type;
+  });
+}
+
+std::optional<std::array<std::size_t, campus_node_count>>
+recruitment_plan(const CampusBoard &board, std::size_t reserve,
+                 const std::vector<NodeId> &chosen) {
+  std::array<std::size_t, campus_node_count> capacity{};
+  for (std::size_t index = 0; index < board.size(); ++index) {
+    capacity[index] = count_service(board[index], ServiceType::windows_update);
+  }
+  const auto total =
+      std::accumulate(capacity.begin(), capacity.end(), std::size_t{});
+  if (chosen.empty() && total <= reserve)
+    return capacity;
+  if (chosen.size() != std::min(total, reserve))
+    return std::nullopt;
+  std::array<std::size_t, campus_node_count> plan{};
+  for (const auto node : chosen) {
+    const auto index = node_index(node);
+    if (index >= board.size() || ++plan[index] > capacity[index])
+      return std::nullopt;
+  }
+  return plan;
+}
+
+}  // namespace
+
+CommandStatus MatchSession::Frame::build(Seat actor,
+                                         const BuildService &command) {
+  constexpr std::array<std::array<std::size_t, 6>, 4> points{{
+      {0, 2, 2, 3, 4, 5},
+      {},
+      {0, 1, 2, 3, 4, 5},
+      {0, 1, 2, 3, 3, 4},
+  }};
+  const auto type = static_cast<std::size_t>(command.service);
+  const auto index = node_index(command.node);
+  if (type >= points.size() || command.service == ServiceType::mainframe ||
+      index >= state.board.size())
+    return CommandStatus::invalid_build;
+
+  auto &node = state.board[index];
+  auto &standard = *state.standard;
+  auto &pieces = standard.service_tracks[type];
+  if (pieces == 0 || node.ruler() != actor)
+    return CommandStatus::invalid_build;
+
+  const auto slots =
+      std::span(node.slots).first(campus_node(command.node).expansion_slots);
+  const auto free = std::ranges::find_if(slots, [](const auto &slot) {
+    return std::holds_alternative<std::monostate>(slot);
+  });
+  const auto track_index = build_costs.size() - pieces;
+  if (free == slots.end() ||
+      command.payments.size() != build_costs[track_index])
+    return CommandStatus::invalid_build;
+
+  const auto reachable = ruled_network(state.board, command.node, actor);
+  auto licenses = standard.licenses;
+  for (const auto payment : command.payments) {
+    const auto node_index_value = node_index(payment);
+    if (node_index_value >= reachable.size() || !reachable[node_index_value] ||
+        licenses[node_index_value] == 0)
+      return CommandStatus::invalid_build;
+    --licenses[node_index_value];
+  }
+  standard.licenses = licenses;
+  standard.license_supply += command.payments.size();
+  *free = Service{actor, command.service};
+  --pieces;
+  const auto earned = points[type][track_index];
+  score({earned, 0});
+  events.push_back({.kind = EventKind::service_built,
+                    .actor = actor,
+                    .card = {},
+                    .battle_node = command.node,
+                    .service = command.service,
+                    .amount = earned});
+  return CommandStatus::accepted;
+}
+
+CommandStatus MatchSession::Frame::issue_license(Seat actor,
+                                                 const IssueLicense &command) {
+  auto &standard = *state.standard;
+  const auto index = node_index(command.node);
+  if (index >= state.board.size() || standard.license_supply == 0 ||
+      count_service(state.board[index], ServiceType::license_server) == 0)
+    return CommandStatus::invalid_license;
+
+  auto &hand = state.hands[seat_index(actor)];
+  const auto card = std::ranges::find(hand, command.card);
+  if (card == hand.end())
+    return CommandStatus::card_not_in_hand;
+  const auto suit = base_card(*card).face.suit;
+  if (suit != "Root" && suit != campus_node(command.node).suit)
+    return CommandStatus::invalid_license;
+
+  --standard.license_supply;
+  ++standard.licenses[index];
+  state.discard.push_back(*card);
+  events.push_back({.kind = EventKind::license_issued,
+                    .actor = actor,
+                    .card = *card,
+                    .battle_node = command.node});
+  hand.erase(card);
+  refill_deck();
+  return CommandStatus::accepted;
+}
+
+CommandStatus MatchSession::Frame::roll_out(Seat actor,
+                                            const RollOut &command) {
+  if (state.turn->rolled_out)
+    return CommandStatus::invalid_roll_out;
+  const auto plan = recruitment_plan(
+      state.board, process_reserve(state.board, actor), command.nodes);
+  if (!plan)
+    return CommandStatus::invalid_roll_out;
+  for (std::size_t index = 0; index < plan->size(); ++index) {
+    state.board[index].processes[seat_index(actor)] += (*plan)[index];
+    if ((*plan)[index] != 0) {
+      events.push_back({.kind = EventKind::processes_recruited,
+                        .actor = actor,
+                        .card = {},
+                        .battle_node = static_cast<NodeId>(index),
+                        .amount = (*plan)[index]});
+    }
+  }
+  state.turn->rolled_out = true;
+  return CommandStatus::accepted;
+}
+
+bool MatchSession::Frame::queue_restore(
+    NodeId node, std::size_t count,
+    std::optional<InterruptContinuation> continuation) {
+  if (!state.faction_actions || state.winner || count == 0 ||
+      !state.standard->microsoft)
+    return false;
+  state.restore = PendingRestore{{node, count}, continuation};
+  return true;
+}
+
+CommandStatus MatchSession::Frame::restore(const RestoreResponse &response) {
+  const auto pending = *state.restore;
+  if (response.card) {
+    auto &hand = state.hands[0];
+    const auto card = std::ranges::find(hand, *response.card);
+    if (card == hand.end())
+      return CommandStatus::card_not_in_hand;
+    const auto suit = base_card(*card).face.suit;
+    if (suit != "Root" && suit != campus_node(pending.prompt.from).suit)
+      return CommandStatus::invalid_restore;
+
+    const auto hq = state.standard->microsoft->headquarters;
+    state.board[node_index(hq)].processes[0] += pending.prompt.count;
+    state.discard.push_back(*card);
+    events.push_back({.kind = EventKind::processes_restored,
+                      .actor = Seat::one,
+                      .card = *card,
+                      .battle_node = hq,
+                      .amount = pending.prompt.count});
+    hand.erase(card);
+    refill_deck();
+  }
+  state.restore.reset();
+  if (pending.continuation)
+    finish_interrupt(*pending.continuation);
+  return CommandStatus::accepted;
+}
+
+}  // namespace sudo_game

@@ -27,8 +27,9 @@ std::string render_view(const PlayerView &view) {
   if (view.standard) {
     const auto &setup = *view.standard;
     out << "Process reserves (Microsoft / IBM): "
-        << process_reserve(view.board, Seat::one) << " / "
-        << process_reserve(view.board, Seat::two) << '\n';
+        << process_reserve(view.board, Seat::one) -
+               (view.restore ? view.restore->count : 0)
+        << " / " << process_reserve(view.board, Seat::two) << '\n';
     if (setup.waiting) {
       out << "Standard setup | Waiting for seat " << seat_number(*setup.waiting)
           << (*setup.waiting == Seat::one ? " (Microsoft)\n" : " (IBM)\n");
@@ -71,6 +72,12 @@ std::string render_view(const PlayerView &view) {
     if (view.viewer == prompt.responder()) {
       out << "Enter pass or interrupt CARD_ID.\n";
     }
+  }
+  if (view.restore) {
+    out << "System Restore | Waiting for seat 1 | " << view.restore->count
+        << " removed at " << campus_node(view.restore->from).name << '\n';
+    if (view.viewer == Seat::one)
+      out << "Enter pass or restore CARD_ID.\n";
   }
   out << "Deck: " << view.deck_size << " | Discard: " << view.discard_size
       << " | Hands: " << view.hand_sizes[0] << ", " << view.hand_sizes[1]
@@ -215,6 +222,50 @@ std::optional<CompileModule> parse_compile(std::string_view input) {
   return command;
 }
 
+bool read_nodes(std::istream &fields, std::vector<NodeId> &nodes) {
+  for (std::string name; fields >> name;) {
+    const auto node = find_campus_node(name);
+    if (!node)
+      return false;
+    nodes.push_back(*node);
+  }
+  return true;
+}
+
+std::optional<BuildService> parse_build(std::string_view input) {
+  std::istringstream fields{std::string(input)};
+  std::string type, target;
+  if (!(fields >> type >> target))
+    return std::nullopt;
+  const auto node = find_campus_node(target);
+  if (!node)
+    return std::nullopt;
+
+  const auto service =
+      type == "license"  ? std::optional{ServiceType::license_server}
+      : type == "server" ? std::optional{ServiceType::build_server}
+      : type == "update" ? std::optional{ServiceType::windows_update}
+                         : std::nullopt;
+  if (!service)
+    return std::nullopt;
+  BuildService result{*service, *node, {}};
+  if (!read_nodes(fields, result.payments))
+    return std::nullopt;
+  return result;
+}
+
+std::optional<IssueLicense> parse_issue(std::string_view input) {
+  std::istringstream fields{std::string(input)};
+  std::string id, target, extra;
+  if (!(fields >> id >> target) || fields >> extra)
+    return std::nullopt;
+  const auto card = parse_card_id(id);
+  const auto node = find_campus_node(target);
+  if (!card || !node)
+    return std::nullopt;
+  return IssueLicense{*card, *node};
+}
+
 std::optional<SetupCommand> parse_setup(std::string_view input) {
   std::istringstream fields{std::string(input)};
   std::string command, home, extra;
@@ -326,6 +377,25 @@ std::string render_log(const std::vector<LogEntry> &log) {
       out << "Seat " << seat_number(*entry.actor) << " entered "
           << phase_name(*entry.phase);
       break;
+    case EventKind::service_built:
+      out << "Microsoft built a " << service_name(*entry.service) << " at "
+          << campus_node(*entry.battle_node).name << " for " << entry.amount
+          << " points";
+      break;
+    case EventKind::license_issued:
+      out << "Microsoft issued a license at "
+          << campus_node(*entry.battle_node).name << " by spending ";
+      write_card(out, *entry.card);
+      break;
+    case EventKind::processes_recruited:
+      out << "Seat " << seat_number(*entry.actor) << " recruited "
+          << entry.amount << " at " << campus_node(*entry.battle_node).name;
+      break;
+    case EventKind::processes_restored:
+      out << "Microsoft restored " << entry.amount << " to HQ at "
+          << campus_node(*entry.battle_node).name << " by spending ";
+      write_card(out, *entry.card);
+      break;
     }
     out << ".\n";
   }
@@ -370,9 +440,23 @@ std::string_view status_message(CommandStatus status) {
     return "Microsoft has used its Run actions.";
   case CommandStatus::root_card_required:
     return "Run as Administrator requires a Root card from your hand.";
+  case CommandStatus::invalid_build:
+    return "Build requires an available service, an open slot at a ruled node, "
+           "and the exact license payment from connected ruled nodes.";
+  case CommandStatus::invalid_license:
+    return "Issue License requires a License Server, a matching card, and an "
+           "available license.";
+  case CommandStatus::invalid_roll_out:
+    return "Roll Out is once per turn. If processes run short, choose "
+           "locations up to the number available.";
   case CommandStatus::invalid_setup:
     return "Choose a legal corner, starting pieces and operator for the "
            "requested faction.";
+  case CommandStatus::restore_response_required:
+    return "Wait for Microsoft to respond to System Restore.";
+  case CommandStatus::invalid_restore:
+    return "System Restore requires an open prompt and a card matching the "
+           "node of removal.";
   case CommandStatus::invalid_compilation_pieces:
     return "Choose one ready compilation service for each cost icon, on a node "
            "of the matching suit.";
@@ -396,7 +480,10 @@ std::string_view cli_help() {
   return "Commands: view, board, market, log, draw, discard CARD_ID, compile "
          "CARD_ID NODE..., move FROM TO "
          "COUNT, battle NODE, interrupt CARD_ID, pass, end, undo, redo, help, "
-         "quit\n";
+         "quit\n"
+         "Microsoft Run: march FROM TO COUNT [FROM TO COUNT], admin CARD_ID, "
+         "build TYPE NODE [PAYMENT ...], issue CARD_ID NODE, roll-out [NODE "
+         "...]\n";
 }
 
 std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
@@ -468,6 +555,23 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     if (!card)
       return "Usage: admin CARD_ID\n";
     status = match.submit(viewer, expected, RunAsAdministrator{*card});
+  } else if (input.starts_with("build ")) {
+    const auto build = parse_build(input.substr(6));
+    if (!build)
+      return "Usage: build license|server|update NODE [PAYMENT ...]\n";
+    status = match.submit(viewer, expected, *build);
+  } else if (input.starts_with("issue ")) {
+    const auto issue = parse_issue(input.substr(6));
+    if (!issue)
+      return "Usage: issue CARD_ID NODE\n";
+    status = match.submit(viewer, expected, *issue);
+  } else if (input == "roll-out" || input.starts_with("roll-out ")) {
+    RollOut roll_out{};
+    std::istringstream fields{input.size() > 9 ? std::string(input.substr(9))
+                                               : ""};
+    if (!read_nodes(fields, roll_out.nodes))
+      return "Usage: roll-out [NODE ...]\n";
+    status = match.submit(viewer, expected, roll_out);
   } else if (input == "battle" || input.starts_with("battle ")) {
     const auto node = input.starts_with("battle ")
                           ? find_campus_node(input.substr(7))
@@ -477,7 +581,15 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     }
     status = match.submit(viewer, expected, StartBattle{*node});
   } else if (input == "pass") {
-    status = match.submit(viewer, expected, BattleResponse{});
+    const Command response = match.view_for(viewer).restore
+                                 ? Command{RestoreResponse{}}
+                                 : Command{BattleResponse{}};
+    status = match.submit(viewer, expected, response);
+  } else if (input.starts_with("restore ")) {
+    const auto card = parse_card_id(input.substr(8));
+    if (!card)
+      return "Usage: restore CARD_ID\n";
+    status = match.submit(viewer, expected, RestoreResponse{card});
   } else if (input.starts_with("interrupt ")) {
     const auto card = parse_card_id(input.substr(10));
     if (!card) {

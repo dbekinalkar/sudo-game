@@ -16,7 +16,8 @@ constexpr std::uint32_t microsoft_record_version = 7;
 constexpr std::uint32_t license_record_version = 8;
 constexpr std::uint32_t casualty_record_version = 9;
 constexpr std::uint32_t ibm_record_version = 10;
-constexpr std::uint32_t record_version = 11;
+constexpr std::uint32_t persistent_record_version = 11;
+constexpr std::uint32_t record_version = 12;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -299,6 +300,22 @@ void MatchSession::Frame::start_turn() {
                     .actor = state.active,
                     .card = {},
                     .phase = Phase::init});
+  if (state.timed_effects &&
+      has_effect(state.active, Effect::data_synchronization)) {
+    state.turn->phase_offer = Effect::data_synchronization;
+    return;
+  }
+  finish_init_start();
+}
+
+bool MatchSession::Frame::has_effect(Seat actor, Effect effect) const {
+  return std::ranges::any_of(state.play_areas[seat_index(actor)],
+                             [effect](CardId card) {
+                               return base_card(card).effect->effect == effect;
+                             });
+}
+
+void MatchSession::Frame::finish_init_start() {
   if (state.active == Seat::two) {
     if (state.ibm_queue)
       reset_ibm_turn();
@@ -325,6 +342,11 @@ void MatchSession::Frame::start_turn() {
 }
 
 CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
+  if (state.turn->phase_offer)
+    return std::holds_alternative<UseEffect>(command) ||
+                   std::holds_alternative<EndTurn>(command)
+               ? CommandStatus::accepted
+               : CommandStatus::wrong_phase;
   const bool giving_licenses =
       std::holds_alternative<PlaceInitLicenses>(command);
   if (state.turn->awaiting_licenses)
@@ -388,6 +410,10 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
 
 CommandStatus MatchSession::Frame::end_phase(bool abended) {
   auto &turn = *state.turn;
+  if (turn.phase_offer) {
+    close_phase_offer();
+    return CommandStatus::accepted;
+  }
   if (state.ibm_queue && state.active == Seat::two && !abended) {
     auto &queue = *state.ibm_queue;
     if (turn.phase == Phase::init) {
@@ -419,9 +445,29 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
                     .actor = state.active,
                     .card = {},
                     .phase = turn.phase});
-  if (turn.phase == Phase::run)
+  if (turn.phase == Phase::run) {
+    if (state.timed_effects && has_effect(state.active, Effect::cron_job))
+      turn.phase_offer = Effect::cron_job;
     return CommandStatus::accepted;
+  }
+  if (state.timed_effects &&
+      has_effect(state.active, Effect::process_migration))
+    turn.phase_offer = Effect::process_migration;
+  else
+    finish_sync_start();
+  return CommandStatus::accepted;
+}
 
+void MatchSession::Frame::close_phase_offer() {
+  const auto phase = state.turn->phase;
+  state.turn->phase_offer.reset();
+  if (phase == Phase::init)
+    finish_init_start();
+  if (phase == Phase::sync)
+    finish_sync_start();
+}
+
+void MatchSession::Frame::finish_sync_start() {
   const auto &tracks = state.standard->service_tracks;
   std::size_t draws = 1;
   if (state.active == Seat::two) {
@@ -444,7 +490,6 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
        ++draw_count) {
     draw(state.active);
   }
-  return CommandStatus::accepted;
 }
 
 CommandStatus MatchSession::Frame::compile(Seat actor,
@@ -471,6 +516,12 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     case Effect::data_exfiltration:
     case Effect::garbage_collection:
       break;
+    case Effect::data_synchronization:
+    case Effect::process_migration:
+    case Effect::cron_job:
+      if (state.timed_effects)
+        break;
+      [[fallthrough]];
     default:
       return CommandStatus::invalid_effect;
     }
@@ -554,6 +605,9 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
       std::ranges::find(used, command.card) != used.end())
     return CommandStatus::invalid_effect;
   const auto effect = base_card(*card).effect->effect;
+  if ((state.turn->phase_offer && state.turn->phase_offer != effect) ||
+      (command.move && effect != Effect::process_migration))
+    return CommandStatus::invalid_effect;
   const auto announce = [&] {
     events.push_back(
         {.kind = EventKind::effect_used, .actor = actor, .card = *card});
@@ -562,6 +616,31 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     events.push_back({EventKind::private_card, actor, shown, viewer});
   };
   switch (effect) {
+  case Effect::data_synchronization:
+    if (state.turn->phase_offer != effect || command.node || state.deck.empty())
+      return CommandStatus::invalid_effect;
+    announce();
+    draw(actor);
+    if (!state.deck.empty())
+      draw(opponent(actor));
+    close_phase_offer();
+    return CommandStatus::accepted;
+  case Effect::process_migration:
+    if (state.turn->phase_offer != effect || command.node || !command.move ||
+        validate_move(actor, *command.move) != CommandStatus::accepted)
+      return CommandStatus::invalid_effect;
+    announce();
+    move(actor, *command.move);
+    close_phase_offer();
+    return CommandStatus::accepted;
+  case Effect::cron_job:
+    if (state.turn->phase_offer != effect || !command.node ||
+        !can_start_battle(actor, *command.node))
+      return CommandStatus::invalid_effect;
+    announce();
+    start_battle(actor, *command.node);
+    close_phase_offer();
+    return CommandStatus::accepted;
   case Effect::packet_sniffer:
     if (state.turn->phase != Phase::run || command.node)
       return CommandStatus::invalid_effect;
@@ -645,7 +724,8 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     initial.state.manual_casualties = version >= casualty_record_version;
     if (version >= ibm_record_version)
       initial.state.ibm_queue.emplace();
-    initial.state.base_effects = version >= record_version;
+    initial.state.base_effects = version >= persistent_record_version;
+    initial.state.timed_effects = version >= record_version;
   }
   for (const auto &card : two_player_base_deck()) {
     initial.state.deck.push_back(card.id);
@@ -972,6 +1052,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != license_record_version &&
        record.version != casualty_record_version &&
        record.version != ibm_record_version &&
+       record.version != persistent_record_version &&
        record.version != record_version) ||
       (record.mode != MatchMode::prototype &&
        (record.mode != MatchMode::standard ||

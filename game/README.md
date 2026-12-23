@@ -64,6 +64,8 @@ IBM uses `submit CARD_ID recruit|move|battle|build` in Init. If Cold Start is re
 
 Persistent Base effects appear in the public play area after compilation. Use `use CARD_ID [NODE]` for supported effects. Packet Sniffer adds the inspected cards only to the inspecting seat's log.
 
+Data Synchronization, Cron Job, and Process Migration have phase-start prompts. Use `use CARD_ID` for Data Synchronization, `use CARD_ID NODE` for Cron Job, and `use CARD_ID FROM TO COUNT` for Process Migration. Enter `end` at the prompt to pass the effect before the phase continues.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

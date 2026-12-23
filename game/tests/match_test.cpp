@@ -975,3 +975,118 @@ TEST_CASE(
   CHECK(match.log_for(Seat::one) == after);
   CHECK(match.log_for(Seat::two) == opponent_after);
 }
+
+TEST_CASE("Process Migration offers a move before the Sync draw") {
+  MatchSession match(42, MatchMode::standard);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  REQUIRE(submit(Seat::one,
+                 SetupCommand{MicrosoftSetup{
+                     NodeId::a1, {NodeId::a2, NodeId::b1, NodeId::a1}}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two,
+                 SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::one, BuildService{ServiceType::build_server,
+                                         NodeId::b2,
+                                         {NodeId::a2}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, SubmitIbmJob{26, JobColumn::move}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, RunIbmJob{0, NodeId::d3, {}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two,
+                 RunIbmJob{0, {}, MoveProcesses{NodeId::d3, NodeId::c2, 1}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two,
+                 RunIbmJob{1, {}, MoveProcesses{NodeId::c2, NodeId::d3, 1}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::one, CompileModule{18, {NodeId::b1, NodeId::b2}}) ==
+          CommandStatus::accepted);
+  const auto deck = match.view_for(Seat::one).deck_size;
+  REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  const auto offered = match.view_for(Seat::two);
+  CHECK(offered.turn->phase_offer == Effect::process_migration);
+  CHECK(offered.deck_size == deck);
+  REQUIRE(submit(Seat::one,
+                 UseEffect{18, {}, MoveProcesses{NodeId::a1, NodeId::a2, 1}}) ==
+          CommandStatus::accepted);
+  const auto after = match.view_for(Seat::one);
+  CHECK_FALSE(after.turn->phase_offer);
+  CHECK(after.turn->phase == Phase::sync);
+  CHECK(after.deck_size == deck - 1);
+  CHECK(after.board[node_index(NodeId::a1)].processes[0] == 0);
+  CHECK(match.log_for(Seat::one).back().card.has_value());
+  CHECK_FALSE(match.log_for(Seat::two).back().card);
+}
+
+TEST_CASE("Data Synchronization offers both draws before Microsoft places Init "
+          "licenses") {
+  MatchSession match(42, MatchMode::standard);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  const auto end = [&](Seat seat) {
+    REQUIRE(submit(seat, EndTurn{}) == CommandStatus::accepted);
+  };
+  const auto ibm = [&](CardId card) {
+    REQUIRE(submit(Seat::two, SubmitIbmJob{card, JobColumn::recruit}) ==
+            CommandStatus::accepted);
+    end(Seat::two);
+    end(Seat::two);
+    const auto jobs = match.view_for(Seat::two).ibm_queue->columns[0].size();
+    for (std::size_t index = 0; index < jobs; ++index) {
+      REQUIRE(submit(Seat::two, RunIbmJob{index, NodeId::d3, {}}) ==
+              CommandStatus::accepted);
+    }
+    REQUIRE(
+        submit(Seat::two,
+               RunIbmJob{0, {}, MoveProcesses{NodeId::d3, NodeId::c2, 1}}) ==
+        CommandStatus::accepted);
+    end(Seat::two);
+    end(Seat::two);
+  };
+  REQUIRE(submit(Seat::one,
+                 SetupCommand{MicrosoftSetup{
+                     NodeId::a1, {NodeId::a2, NodeId::b1, NodeId::a1}}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two,
+                 SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}}) ==
+          CommandStatus::accepted);
+  end(Seat::one);
+  REQUIRE(submit(Seat::one, BuildService{ServiceType::build_server,
+                                         NodeId::b2,
+                                         {NodeId::a2}}) ==
+          CommandStatus::accepted);
+  end(Seat::one);
+  end(Seat::one);
+  ibm(6);
+
+  end(Seat::one);
+  REQUIRE(submit(Seat::one, CompileModule{12, {NodeId::b1, NodeId::b2}}) ==
+          CommandStatus::accepted);
+  end(Seat::one);
+  end(Seat::one);
+  ibm(8);
+
+  const auto before = match.view_for(Seat::one);
+  REQUIRE(before.turn->phase_offer == Effect::data_synchronization);
+  CHECK(submit(Seat::one, DrawCard{}) == CommandStatus::wrong_phase);
+  REQUIRE(submit(Seat::one, UseEffect{12, {}}) == CommandStatus::accepted);
+  const auto after = match.view_for(Seat::one);
+  CHECK_FALSE(after.turn->phase_offer);
+  CHECK(after.hand_sizes[0] == before.hand_sizes[0] + 1);
+  CHECK(after.hand_sizes[1] == before.hand_sizes[1] + 1);
+  CHECK(after.standard->licenses[node_index(NodeId::a2)] ==
+        before.standard->licenses[node_index(NodeId::a2)] + 1);
+  CHECK(after.turn->phase == Phase::init);
+}

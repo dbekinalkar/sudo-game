@@ -67,6 +67,16 @@ std::string render_view(const PlayerView &view) {
           << view.turn->action_limit;
     }
     out << '\n';
+    if (view.turn->phase_offer) {
+      const auto &area = view.play_areas[seat_index(view.active)];
+      const auto offered = std::ranges::find_if(area, [&](const Card &card) {
+        return card.effect && card.effect->effect == *view.turn->phase_offer;
+      });
+      if (offered != area.end()) {
+        out << "Phase-start effect: " << offered->face.name << " | use "
+            << offered->id << " or end to pass.\n";
+      }
+    }
     if (view.turn->awaiting_licenses)
       out << "Choose Init license locations with licenses NODE [NODE ...].\n";
   }
@@ -720,19 +730,26 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     status = match.submit(viewer, expected, RunAsAdministrator{*card});
   } else if (input.starts_with("use ")) {
     std::istringstream fields{std::string(input.substr(4))};
-    std::string id, target, extra;
+    std::string id;
     if (!(fields >> id))
-      return "Usage: use CARD_ID [NODE]\n";
+      return "Usage: use CARD_ID [NODE [TO COUNT]]\n";
     const auto card = parse_card_id(id);
     if (!card)
-      return "Usage: use CARD_ID [NODE]\n";
-    std::optional<NodeId> node;
-    if (fields >> target) {
-      node = find_campus_node(target);
-      if (!node || fields >> extra)
-        return "Usage: use CARD_ID [NODE]\n";
+      return "Usage: use CARD_ID [NODE [TO COUNT]]\n";
+    UseEffect effect{*card, {}};
+    fields >> std::ws;
+    if (!fields.eof()) {
+      std::string args, extra;
+      std::getline(fields, args);
+      effect.node = find_campus_node(args);
+      if (!effect.node) {
+        std::istringstream movement{args};
+        effect.move = read_move(movement);
+        if (!effect.move || movement >> extra)
+          return "Usage: use CARD_ID [NODE [TO COUNT]]\n";
+      }
     }
-    status = match.submit(viewer, expected, UseEffect{*card, node});
+    status = match.submit(viewer, expected, effect);
   } else if (input.starts_with("build ")) {
     const auto build = parse_build(input.substr(6));
     if (!build)

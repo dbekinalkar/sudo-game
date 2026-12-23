@@ -71,6 +71,7 @@ struct ChooseIbmOperator {
 struct UseEffect {
   CardId card;
   std::optional<NodeId> node;
+  std::optional<MoveProcesses> move = std::nullopt;
 };
 struct EndTurn {};
 struct StartBattle {
@@ -190,6 +191,7 @@ struct StandardTurn {
   std::size_t action_limit = 3;
   bool rolled_out = false;
   bool awaiting_licenses = false;
+  std::optional<Effect> phase_offer;
   bool operator==(const StandardTurn &) const = default;
 };
 
@@ -371,6 +373,7 @@ private:
     bool interactive_licenses = false;
     bool manual_casualties = false;
     bool base_effects = false;
+    bool timed_effects = false;
   };
 
   struct Event {
@@ -406,6 +409,10 @@ private:
     void score(std::array<std::size_t, 2> points);
     void refresh_services(Seat actor);
     void start_turn();
+    void finish_init_start();
+    void finish_sync_start();
+    bool has_effect(Seat actor, Effect effect) const;
+    void close_phase_offer();
     CommandStatus end_phase(bool abended = false);
     CommandStatus check_phase(const Command &command) const;
     CommandStatus build(Seat actor, const BuildService &command);

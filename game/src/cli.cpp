@@ -11,6 +11,11 @@ std::size_t seat_number(Seat seat) {
   return seat_index(seat) + 1;
 }
 
+std::string_view phase_name(Phase phase) {
+  constexpr std::array<std::string_view, 3> names{"Init", "Run", "Sync"};
+  return names.at(static_cast<std::size_t>(phase));
+}
+
 void write_card(std::ostream &out, const CardFace &card) {
   out << card.name << " (" << card.suit << ')';
 }
@@ -46,6 +51,14 @@ std::string render_view(const PlayerView &view) {
       << view.scores[1] << '\n';
   if (view.winner) {
     out << "Seat " << seat_number(*view.winner) << " won.\n";
+  }
+  if (view.turn) {
+    out << "Phase: " << phase_name(view.turn->phase);
+    if (view.turn->phase == Phase::run && view.active == Seat::one) {
+      out << " | Actions: " << view.turn->actions_spent << " / "
+          << view.turn->action_limit;
+    }
+    out << '\n';
   }
   if (view.battle) {
     const auto &prompt = *view.battle;
@@ -117,6 +130,9 @@ std::string render_board(const PlayerView &view) {
         view.standard->microsoft->headquarters == node.id) {
       out << " | Microsoft HQ";
     }
+    if (view.standard && view.standard->licenses[node_index(node.id)] != 0) {
+      out << " | Licenses: " << view.standard->licenses[node_index(node.id)];
+    }
     out << '\n';
   }
   return out.str();
@@ -133,10 +149,9 @@ std::string render_market(const PlayerView &view) {
   return out.str();
 }
 
-std::optional<MoveProcesses> parse_move(std::string_view input) {
-  std::istringstream fields{std::string(input)};
-  std::string verb, from_name, to_name, amount, extra;
-  if (!(fields >> verb >> from_name >> to_name >> amount) || fields >> extra) {
+std::optional<MoveProcesses> read_move(std::istream &fields) {
+  std::string from_name, to_name, amount;
+  if (!(fields >> from_name >> to_name >> amount)) {
     return std::nullopt;
   }
   const auto from = find_campus_node(from_name);
@@ -149,6 +164,21 @@ std::optional<MoveProcesses> parse_move(std::string_view input) {
     return std::nullopt;
   }
   return MoveProcesses{*from, *to, count};
+}
+
+std::optional<March> parse_march(std::string_view input) {
+  std::istringstream fields{std::string(input)};
+  const auto first = read_move(fields);
+  if (!first)
+    return std::nullopt;
+  fields >> std::ws;
+  if (fields.eof())
+    return March{*first, {}};
+  const auto second = read_move(fields);
+  std::string extra;
+  if (!second || fields >> extra)
+    return std::nullopt;
+  return March{*first, second};
 }
 
 std::optional<CardId> parse_card_id(std::string_view input) {
@@ -292,6 +322,10 @@ std::string render_log(const std::vector<LogEntry> &log) {
             << " operator";
       }
       break;
+    case EventKind::phase_started:
+      out << "Seat " << seat_number(*entry.actor) << " entered "
+          << phase_name(*entry.phase);
+      break;
     }
     out << ".\n";
   }
@@ -330,6 +364,12 @@ std::string_view status_message(CommandStatus status) {
     return "Choose a module card from your hand.";
   case CommandStatus::setup_required:
     return "Finish faction setup before starting play.";
+  case CommandStatus::wrong_phase:
+    return "That action is unavailable in the current phase.";
+  case CommandStatus::action_limit:
+    return "Microsoft has used its Run actions.";
+  case CommandStatus::root_card_required:
+    return "Run as Administrator requires a Root card from your hand.";
   case CommandStatus::invalid_setup:
     return "Choose a legal corner, starting pieces and operator for the "
            "requested faction.";
@@ -409,12 +449,25 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     }
     status = match.submit(viewer, expected, *command);
   } else if (input == "move" || input.starts_with("move ")) {
-    const auto move = parse_move(input);
-    if (!move) {
+    std::istringstream fields{input.size() > 5 ? std::string(input.substr(5))
+                                               : ""};
+    const auto move = read_move(fields);
+    std::string extra;
+    if (!move || fields >> extra) {
       return "Usage: move FROM TO COUNT, with Campus node names such as A1 "
              "A2.\n";
     }
     status = match.submit(viewer, expected, *move);
+  } else if (input.starts_with("march ")) {
+    const auto march = parse_march(input.substr(6));
+    if (!march)
+      return "Usage: march FROM TO COUNT [FROM TO COUNT]\n";
+    status = match.submit(viewer, expected, *march);
+  } else if (input.starts_with("admin ")) {
+    const auto card = parse_card_id(input.substr(6));
+    if (!card)
+      return "Usage: admin CARD_ID\n";
+    status = match.submit(viewer, expected, RunAsAdministrator{*card});
   } else if (input == "battle" || input.starts_with("battle ")) {
     const auto node = input.starts_with("battle ")
                           ? find_campus_node(input.substr(7))

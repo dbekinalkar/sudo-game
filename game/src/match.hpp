@@ -24,6 +24,13 @@ struct MoveProcesses {
   std::size_t count;
   bool operator==(const MoveProcesses &) const = default;
 };
+struct March {
+  MoveProcesses first;
+  std::optional<MoveProcesses> second;
+};
+struct RunAsAdministrator {
+  CardId card;
+};
 struct EndTurn {};
 struct StartBattle {
   NodeId node;
@@ -36,9 +43,9 @@ struct CompileModule {
   std::vector<NodeId> nodes;
 };
 
-using Command =
-    std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle,
-                 BattleResponse, CompileModule, SetupCommand>;
+using Command = std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn,
+                             StartBattle, BattleResponse, CompileModule,
+                             SetupCommand, March, RunAsAdministrator>;
 
 struct PlayedCommand {
   Seat actor;
@@ -62,6 +69,9 @@ enum class CommandStatus {
   invalid_module,
   setup_required,
   invalid_setup,
+  wrong_phase,
+  action_limit,
+  root_card_required,
   invalid_compilation_pieces,
   module_unavailable,
   match_finished,
@@ -100,6 +110,15 @@ struct CompilationResult {
   bool operator==(const CompilationResult &) const = default;
 };
 
+enum class Phase { init, run, sync };
+
+struct StandardTurn {
+  Phase phase = Phase::init;
+  std::size_t actions_spent = 0;
+  std::size_t action_limit = 3;
+  bool operator==(const StandardTurn &) const = default;
+};
+
 enum class EventKind {
   drew,
   discarded,
@@ -111,6 +130,7 @@ enum class EventKind {
   battle_result,
   module_compiled,
   faction_set_up,
+  phase_started,
 };
 
 struct LogEntry {
@@ -122,6 +142,7 @@ struct LogEntry {
   std::optional<BattleResult> battle_result;
   std::optional<CompilationResult> compilation;
   std::optional<SetupCommand> setup;
+  std::optional<Phase> phase;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -141,6 +162,7 @@ struct PlayerView {
   ModuleCounts module_market;
   std::array<ModuleCounts, 2> compiled_modules;
   std::optional<StandardSetup> standard;
+  std::optional<StandardTurn> turn;
   bool can_draw;
   bool can_undo;
   bool can_redo;
@@ -191,6 +213,7 @@ private:
     ModuleCounts module_market{};
     std::array<ModuleCounts, 2> compiled_modules{};
     std::optional<StandardSetup> standard;
+    std::optional<StandardTurn> turn;
     std::optional<PendingBattle> battle;
     bool drew_this_turn = false;
   };
@@ -205,6 +228,7 @@ private:
     std::optional<BattleResult> battle_result = std::nullopt;
     std::optional<CompilationResult> compilation = std::nullopt;
     std::optional<SetupCommand> setup = std::nullopt;
+    std::optional<Phase> phase = std::nullopt;
   };
 
   struct Frame {
@@ -222,6 +246,9 @@ private:
     CommandStatus compile(Seat actor, const CompileModule &command);
     void score(std::array<std::size_t, 2> points);
     void refresh_services(Seat actor);
+    void start_turn();
+    CommandStatus end_phase();
+    CommandStatus check_phase(const Command &command) const;
   };
 
   MatchSession(std::uint32_t seed, std::uint32_t version, MatchMode mode);

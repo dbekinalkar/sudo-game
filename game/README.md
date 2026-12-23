@@ -50,7 +50,9 @@ Use `market` to see shared module stock and both seats' compiled modules. With s
 2. As seat 1, enter `setup-microsoft A1 A2 A1 B1` to choose the HQ, License Server, Build Server, and Windows Update locations in that order.
 3. Enter `seat 2`, then `setup-ibm D3 compiler` to place IBM's Mainframe and choose its Operator.
 
-Use `board` to see the garrison and starting structures. `view` shows the process reserves and IBM's Root jobs. The seed determines setup order. The two-client equivalent is `serve-standard PORT [SEED]`. The existing prototype turn commands are available once both factions finish setup.
+Use `board` to see the garrison and starting structures. `view` shows the process reserves and IBM's Root jobs. The seed determines setup order. The two-client equivalent is `serve-standard PORT [SEED]`.
+
+In Standard play, `end` advances from Init to Run, from Run to Sync, or from Sync to the next seat's Init. Sync scores IBM's Mainframe track and draws cards automatically. Use `discard CARD_ID` during Sync if your hand exceeds five cards. Microsoft can `march FROM TO COUNT [FROM TO COUNT]` to take up to two moves as one Run action, or `admin CARD_ID` to spend a Root card for one more action.
 
 ### Server and two clients
 

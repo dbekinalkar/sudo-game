@@ -1,0 +1,27 @@
+# SUDO development TODO
+
+Work through one playable slice at a time. Check off a slice after its rule tests and relevant CLI checks pass. Record a link to the rule or test for any uncertain behavior.
+
+## 1. Campus and core rules
+
+- [x] Seed the Base deck and implement private hands, player-specific logs, and deterministic undo, redo, and resubmission.
+- [x] Run the same match in one terminal or through two connected CLI clients.
+- [x] Add Campus movement and process battles with mandatory defender and counter response windows.
+- [ ] Add Campus service slots, starter services, node control, and scoring for service losses.
+- [ ] Compile Base-deck modules using eligible services, a finite market, and the shared score track.
+
+## 2. First complete match
+
+- [ ] Implement interactive Standard Setup for Microsoft and IBM, including starting structures, reserves, and IBM's Operator and Job Queue.
+- [ ] Add Init, Run, and Sync, including action budgets, draws, and end-of-phase effects.
+- [ ] Implement Microsoft licenses, builds, recruitment, and System Restore.
+- [ ] Implement IBM's jobs, Mainframe Priority, System ABEND, and Sync scoring.
+- [ ] Implement the remaining Base effects and complete a match through victory in both CLI modes.
+
+## 3. Expand the rules and clients
+
+- [ ] Add faction and deck support in verified batches, starting with GNU and the Repo, then Worm and Virus interactions.
+- [ ] Add variant map topology and Advanced Setup, including drafting and private starting-hand choices.
+- [ ] Add landmarks and complete hirelings. Schedule bots as their rules become available.
+- [ ] Add durable match records, reconnectable player seats, and an explicit multiplayer undo policy.
+- [ ] Revisit browser play after the native rules and authority interface stabilize.

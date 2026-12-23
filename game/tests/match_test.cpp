@@ -738,3 +738,75 @@ TEST_CASE("Microsoft chooses which License Server receives the last available "
   REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
   CHECK(match.view_for(Seat::two).turn->awaiting_licenses);
 }
+
+TEST_CASE("Microsoft chooses non-process losses in Campus battles") {
+  auto match = ready_standard_session(42);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  for (int phase = 0; phase < 3; ++phase)
+    REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+  REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+  for (const auto &move : {MoveProcesses{NodeId::d3, NodeId::c2, 6},
+                           MoveProcesses{NodeId::c2, NodeId::b3, 6},
+                           MoveProcesses{NodeId::b3, NodeId::b2, 6},
+                           MoveProcesses{NodeId::b2, NodeId::a1, 6}}) {
+    REQUIRE(submit(Seat::two, move) == CommandStatus::accepted);
+  }
+
+  SECTION("Losing HQ disables System Restore, while losing a service leaves it "
+          "available") {
+    REQUIRE(submit(Seat::two, StartBattle{NodeId::a1}) ==
+            CommandStatus::accepted);
+    REQUIRE(submit(Seat::one, BattleResponse{}) == CommandStatus::accepted);
+    const auto prompt = match.view_for(Seat::one).casualties;
+    REQUIRE(prompt);
+    CHECK(prompt->count == 1);
+    CHECK(prompt->victim == Seat::one);
+    CHECK(prompt->options ==
+          std::vector{Casualty::slot_one, Casualty::headquarters});
+    CHECK(match.view_for(Seat::two).casualties == prompt);
+    CHECK(submit(Seat::two, ChooseCasualties{{Casualty::headquarters}}) ==
+          CommandStatus::choose_casualties);
+    CHECK(submit(Seat::one, ChooseCasualties{{Casualty::license}}) ==
+          CommandStatus::choose_casualties);
+
+    REQUIRE(submit(Seat::one, ChooseCasualties{{Casualty::headquarters}}) ==
+            CommandStatus::accepted);
+    CHECK(match.view_for(Seat::two).standard->headquarters_destroyed);
+    CHECK_FALSE(match.view_for(Seat::two).restore);
+    CHECK(match.view_for(Seat::two).scores[1] == 1);
+    const auto result = match.log_for(Seat::two).back().battle_result;
+    REQUIRE(result);
+    CHECK(result->defender_tokens_lost == 1);
+
+    REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+    REQUIRE(submit(Seat::one, ChooseCasualties{{Casualty::slot_one}}) ==
+            CommandStatus::accepted);
+    CHECK_FALSE(match.view_for(Seat::two).standard->headquarters_destroyed);
+    CHECK(match.view_for(Seat::two).restore.has_value());
+    CHECK(match.log_for(Seat::two).back().battle_result->rolls ==
+          result->rolls);
+    CHECK(
+        match.log_for(Seat::two).back().battle_result->defender_services_lost ==
+        1);
+    CHECK(match.view_for(Seat::two).standard->service_tracks[0] == 6);
+  }
+
+  SECTION("Destroyed license tokens return to the available supply") {
+    REQUIRE(submit(Seat::two, MoveProcesses{NodeId::a1, NodeId::a2, 6}) ==
+            CommandStatus::accepted);
+    REQUIRE(submit(Seat::two, StartBattle{NodeId::a2}) ==
+            CommandStatus::accepted);
+    REQUIRE(submit(Seat::one, BattleResponse{}) == CommandStatus::accepted);
+    const auto before = match.view_for(Seat::one);
+    REQUIRE(before.casualties);
+    REQUIRE(submit(Seat::one, ChooseCasualties{{Casualty::license}}) ==
+            CommandStatus::accepted);
+    const auto after = match.view_for(Seat::two);
+    CHECK(after.standard->licenses[node_index(NodeId::a2)] == 0);
+    CHECK(after.standard->license_supply ==
+          before.standard->license_supply + 1);
+    CHECK(after.scores[1] == 1);
+  }
+}

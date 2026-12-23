@@ -58,6 +58,8 @@ Microsoft places licenses at Init. During Run, use `issue CARD_ID NODE` to spend
 
 If the license supply cannot cover every License Server at Init, enter `licenses NODE [NODE ...]` to allocate the remaining licenses before entering Run. List a node once per license it receives.
 
+If battle hits leave a choice after process losses, the seat taking hits uses `casualties PIECE [PIECE ...]`. Use the labels on the prompt, such as `slot1`, `license`, or `hq`. Losing HQ ends Microsoft's ability to use System Restore. Removed licenses return to supply.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

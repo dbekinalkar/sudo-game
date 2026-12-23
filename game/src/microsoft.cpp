@@ -190,7 +190,7 @@ bool MatchSession::Frame::queue_restore(
     NodeId node, std::size_t count,
     std::optional<InterruptContinuation> continuation) {
   if (!state.faction_actions || state.winner || count == 0 ||
-      !state.standard->microsoft)
+      !state.standard->microsoft || state.standard->headquarters_destroyed)
     return false;
   state.restore = PendingRestore{{node, count}, continuation};
   return true;

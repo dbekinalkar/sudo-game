@@ -13,7 +13,8 @@ constexpr std::uint32_t infrastructure_record_version = 4;
 constexpr std::uint32_t standard_setup_record_version = 5;
 constexpr std::uint32_t phase_record_version = 6;
 constexpr std::uint32_t microsoft_record_version = 7;
-constexpr std::uint32_t record_version = 8;
+constexpr std::uint32_t license_record_version = 8;
+constexpr std::uint32_t record_version = 9;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -97,9 +98,16 @@ CommandStatus MatchSession::Frame::move(Seat actor,
 }
 
 CommandStatus MatchSession::Frame::start_battle(Seat actor, NodeId node) {
-  if (node_index(node) >= state.board.size() ||
-      state.board[node_index(node)].processes[seat_index(actor)] == 0 ||
-      !state.board[node_index(node)].occupied_by(opponent(actor))) {
+  const auto index = node_index(node);
+  if (index >= state.board.size() ||
+      state.board[index].processes[seat_index(actor)] == 0) {
+    return CommandStatus::battle_requires_two_sides;
+  }
+  const bool enemy_tokens = state.manual_casualties && actor == Seat::two &&
+                            (state.standard->licenses[index] != 0 ||
+                             (state.standard->microsoft->headquarters == node &&
+                              !state.standard->headquarters_destroyed));
+  if (!enemy_tokens && !state.board[index].occupied_by(opponent(actor))) {
     return CommandStatus::battle_requires_two_sides;
   }
   state.battle =
@@ -120,6 +128,13 @@ void MatchSession::Frame::roll_battle(const BattlePrompt &prompt) {
   const auto defender = node.processes[seat_index(opponent(prompt.attacker))];
   const auto attack_hits = std::min(attack_roll, attacker) + (defender == 0);
   const auto defend_hits = std::min(defense_roll, defender);
+  if (state.manual_casualties) {
+    std::array<std::size_t, 2> hits{};
+    hits[seat_index(prompt.attacker)] = defend_hits;
+    hits[seat_index(opponent(prompt.attacker))] = attack_hits;
+    begin_damage(prompt, std::array{attack_roll, defense_roll}, hits);
+    return;
+  }
   auto *tracks = state.faction_actions ? &*state.standard : nullptr;
   const auto attacker_losses =
       apply_hits(node, prompt.attacker, defend_hits, tracks);
@@ -196,6 +211,13 @@ MatchSession::Frame::respond_to_battle(Seat actor,
   }
 
   auto &node = state.board[node_index(prompt.node)];
+  const InterruptContinuation continuation{prompt, *pending.defender_interrupt};
+  if (state.manual_casualties) {
+    std::array<std::size_t, 2> hits{};
+    hits[seat_index(prompt.attacker)] = 2;
+    begin_damage(prompt, {}, hits, continuation);
+    return CommandStatus::accepted;
+  }
   auto *tracks = state.faction_actions ? &*state.standard : nullptr;
   const auto losses = apply_hits(node, prompt.attacker, 2, tracks);
   events.push_back(
@@ -207,7 +229,6 @@ MatchSession::Frame::respond_to_battle(Seat actor,
   std::array<std::size_t, 2> points{};
   points[seat_index(opponent(prompt.attacker))] = losses.services;
   score(points);
-  const InterruptContinuation continuation{prompt, *pending.defender_interrupt};
   if (prompt.attacker != Seat::one ||
       !queue_restore(prompt.node, losses.processes, continuation))
     finish_interrupt(continuation);
@@ -277,7 +298,8 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
     return CommandStatus::wrong_phase;
   if (std::holds_alternative<EndTurn>(command) ||
       std::holds_alternative<BattleResponse>(command) ||
-      std::holds_alternative<RestoreResponse>(command)) {
+      std::holds_alternative<RestoreResponse>(command) ||
+      std::holds_alternative<ChooseCasualties>(command)) {
     return CommandStatus::accepted;
   }
   const auto &turn = *state.turn;
@@ -427,7 +449,8 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
   if (mode == MatchMode::standard) {
     initial.state.standard.emplace().waiting = initial.state.active;
     initial.state.faction_actions = version >= microsoft_record_version;
-    initial.state.interactive_licenses = version >= record_version;
+    initial.state.interactive_licenses = version >= license_record_version;
+    initial.state.manual_casualties = version >= record_version;
   }
   for (const auto &card : two_player_base_deck()) {
     initial.state.deck.push_back(card.id);
@@ -460,6 +483,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.board,
       state.battle ? std::optional{state.battle->prompt} : std::nullopt,
       state.restore ? std::optional{state.restore->prompt} : std::nullopt,
+      state.damage ? state.damage->prompt : std::nullopt,
       state.scores,
       state.winner,
       state.module_market,
@@ -531,9 +555,15 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::wrong_phase;
   const auto *response = std::get_if<BattleResponse>(&command);
   const auto *restore = std::get_if<RestoreResponse>(&command);
+  const auto *casualties = std::get_if<ChooseCasualties>(&command);
   if (waiting) {
     if (actor != *waiting)
       return CommandStatus::wrong_turn;
+  } else if (current.state.damage) {
+    if (!casualties || actor != current.state.damage->prompt->victim)
+      return CommandStatus::choose_casualties;
+  } else if (casualties) {
+    return CommandStatus::wrong_phase;
   } else if (current.state.restore) {
     if (!restore || actor != Seat::one)
       return CommandStatus::restore_response_required;
@@ -569,6 +599,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     } else if (!state.standard->waiting) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
+  } else if (casualties) {
+    const auto status = next.choose_casualties(*casualties);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (licenses) {
     if (!next.place_init_licenses(*licenses))
       return CommandStatus::choose_init_licenses;
@@ -705,6 +739,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != standard_setup_record_version &&
        record.version != phase_record_version &&
        record.version != microsoft_record_version &&
+       record.version != license_record_version &&
        record.version != record_version) ||
       (record.mode != MatchMode::prototype &&
        (record.mode != MatchMode::standard ||

@@ -1,5 +1,6 @@
 #include "cli.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <iostream>
 #include <sstream>
@@ -10,6 +11,9 @@ namespace {
 std::size_t seat_number(Seat seat) {
   return seat_index(seat) + 1;
 }
+
+constexpr std::array<std::string_view, 5> casualty_names{
+    "slot1", "slot2", "slot3", "license", "hq"};
 
 std::string_view phase_name(Phase phase) {
   constexpr std::array<std::string_view, 3> names{"Init", "Run", "Sync"};
@@ -81,6 +85,17 @@ std::string render_view(const PlayerView &view) {
     if (view.viewer == Seat::one)
       out << "Enter pass or restore CARD_ID.\n";
   }
+  if (view.casualties) {
+    const auto &prompt = *view.casualties;
+    out << "Battle losses at " << campus_node(prompt.node).name << " | Seat "
+        << seat_number(prompt.victim) << " must choose " << prompt.count
+        << " after process losses:";
+    for (const auto piece : prompt.options)
+      out << ' ' << casualty_names[static_cast<std::size_t>(piece)];
+    out << '\n';
+    if (view.viewer == prompt.victim)
+      out << "Enter casualties PIECE [PIECE ...].\n";
+  }
   out << "Deck: " << view.deck_size << " | Discard: " << view.discard_size
       << " | Hands: " << view.hand_sizes[0] << ", " << view.hand_sizes[1]
       << '\n';
@@ -136,6 +151,7 @@ std::string render_board(const PlayerView &view) {
       out << " | Ruled by seat " << seat_number(*ruler);
     }
     if (view.standard && view.standard->microsoft &&
+        !view.standard->headquarters_destroyed &&
         view.standard->microsoft->headquarters == node.id) {
       out << " | Microsoft HQ";
     }
@@ -355,6 +371,11 @@ std::string render_log(const std::vector<LogEntry> &log) {
             << result.attacker_services_lost << " / "
             << result.defender_services_lost;
       }
+      if (result.attacker_tokens_lost || result.defender_tokens_lost) {
+        out << " | Tokens lost (attacker / defender): "
+            << result.attacker_tokens_lost << " / "
+            << result.defender_tokens_lost;
+      }
       break;
     }
     case EventKind::module_compiled:
@@ -466,6 +487,9 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_restore:
     return "System Restore requires an open prompt and a card matching the "
            "node of removal.";
+  case CommandStatus::choose_casualties:
+    return "The seat taking losses must choose the requested battle "
+           "casualties.";
   case CommandStatus::invalid_compilation_pieces:
     return "Choose one ready compilation service for each cost icon, on a node "
            "of the matching suit.";
@@ -605,6 +629,17 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     if (!card)
       return "Usage: restore CARD_ID\n";
     status = match.submit(viewer, expected, RestoreResponse{card});
+  } else if (input.starts_with("casualties ")) {
+    ChooseCasualties choices{};
+    std::istringstream fields{std::string(input.substr(11))};
+    for (std::string name; fields >> name;) {
+      const auto found = std::ranges::find(casualty_names, name);
+      if (found == casualty_names.end())
+        return "Use the piece labels shown in the battle prompt.\n";
+      choices.pieces.push_back(
+          static_cast<Casualty>(found - casualty_names.begin()));
+    }
+    status = match.submit(viewer, expected, choices);
   } else if (input.starts_with("interrupt ")) {
     const auto card = parse_card_id(input.substr(10));
     if (!card) {

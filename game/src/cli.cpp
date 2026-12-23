@@ -19,6 +19,29 @@ std::string render_view(const PlayerView &view) {
   std::ostringstream out;
   out << "Seat " << seat_number(view.viewer) << " | Turn: seat "
       << seat_number(view.active) << " | Revision: " << view.revision << '\n';
+  if (view.standard) {
+    const auto &setup = *view.standard;
+    out << "Process reserves (Microsoft / IBM): "
+        << process_reserve(view.board, Seat::one) << " / "
+        << process_reserve(view.board, Seat::two) << '\n';
+    if (setup.waiting) {
+      out << "Standard setup | Waiting for seat " << seat_number(*setup.waiting)
+          << (*setup.waiting == Seat::one ? " (Microsoft)\n" : " (IBM)\n");
+      if (view.viewer == setup.waiting) {
+        out << (*setup.waiting == Seat::one
+                    ? "Choose a corner HQ and three service locations with "
+                      "setup-microsoft HQ LICENSE BUILD UPDATE.\n"
+                    : "Choose a corner and an operator (compiler, "
+                      "provisioning, strike, salvage) with setup-ibm CORNER "
+                      "OPERATOR.\n");
+      }
+    }
+    if (setup.ibm) {
+      out << "IBM operator: " << operator_name(setup.ibm->system_operator)
+          << " | Root jobs: " << job_name(setup.system_jobs[0]) << ", "
+          << job_name(setup.system_jobs[1]) << '\n';
+    }
+  }
   out << "Score (seat 1 / seat 2): " << view.scores[0] << " / "
       << view.scores[1] << '\n';
   if (view.winner) {
@@ -90,6 +113,10 @@ std::string render_board(const PlayerView &view) {
     if (const auto ruler = state.ruler()) {
       out << " | Ruled by seat " << seat_number(*ruler);
     }
+    if (view.standard && view.standard->microsoft &&
+        view.standard->microsoft->headquarters == node.id) {
+      out << " | Microsoft HQ";
+    }
     out << '\n';
   }
   return out.str();
@@ -158,6 +185,40 @@ std::optional<CompileModule> parse_compile(std::string_view input) {
   return command;
 }
 
+std::optional<SetupCommand> parse_setup(std::string_view input) {
+  std::istringstream fields{std::string(input)};
+  std::string command, home, extra;
+  if (!(fields >> command >> home))
+    return std::nullopt;
+  const auto node = find_campus_node(home);
+  if (!node)
+    return std::nullopt;
+  if (command == "setup-microsoft") {
+    MicrosoftSetup result{*node, {}};
+    for (auto &service : result.services) {
+      std::string name;
+      if (!(fields >> name))
+        return std::nullopt;
+      const auto id = find_campus_node(name);
+      if (!id)
+        return std::nullopt;
+      service = *id;
+    }
+    if (fields >> extra)
+      return std::nullopt;
+    return result;
+  }
+  if (command != "setup-ibm")
+    return std::nullopt;
+  std::string name;
+  if (!(fields >> name) || fields >> extra)
+    return std::nullopt;
+  const auto choice = parse_operator(name);
+  if (!choice)
+    return std::nullopt;
+  return IbmSetup{*node, *choice};
+}
+
 std::string render_log(const std::vector<LogEntry> &log) {
   std::ostringstream out;
   for (const auto &entry : log) {
@@ -220,6 +281,17 @@ std::string render_log(const std::vector<LogEntry> &log) {
           << (entry.compilation->points == 1 ? "" : "s") << " and gained "
           << module_name(entry.compilation->module);
       break;
+    case EventKind::faction_set_up:
+      if (const auto *microsoft = std::get_if<MicrosoftSetup>(&*entry.setup)) {
+        out << "Microsoft set up HQ at "
+            << campus_node(microsoft->headquarters).name;
+      } else {
+        const auto &ibm = std::get<IbmSetup>(*entry.setup);
+        out << "IBM set up a Mainframe at " << campus_node(ibm.home).name
+            << " with the " << operator_name(ibm.system_operator)
+            << " operator";
+      }
+      break;
     }
     out << ".\n";
   }
@@ -256,6 +328,11 @@ std::string_view status_message(CommandStatus status) {
     return "Choose a matching Interrupt in your hand or enter pass.";
   case CommandStatus::invalid_module:
     return "Choose a module card from your hand.";
+  case CommandStatus::setup_required:
+    return "Finish faction setup before starting play.";
+  case CommandStatus::invalid_setup:
+    return "Choose a legal corner, starting pieces and operator for the "
+           "requested faction.";
   case CommandStatus::invalid_compilation_pieces:
     return "Choose one ready compilation service for each cost icon, on a node "
            "of the matching suit.";
@@ -301,7 +378,14 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
   }
 
   CommandStatus status;
-  if (input == "undo" || input == "redo") {
+  if (input.starts_with("setup-")) {
+    const auto setup = parse_setup(input);
+    if (!setup) {
+      return "Usage: setup-microsoft HQ LICENSE BUILD UPDATE or setup-ibm "
+             "CORNER OPERATOR\n";
+    }
+    status = match.submit(viewer, expected, *setup);
+  } else if (input == "undo" || input == "redo") {
     if (!controls_history) {
       return "History controls belong to the host seat.\n";
     }
@@ -354,8 +438,8 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
          render_view(match.view_for(viewer));
 }
 
-void run_local(std::uint32_t seed) {
-  MatchSession match(seed);
+void run_local(std::uint32_t seed, MatchMode mode) {
+  MatchSession match(seed, mode);
   auto viewer = match.view_for(Seat::one).active;
   std::cout << "Local two-seat match | Seed: " << seed << '\n'
             << cli_help() << "Use seat 1 or seat 2 to switch the local view.\n"

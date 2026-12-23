@@ -12,7 +12,7 @@ Work through one playable slice at a time. Check off a slice after its rule test
 
 ## 2. First complete match
 
-- [ ] Implement interactive Standard Setup for Microsoft and IBM, including starting structures, reserves, and IBM's Operator and Job Queue.
+- [x] Implement interactive Standard Setup for Microsoft and IBM, including starting structures, reserves, and IBM's Operator and Job Queue.
 - [ ] Add Init, Run, and Sync, including action budgets, draws, and end-of-phase effects.
 - [ ] Implement Microsoft licenses, builds, recruitment, and System Restore.
 - [ ] Implement IBM's jobs, Mainframe Priority, System ABEND, and Sync scoring.

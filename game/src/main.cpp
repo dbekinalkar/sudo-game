@@ -23,9 +23,11 @@ template <typename Number> Number parse_number(std::string_view text) {
 
 void usage() {
   std::cout << "Usage:\n"
-            << "  sudo_game [local [SEED]]\n";
+            << "  sudo_game [local [SEED]]\n"
+            << "  sudo_game standard [SEED]\n";
 #ifdef SUDO_GAME_NETWORK
   std::cout << "  sudo_game serve PORT [SEED]\n"
+            << "  sudo_game serve-standard PORT [SEED]\n"
             << "  sudo_game connect PORT\n";
 #endif
 }
@@ -39,17 +41,26 @@ int main(int argc, char **argv) {
       usage();
       return 0;
     }
-    if (mode == "local" && argc <= 3) {
-      std::cout << sudo_game::title() << " Campus prototype\n";
+    const auto scenario = mode == "standard" || mode == "serve-standard"
+                              ? sudo_game::MatchMode::standard
+                              : sudo_game::MatchMode::prototype;
+    if ((mode == "local" || mode == "standard") && argc <= 3) {
+      std::cout << sudo_game::title()
+                << (scenario == sudo_game::MatchMode::standard
+                        ? " Campus Standard Setup\n"
+                        : " Campus prototype\n");
       sudo_game::run_local(argc == 3 ? parse_number<std::uint32_t>(argv[2])
-                                     : std::random_device{}());
+                                     : std::random_device{}(),
+                           scenario);
       return 0;
     }
 #ifdef SUDO_GAME_NETWORK
-    if (mode == "serve" && (argc == 3 || argc == 4)) {
+    if ((mode == "serve" || mode == "serve-standard") &&
+        (argc == 3 || argc == 4)) {
       sudo_game::run_server(parse_number<std::uint16_t>(argv[2]),
                             argc == 4 ? parse_number<std::uint32_t>(argv[3])
-                                      : std::random_device{}());
+                                      : std::random_device{}(),
+                            scenario);
       return 0;
     }
     if (mode == "connect" && argc == 3) {
@@ -57,7 +68,7 @@ int main(int argc, char **argv) {
       return 0;
     }
 #else
-    if (mode == "serve" || mode == "connect") {
+    if (mode == "serve" || mode == "serve-standard" || mode == "connect") {
       throw std::runtime_error("Use the native Conan build for network play.");
     }
 #endif

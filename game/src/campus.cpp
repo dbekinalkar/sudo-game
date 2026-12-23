@@ -93,23 +93,29 @@ bool campus_link_is_open(NodeId from, NodeId to) {
 }
 
 std::string_view service_name(ServiceType type) {
-  return type == ServiceType::build_server ? "Build Server" : "Mainframe";
+  constexpr std::array<std::string_view, 4> names{
+      "Build Server", "Mainframe", "License Server", "Windows Update"};
+  return names.at(static_cast<std::size_t>(type));
 }
 
-CampusBoard starting_campus(bool with_services) {
+CampusBoard starting_campus(bool with_services, bool with_prototype_pieces) {
   CampusBoard board{};
   auto &first = board[node_index(NodeId::a1)];
   auto &second = board[node_index(NodeId::d3)];
-  first.processes[0] = 3;
-  second.processes[1] = 3;
+  if (with_prototype_pieces) {
+    first.processes[0] = 3;
+    second.processes[1] = 3;
+  }
   if (with_services) {
     for (const auto &node : nodes) {
       if (node.abandoned_host) {
         board[node_index(node.id)].slots[0] = AbandonedHost{};
       }
     }
-    first.slots[0] = Service{Seat::one, ServiceType::build_server};
-    second.slots[0] = Service{Seat::two, ServiceType::mainframe};
+    if (with_prototype_pieces) {
+      first.slots[0] = Service{Seat::one, ServiceType::build_server};
+      second.slots[0] = Service{Seat::two, ServiceType::mainframe};
+    }
   }
   return board;
 }

@@ -2,6 +2,7 @@
 
 #include "campus.hpp"
 #include "cards.hpp"
+#include "standard_setup.hpp"
 
 #include <array>
 #include <optional>
@@ -35,8 +36,9 @@ struct CompileModule {
   std::vector<NodeId> nodes;
 };
 
-using Command = std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn,
-                             StartBattle, BattleResponse, CompileModule>;
+using Command =
+    std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle,
+                 BattleResponse, CompileModule, SetupCommand>;
 
 struct PlayedCommand {
   Seat actor;
@@ -58,6 +60,8 @@ enum class CommandStatus {
   no_battle_response,
   invalid_interrupt,
   invalid_module,
+  setup_required,
+  invalid_setup,
   invalid_compilation_pieces,
   module_unavailable,
   match_finished,
@@ -106,6 +110,7 @@ enum class EventKind {
   interrupt_played,
   battle_result,
   module_compiled,
+  faction_set_up,
 };
 
 struct LogEntry {
@@ -116,6 +121,7 @@ struct LogEntry {
   std::optional<NodeId> battle_node;
   std::optional<BattleResult> battle_result;
   std::optional<CompilationResult> compilation;
+  std::optional<SetupCommand> setup;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -134,6 +140,7 @@ struct PlayerView {
   std::optional<Seat> winner;
   ModuleCounts module_market;
   std::array<ModuleCounts, 2> compiled_modules;
+  std::optional<StandardSetup> standard;
   bool can_draw;
   bool can_undo;
   bool can_redo;
@@ -147,11 +154,13 @@ struct MatchRecord {
   std::uint32_t seed;
   std::vector<PlayedCommand> commands;
   std::size_t cursor;
+  MatchMode mode = MatchMode::prototype;
 };
 
 class MatchSession {
 public:
-  explicit MatchSession(std::uint32_t seed);
+  explicit MatchSession(std::uint32_t seed,
+                        MatchMode mode = MatchMode::prototype);
 
   Revision revision() const {
     return revision_;
@@ -181,6 +190,7 @@ private:
     std::optional<Seat> winner;
     ModuleCounts module_market{};
     std::array<ModuleCounts, 2> compiled_modules{};
+    std::optional<StandardSetup> standard;
     std::optional<PendingBattle> battle;
     bool drew_this_turn = false;
   };
@@ -194,6 +204,7 @@ private:
     std::optional<NodeId> battle_node = std::nullopt;
     std::optional<BattleResult> battle_result = std::nullopt;
     std::optional<CompilationResult> compilation = std::nullopt;
+    std::optional<SetupCommand> setup = std::nullopt;
   };
 
   struct Frame {
@@ -213,9 +224,10 @@ private:
     void refresh_services(Seat actor);
   };
 
-  MatchSession(std::uint32_t seed, std::uint32_t version);
+  MatchSession(std::uint32_t seed, std::uint32_t version, MatchMode mode);
   std::uint32_t version_;
   std::uint32_t seed_;
+  MatchMode mode_;
   Revision revision_ = 0;
   std::size_t cursor_ = 0;
   std::vector<Frame> frames_;

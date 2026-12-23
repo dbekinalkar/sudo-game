@@ -19,7 +19,12 @@ constexpr std::size_t node_index(NodeId node) {
 constexpr std::size_t campus_node_count = node_index(NodeId::count);
 using ProcessCounts = std::array<std::size_t, 2>;
 
-enum class ServiceType { build_server, mainframe };
+enum class ServiceType {
+  build_server,
+  mainframe,
+  license_server,
+  windows_update
+};
 
 struct Service {
   Seat owner;
@@ -63,6 +68,6 @@ std::span<const CampusLink> campus_links();
 std::optional<NodeId> find_campus_node(std::string_view name);
 bool campus_link_is_open(NodeId from, NodeId to);
 std::string_view service_name(ServiceType type);
-CampusBoard starting_campus(bool with_services);
+CampusBoard starting_campus(bool with_services, bool with_prototype_pieces);
 
 }  // namespace sudo_game

@@ -473,3 +473,77 @@ TEST_CASE("Compilation respects service readiness and finite module supply") {
     CHECK(match.view_for(Seat::one) == before);
   }
 }
+
+TEST_CASE("Standard Setup commits faction choices, pieces, and Root jobs") {
+  MatchSession match(42, MatchMode::standard);
+  const auto initial = match.view_for(Seat::one);
+  REQUIRE(initial.standard);
+  CHECK(initial.standard->waiting == Seat::one);
+  CHECK(match.submit(Seat::one, 0, DrawCard{}) ==
+        CommandStatus::setup_required);
+  CHECK(match.submit(Seat::two, 0,
+                     SetupCommand{IbmSetup{NodeId::d3, IbmOperator::strike}}) ==
+        CommandStatus::wrong_turn);
+  CHECK(match.submit(Seat::one, 0,
+                     SetupCommand{MicrosoftSetup{
+                         NodeId::a1, {NodeId::a1, NodeId::a1, NodeId::b1}}}) ==
+        CommandStatus::invalid_setup);
+  CHECK(match.view_for(Seat::one) == initial);
+
+  REQUIRE(
+      match.submit(Seat::one, 0,
+                   SetupCommand{MicrosoftSetup{
+                       NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}}) ==
+      CommandStatus::accepted);
+  const auto first = match.view_for(Seat::two);
+  CHECK(first.standard->waiting == Seat::two);
+  CHECK(first.board[node_index(NodeId::d3)].processes[0] == 0);
+  CHECK(process_reserve(first.board, Seat::one) == 14);
+  CHECK(first.standard->license_supply == 8);
+  CHECK(first.standard->service_tracks ==
+        std::array<std::size_t, 4>{5, 0, 5, 5});
+  CHECK(match.submit(Seat::two, 1,
+                     SetupCommand{IbmSetup{NodeId::d1, IbmOperator::strike}}) ==
+        CommandStatus::invalid_setup);
+
+  REQUIRE(
+      match.submit(Seat::two, 1,
+                   SetupCommand{IbmSetup{NodeId::d3, IbmOperator::strike}}) ==
+      CommandStatus::accepted);
+  const auto ready = match.view_for(Seat::two);
+  CHECK_FALSE(ready.standard->waiting);
+  CHECK((ready.standard->system_jobs ==
+         std::array{JobColumn::move, JobColumn::battle}));
+  CHECK(ready.standard->service_tracks[static_cast<std::size_t>(
+            ServiceType::mainframe)] == 6);
+  CHECK(ready.board[node_index(NodeId::d3)].processes[1] == 6);
+  CHECK(process_reserve(ready.board, Seat::two) == 14);
+  CHECK(match.log_for(Seat::one).back().kind == EventKind::turn_started);
+
+  REQUIRE(match.undo(2) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).standard == first.standard);
+  auto restored = MatchSession::replay(match.record());
+  REQUIRE(restored);
+  REQUIRE(restored->redo(restored->revision()) == CommandStatus::accepted);
+  CHECK(restored->view_for(Seat::two).standard == ready.standard);
+  CHECK(restored->view_for(Seat::two).board == ready.board);
+}
+
+TEST_CASE("Standard Setup can start with IBM") {
+  MatchSession match(1, MatchMode::standard);
+  REQUIRE(match.view_for(Seat::two).standard->waiting == Seat::two);
+  REQUIRE(
+      match.submit(Seat::two, 0,
+                   SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}}) ==
+      CommandStatus::accepted);
+  REQUIRE(
+      match.submit(Seat::one, 1,
+                   SetupCommand{MicrosoftSetup{
+                       NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}}) ==
+      CommandStatus::accepted);
+  const auto ready = match.view_for(Seat::one);
+  CHECK(ready.active == Seat::two);
+  CHECK_FALSE(ready.standard->waiting);
+  CHECK((ready.standard->system_jobs ==
+         std::array{JobColumn::recruit, JobColumn::move}));
+}

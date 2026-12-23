@@ -9,7 +9,8 @@ namespace {
 constexpr std::uint32_t card_only_record_version = 1;
 constexpr std::uint32_t movement_record_version = 2;
 constexpr std::uint32_t battle_record_version = 3;
-constexpr std::uint32_t record_version = 4;
+constexpr std::uint32_t infrastructure_record_version = 4;
+constexpr std::uint32_t record_version = 5;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -237,6 +238,8 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     auto slot = std::ranges::find_if(slots, [&](ExpansionSlot &candidate) {
       auto *service = std::get_if<Service>(&candidate);
       return service && service->owner == actor && !service->activated &&
+             (service->type == ServiceType::build_server ||
+              service->type == ServiceType::mainframe) &&
              std::ranges::find(selected, service) == selected.end();
     });
     if (slot == slots.end()) {
@@ -250,9 +253,13 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   }
   --available;
   ++state.compiled_modules[seat_index(actor)][module_index(recipe->module)];
-  const auto points = selected.front()->type == ServiceType::mainframe
-                          ? std::size_t{1}
-                          : recipe->points;
+  const bool compiler_operator =
+      state.standard && state.standard->ibm &&
+      state.standard->ibm->system_operator == IbmOperator::compiler;
+  const auto points =
+      selected.front()->type == ServiceType::mainframe && !compiler_operator
+          ? std::size_t{1}
+          : recipe->points;
   std::array<std::size_t, 2> awards{};
   awards[seat_index(actor)] = points;
   score(awards);
@@ -266,20 +273,25 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   return CommandStatus::accepted;
 }
 
-MatchSession::MatchSession(std::uint32_t seed)
-    : MatchSession(seed, record_version) {
+MatchSession::MatchSession(std::uint32_t seed, MatchMode mode)
+    : MatchSession(seed, record_version, mode) {
 }
 
-MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version)
-    : version_(version), seed_(seed) {
+MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
+                           MatchMode mode)
+    : version_(version), seed_(seed), mode_(mode) {
   Frame initial{{}, std::mt19937{seed}, {}, {}};
-  const bool with_services = version >= record_version;
-  initial.state.board = starting_campus(with_services);
+  const bool with_services = version >= infrastructure_record_version;
+  initial.state.board =
+      starting_campus(with_services, mode == MatchMode::prototype);
   if (with_services) {
     initial.state.module_market = starting_module_market();
   }
   initial.state.active =
       bounded_draw(initial.random, 2) == 0 ? Seat::one : Seat::two;
+  if (mode == MatchMode::standard) {
+    initial.state.standard.emplace().waiting = initial.state.active;
+  }
   for (const auto &card : two_player_base_deck()) {
     initial.state.deck.push_back(card.id);
   }
@@ -290,7 +302,10 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version)
       initial.draw(seat);
     }
   }
-  initial.events.push_back({EventKind::turn_started, initial.state.active, {}});
+  if (mode == MatchMode::prototype) {
+    initial.events.push_back(
+        {EventKind::turn_started, initial.state.active, {}});
+  }
   frames_.push_back(std::move(initial));
 }
 
@@ -311,8 +326,10 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.winner,
       state.module_market,
       state.compiled_modules,
-      !state.winner && !state.battle && viewer == state.active &&
-          !state.drew_this_turn && !state.deck.empty(),
+      state.standard,
+      (!state.standard || !state.standard->waiting) && !state.winner &&
+          !state.battle && viewer == state.active && !state.drew_this_turn &&
+          !state.deck.empty(),
       cursor_ > 0,
       cursor_ + 1 < frames_.size(),
   };
@@ -329,9 +346,9 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
   std::vector<LogEntry> log;
   for (std::size_t index = 0; index <= cursor_; ++index) {
     for (const auto &event : frames_[index].events) {
-      LogEntry entry{event.kind,       event.actor,       {},
-                     event.move,       event.battle_node, event.battle_result,
-                     event.compilation};
+      LogEntry entry{event.kind,        event.actor,       {},
+                     event.move,        event.battle_node, event.battle_result,
+                     event.compilation, event.setup};
       if (event.card && (!event.card_viewer || event.card_viewer == viewer)) {
         entry.card = base_card(*event.card).face;
       }
@@ -350,8 +367,18 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   if (current.state.winner) {
     return CommandStatus::match_finished;
   }
+  const auto *setup = std::get_if<SetupCommand>(&command);
+  const auto waiting =
+      current.state.standard ? current.state.standard->waiting : std::nullopt;
+  if (waiting && !setup)
+    return CommandStatus::setup_required;
+  if (setup && !waiting)
+    return CommandStatus::invalid_setup;
   const auto *response = std::get_if<BattleResponse>(&command);
-  if (current.state.battle) {
+  if (waiting) {
+    if (actor != *waiting)
+      return CommandStatus::wrong_turn;
+  } else if (current.state.battle) {
     if (!response || actor != current.state.battle->prompt.responder()) {
       return CommandStatus::battle_response_required;
     }
@@ -363,7 +390,18 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   Frame next{current.state, current.random, PlayedCommand{actor, command}, {}};
   auto &state = next.state;
   auto &hand = state.hands[seat_index(actor)];
-  if (response) {
+  if (setup) {
+    if (!state.standard->apply(actor, *setup, state.board)) {
+      return CommandStatus::invalid_setup;
+    }
+    next.events.push_back({.kind = EventKind::faction_set_up,
+                           .actor = actor,
+                           .card = {},
+                           .setup = *setup});
+    if (!state.standard->waiting) {
+      next.events.push_back({EventKind::turn_started, state.active, {}});
+    }
+  } else if (response) {
     const auto status = next.respond_to_battle(actor, *response);
     if (status != CommandStatus::accepted) {
       return status;
@@ -447,7 +485,7 @@ CommandStatus MatchSession::redo(Revision expected) {
 }
 
 MatchRecord MatchSession::record() const {
-  MatchRecord result{version_, seed_, {}, cursor_};
+  MatchRecord result{version_, seed_, {}, cursor_, mode_};
   for (std::size_t index = 1; index < frames_.size(); ++index) {
     result.commands.push_back(*frames_[index].play);
   }
@@ -459,17 +497,21 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
   const bool pre_battle =
       card_only || record.version == movement_record_version;
   if ((!pre_battle && record.version != battle_record_version &&
+       record.version != infrastructure_record_version &&
        record.version != record_version) ||
+      (record.mode != MatchMode::prototype &&
+       (record.mode != MatchMode::standard ||
+        record.version < record_version)) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;
   }
-  MatchSession session{record.seed, record.version};
+  MatchSession session{record.seed, record.version, record.mode};
   for (const auto &play : record.commands) {
     if ((card_only && std::holds_alternative<MoveProcesses>(play.command)) ||
         (pre_battle &&
          (std::holds_alternative<StartBattle>(play.command) ||
           std::holds_alternative<BattleResponse>(play.command))) ||
-        (record.version < record_version &&
+        (record.version < infrastructure_record_version &&
          std::holds_alternative<CompileModule>(play.command)) ||
         session.submit(play.actor, session.revision(), play.command) !=
             CommandStatus::accepted) {

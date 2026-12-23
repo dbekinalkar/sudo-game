@@ -4,7 +4,9 @@
 
 namespace sudo_game {
 
-void run_server(std::uint16_t port, std::uint32_t seed);
+enum class MatchMode;
+
+void run_server(std::uint16_t port, std::uint32_t seed, MatchMode mode);
 void run_client(std::uint16_t port);
 
 }  // namespace sudo_game

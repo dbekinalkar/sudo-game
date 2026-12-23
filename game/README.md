@@ -1,0 +1,27 @@
+# SUDO C++ development
+
+Use a C++20 compiler, CMake 3.23 or newer, Ninja, and Conan 2 (verified with 2.36). Run the commands below from `game/`. Create a default Conan profile once with `conan profile detect`, or use your existing profile.
+
+## Build and test locally
+
+```sh
+conan install . -of build/native -pr:b default -pr:h default -s:h build_type=Debug -s:h compiler.cppstd=20 --build=missing
+cmake --preset native-debug
+cmake --build --preset native-debug
+ctest --preset native-debug --output-on-failure
+```
+
+The native executable is `build/native/build/Debug/sudo_game` (`sudo_game.exe` on Windows). Add portable game logic to `sudo_game_core` and Catch2 tests to `tests/`. Keep `.hpp` files alongside their corresponding `.cpp` files. Keep platform code in the application target so the same core builds for native and web.
+
+## Build for the browser
+
+The WASM profile uses Conan to supply Emscripten. Have Python 3 on your path for the SDK and the local web server. Catch2 runs in the native build.
+
+```sh
+conan install . -of build/wasm -pr:b default -pr:h ./profiles/wasm --build=missing
+cmake --preset wasm-release
+cmake --build --preset wasm-release
+python3 -m http.server 8000 --bind 127.0.0.1 --directory build/wasm/build/Release
+```
+
+Open `http://127.0.0.1:8000/sudo_game.html`. The page loads the generated JavaScript and WebAssembly and prints `SUDO`.

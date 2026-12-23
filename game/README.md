@@ -44,6 +44,14 @@ Use `battle NODE` when you have a process at a node with enemy pieces. In one te
 
 Use `market` to see shared module stock and both seats' compiled modules. With seed `74`, seat 1 can enter `compile 7 A1` to compile GCC. Compiling uses a ready service for each cost icon, consumes one module from the market, discards the card, and awards points. A Mainframe scores one point per module. Services refresh at the start of their owner's turn.
 
+### Microsoft and IBM Standard Setup
+
+1. Run `./build/native/build/Debug/sudo_game standard 42`.
+2. As seat 1, enter `setup-microsoft A1 A2 A1 B1` to choose the HQ, License Server, Build Server, and Windows Update locations in that order.
+3. Enter `seat 2`, then `setup-ibm D3 compiler` to place IBM's Mainframe and choose its Operator.
+
+Use `board` to see the garrison and starting structures. `view` shows the process reserves and IBM's Root jobs. The seed determines setup order. The two-client equivalent is `serve-standard PORT [SEED]`. The existing prototype turn commands are available once both factions finish setup.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

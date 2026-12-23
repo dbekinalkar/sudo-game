@@ -88,8 +88,9 @@ private:
 
 class Server {
 public:
-  Server(asio::io_context &io, std::uint16_t port, std::uint32_t seed)
-      : acceptor_(io, local_endpoint(port)), match_(seed) {
+  Server(asio::io_context &io, std::uint16_t port, std::uint32_t seed,
+         MatchMode mode)
+      : acceptor_(io, local_endpoint(port)), match_(seed, mode) {
     std::cout << "Listening on " << acceptor_.local_endpoint() << '\n'
               << std::flush;
     accept();
@@ -140,9 +141,9 @@ Revision read_response(tcp::socket &socket, asio::streambuf &input) {
 
 }  // namespace
 
-void run_server(std::uint16_t port, std::uint32_t seed) {
+void run_server(std::uint16_t port, std::uint32_t seed, MatchMode mode) {
   asio::io_context io;
-  Server server(io, port, seed);
+  Server server(io, port, seed, mode);
   io.run();
 }
 

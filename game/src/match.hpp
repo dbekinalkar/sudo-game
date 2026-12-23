@@ -68,6 +68,10 @@ struct ColdStart {
 struct ChooseIbmOperator {
   IbmOperator choice;
 };
+struct UseEffect {
+  CardId card;
+  std::optional<NodeId> node;
+};
 struct EndTurn {};
 struct StartBattle {
   NodeId node;
@@ -80,12 +84,11 @@ struct CompileModule {
   std::vector<NodeId> nodes;
 };
 
-using Command =
-    std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle,
-                 BattleResponse, CompileModule, SetupCommand, March,
-                 RunAsAdministrator, BuildService, IssueLicense, RollOut,
-                 RestoreResponse, PlaceInitLicenses, ChooseCasualties,
-                 SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator>;
+using Command = std::variant<
+    DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
+    CompileModule, SetupCommand, March, RunAsAdministrator, BuildService,
+    IssueLicense, RollOut, RestoreResponse, PlaceInitLicenses, ChooseCasualties,
+    SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator, UseEffect>;
 
 struct PlayedCommand {
   Seat actor;
@@ -124,6 +127,7 @@ enum class CommandStatus {
   run_job_required,
   operator_required,
   cold_start_required,
+  invalid_effect,
   invalid_compilation_pieces,
   module_unavailable,
   match_finished,
@@ -210,6 +214,9 @@ enum class EventKind {
   job_ran,
   system_abend,
   operator_changed,
+  effect_compiled,
+  effect_used,
+  private_card,
 };
 
 struct IbmJobView {
@@ -267,6 +274,7 @@ struct PlayerView {
   std::optional<StandardSetup> standard;
   std::optional<StandardTurn> turn;
   std::optional<IbmQueueView> ibm_queue;
+  std::array<std::vector<Card>, 2> play_areas;
   bool can_draw;
   bool can_undo;
   bool can_redo;
@@ -350,6 +358,8 @@ private:
     std::optional<Seat> winner;
     ModuleCounts module_market{};
     std::array<ModuleCounts, 2> compiled_modules{};
+    std::array<std::vector<CardId>, 2> play_areas;
+    std::array<std::vector<CardId>, 2> used_effects;
     std::optional<StandardSetup> standard;
     std::optional<StandardTurn> turn;
     std::optional<IbmQueue> ibm_queue;
@@ -360,6 +370,7 @@ private:
     bool faction_actions = false;
     bool interactive_licenses = false;
     bool manual_casualties = false;
+    bool base_effects = false;
   };
 
   struct Event {
@@ -423,6 +434,7 @@ private:
     CommandStatus run_job(const RunIbmJob &command);
     CommandStatus cold_start(const ColdStart &command);
     CommandStatus choose_operator(const ChooseIbmOperator &command);
+    CommandStatus use_effect(Seat actor, const UseEffect &command);
     void abend();
   };
 

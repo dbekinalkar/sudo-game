@@ -40,7 +40,7 @@ int main(int argc, char **argv) {
       return 0;
     }
     if (mode == "local" && argc <= 3) {
-      std::cout << sudo_game::title() << " card prototype\n";
+      std::cout << sudo_game::title() << " Campus prototype\n";
       sudo_game::run_local(argc == 3 ? parse_number<std::uint32_t>(argv[2])
                                      : std::random_device{}());
       return 0;

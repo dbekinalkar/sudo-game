@@ -36,6 +36,43 @@ std::string render_view(const PlayerView &view) {
   return out.str();
 }
 
+std::string render_board(const PlayerView &view) {
+  std::ostringstream out;
+  out << "Campus | Processes: seat 1 / seat 2 | Open links\n";
+  for (const auto &node : campus_nodes()) {
+    const auto &processes = view.board[node_index(node.id)];
+    out << node.name << ' ' << node.suit << " | " << processes[0] << " / "
+        << processes[1] << " |";
+    for (const auto &link : campus_links()) {
+      if (link.first == node.id) {
+        out << ' ' << campus_node(link.second).name;
+      } else if (link.second == node.id) {
+        out << ' ' << campus_node(link.first).name;
+      }
+    }
+    out << '\n';
+  }
+  return out.str();
+}
+
+std::optional<MoveProcesses> parse_move(std::string_view input) {
+  std::istringstream fields{std::string(input)};
+  std::string verb, from_name, to_name, amount, extra;
+  if (!(fields >> verb >> from_name >> to_name >> amount) || fields >> extra) {
+    return std::nullopt;
+  }
+  const auto from = find_campus_node(from_name);
+  const auto to = find_campus_node(to_name);
+  std::size_t count{};
+  const auto [end, error] =
+      std::from_chars(amount.data(), amount.data() + amount.size(), count);
+  if (!from || !to || error != std::errc{} ||
+      end != amount.data() + amount.size()) {
+    return std::nullopt;
+  }
+  return MoveProcesses{*from, *to, count};
+}
+
 std::string render_log(const std::vector<LogEntry> &log) {
   std::ostringstream out;
   for (const auto &entry : log) {
@@ -55,6 +92,13 @@ std::string render_log(const std::vector<LogEntry> &log) {
     case EventKind::reshuffled:
       out << "The discard pile was shuffled into the deck";
       break;
+    case EventKind::moved: {
+      const auto &move = *entry.move;
+      out << "Seat " << seat_number(*entry.actor) << " moved " << move.count
+          << (move.count == 1 ? " process" : " processes") << " from "
+          << campus_node(move.from).name << " to " << campus_node(move.to).name;
+      break;
+    }
     case EventKind::turn_started:
       out << "Seat " << seat_number(*entry.actor) << " began a turn";
       break;
@@ -78,6 +122,12 @@ std::string_view status_message(CommandStatus status) {
     return "The deck is empty.";
   case CommandStatus::card_not_in_hand:
     return "That card is unavailable in your hand.";
+  case CommandStatus::move_requires_link:
+    return "Choose nodes connected by an open movement link.";
+  case CommandStatus::invalid_process_count:
+    return "Choose a positive number of your processes at the origin.";
+  case CommandStatus::move_requires_rule:
+    return "You must rule the origin or destination.";
   case CommandStatus::hand_limit:
     return "Discard down to five cards before ending the turn.";
   case CommandStatus::no_undo:
@@ -91,8 +141,8 @@ std::string_view status_message(CommandStatus status) {
 }  // namespace
 
 std::string_view cli_help() {
-  return "Commands: view, log, draw, discard CARD_ID, end, undo, redo, help, "
-         "quit\n";
+  return "Commands: view, board, log, draw, discard CARD_ID, move FROM TO "
+         "COUNT, end, undo, redo, help, quit\n";
 }
 
 std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
@@ -102,6 +152,9 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
   }
   if (input == "view") {
     return render_view(match.view_for(viewer));
+  }
+  if (input == "board") {
+    return render_board(match.view_for(viewer));
   }
   if (input == "log") {
     return render_log(match.log_for(viewer));
@@ -126,6 +179,13 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
       return "Usage: discard CARD_ID\n";
     }
     status = match.submit(viewer, expected, DiscardCard{card});
+  } else if (input == "move" || input.starts_with("move ")) {
+    const auto move = parse_move(input);
+    if (!move) {
+      return "Usage: move FROM TO COUNT, with Campus node names such as A1 "
+             "A2.\n";
+    }
+    status = match.submit(viewer, expected, *move);
   } else {
     return "Unknown command. Enter help for available commands.\n";
   }

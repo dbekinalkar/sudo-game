@@ -1,4 +1,0 @@
-If:
-  PathMatch: game/.*
-CompileFlags:
-  CompilationDatabase: game/build/native/build/Debug

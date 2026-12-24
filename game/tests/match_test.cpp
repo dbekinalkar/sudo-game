@@ -3359,3 +3359,60 @@ TEST_CASE(
   REQUIRE(replay);
   CHECK(replay->log_for(Seat::one) == match.log_for(Seat::one));
 }
+
+TEST_CASE("Remote Orchestration completes the forced battle before returning "
+          "to Init") {
+  MatchSession match(65, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                            .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  const auto next_init = [&] {
+    for (int phase = 0; phase < 2; ++phase)
+      play(Seat::one, EndTurn{});
+    for (int phase = 0; phase < 4; ++phase)
+      play(Seat::two, EndTurn{});
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::a1, VirusSuit::compute}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one,
+       BuildService{ServiceType::build_server, NodeId::b3, {NodeId::c1}});
+  next_init();
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{137, {NodeId::d3, NodeId::b3}});
+  next_init();
+
+  const auto before = match.view_for(Seat::one);
+  REQUIRE(before.turn->phase_offer == Effect::remote_orchestration);
+  CHECK(match.submit(Seat::one, match.revision(), EndTurn{}) ==
+        CommandStatus::orchestration_required);
+  CHECK(match.submit(Seat::one, match.revision(),
+                     OrchestrateBattle{112, NodeId::b1, Seat::two}) ==
+        CommandStatus::invalid_effect);
+  CHECK(match.view_for(Seat::one) == before);
+  play(Seat::one, OrchestrateBattle{141, NodeId::b1, Seat::two});
+  const auto battle = match.view_for(Seat::two);
+  REQUIRE(battle.battle);
+  CHECK(battle.battle->attacker == Seat::two);
+  CHECK(battle.battle->responder() == Seat::one);
+  CHECK(battle.battle->window == BattleWindow::defender_interrupt);
+  CHECK(battle.turn->actions_spent == 0);
+  CHECK_FALSE(battle.play_areas[0].empty());
+  play(Seat::one, BattleResponse{});
+  const auto restoring = match.view_for(Seat::one);
+  REQUIRE(restoring.restore);
+  CHECK_FALSE(restoring.play_areas[0].empty());
+  play(Seat::one, RestoreResponse{});
+
+  const auto after = match.view_for(Seat::one);
+  CHECK(after.active == Seat::one);
+  CHECK(after.turn->phase == Phase::init);
+  CHECK(after.play_areas[0].empty());
+  CHECK(after.hand.back().id == 137);
+  const auto replay = MatchSession::replay(match.record());
+  REQUIRE(replay);
+  CHECK(replay->view_for(Seat::one) == after);
+}

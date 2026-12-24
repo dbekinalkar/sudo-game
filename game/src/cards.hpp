@@ -82,6 +82,7 @@ enum class Effect {
   dynamic_linking,
   privilege_claim,
   crash_dumps,
+  remote_orchestration,
   pending,
 };
 

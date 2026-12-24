@@ -203,6 +203,11 @@ struct ExchangeGift {
 struct SelectInitEffect {
   CardId card;
 };
+struct OrchestrateBattle {
+  CardId payment;
+  NodeId node;
+  Seat attacker;
+};
 struct HijackProcess {
   CardId effect;
   CardId payment;
@@ -274,8 +279,8 @@ using Command = std::variant<
     PlaceLandmark, UseLandmark, ChooseStorageHub, OrderStorageHub,
     ChooseEffectCards, ExchangeGift, SelectInitEffect, CompileWithChoice,
     HijackProcess, UseWorker, ChooseAggressiveExecution, SelectBeforeRoll,
-    ResolveWatchdog, ResolveDeployment, PlayExceptionHandler,
-    UseDynamicLinking>;
+    ResolveWatchdog, ResolveDeployment, PlayExceptionHandler, UseDynamicLinking,
+    OrchestrateBattle>;
 
 struct PlayedCommand {
   Seat actor;
@@ -338,6 +343,7 @@ enum class CommandStatus {
   init_order_required,
   compile_required,
   before_roll_required,
+  orchestration_required,
   battle_effects_required,
   invalid_compilation_pieces,
   module_unavailable,
@@ -760,6 +766,7 @@ private:
     std::array<ModuleCounts, 2> compiled_modules{};
     std::array<ModuleCounts, 2> exhausted_modules{};
     ProcessCounts crash_dump_processes{};
+    std::optional<CardId> orchestrating;
     std::array<std::vector<CardId>, 2> play_areas;
     std::array<std::vector<CardId>, 2> used_effects;
     std::optional<StandardSetup> standard;
@@ -946,6 +953,10 @@ private:
     void resolve_privilege_claim(Seat actor);
     void collect_crash_dump(Seat owner, std::size_t count);
     void resolve_crash_dumps(Seat actor, CardId card);
+    bool can_orchestrate(Seat actor) const;
+    CommandStatus orchestrate_battle(Seat actor,
+                                     const OrchestrateBattle &command);
+    void finish_orchestration();
     CommandStatus compile_immediate_choice(Seat actor, const Card &card,
                                            const CompileChoice &choice);
     CommandStatus hijack_process(Seat actor, const HijackProcess &command);

@@ -48,7 +48,8 @@ constexpr std::uint32_t exception_handler_record_version = 36;
 constexpr std::uint32_t dynamic_linking_record_version = 37;
 constexpr std::uint32_t privilege_claim_record_version = 38;
 constexpr std::uint32_t crash_dumps_record_version = 39;
-constexpr std::uint32_t record_version = crash_dumps_record_version;
+constexpr std::uint32_t orchestration_record_version = 40;
+constexpr std::uint32_t record_version = orchestration_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -482,7 +483,8 @@ void MatchSession::Frame::start_turn() {
     if (effect == Effect::data_synchronization || effect == Effect::zero_day ||
         effect == Effect::data_broker || effect == Effect::virtual_lan ||
         effect == Effect::backbone_telemetry ||
-        effect == Effect::build_automation || effect == Effect::crash_dumps)
+        effect == Effect::build_automation || effect == Effect::crash_dumps ||
+        effect == Effect::remote_orchestration)
       state.turn->init_effects.push_back(card);
   }
   offer_init_effects();
@@ -571,6 +573,11 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
     return CommandStatus::init_order_required;
   if (state.turn->phase_offer == Effect::build_automation)
     return std::holds_alternative<CompileModule>(command) ||
+                   std::holds_alternative<EndTurn>(command)
+               ? CommandStatus::accepted
+               : CommandStatus::wrong_phase;
+  if (state.turn->phase_offer == Effect::remote_orchestration)
+    return std::holds_alternative<OrchestrateBattle>(command) ||
                    std::holds_alternative<EndTurn>(command)
                ? CommandStatus::accepted
                : CommandStatus::wrong_phase;
@@ -663,6 +670,9 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
 CommandStatus MatchSession::Frame::end_phase(bool abended) {
   auto &turn = *state.turn;
   if (turn.phase_offer) {
+    if (turn.phase_offer == Effect::remote_orchestration &&
+        can_orchestrate(state.active))
+      return CommandStatus::orchestration_required;
     if (turn.phase_offer == Effect::build_automation) {
       if (can_compile_automatically(state.active))
         return CommandStatus::compile_required;
@@ -909,6 +919,10 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       break;
     case Effect::crash_dumps:
       if (state.record_version < crash_dumps_record_version)
+        return CommandStatus::invalid_effect;
+      break;
+    case Effect::remote_orchestration:
+      if (state.record_version < orchestration_record_version)
         return CommandStatus::invalid_effect;
       break;
     case Effect::zero_day:
@@ -1450,6 +1464,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *effect_cards = std::get_if<ChooseEffectCards>(&command);
   const auto *gift = std::get_if<ExchangeGift>(&command);
   const auto *init_order = std::get_if<SelectInitEffect>(&command);
+  const auto *orchestrate = std::get_if<OrchestrateBattle>(&command);
   const auto *hijack = std::get_if<HijackProcess>(&command);
   const auto *worker = std::get_if<UseWorker>(&command);
   const auto *linking = std::get_if<UseDynamicLinking>(&command);
@@ -1514,7 +1529,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   if (licenses && !current.state.turn)
     return CommandStatus::wrong_phase;
   if ((use_effect || effect_cards || init_order || hijack || worker ||
-       linking) &&
+       linking || orchestrate) &&
       (!current.state.turn || !current.state.base_effects))
     return CommandStatus::invalid_effect;
   if (compile_choice && version_ < immediate_choice_record_version)
@@ -1624,7 +1639,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   }
   if (current.state.turn && !gift && !storage_hub && !storage_order &&
       !copyleft && !trim_repo && !gnu_order && !worm_damage &&
-      !before_response) {
+      !before_response && !current.state.orchestrating) {
     const auto status = compile_choice ? current.check_phase(*compile)
                         : aggressive   ? current.check_phase(*effects)
                                        : current.check_phase(command);
@@ -1726,6 +1741,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return status;
   } else if (init_order) {
     const auto status = next.select_init_effect(*init_order);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (orchestrate) {
+    const auto status = next.orchestrate_battle(actor, *orchestrate);
     if (status != CommandStatus::accepted)
       return status;
   } else if (hijack) {
@@ -1863,6 +1882,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
 
   if (state.before_roll)
     next.advance_before_roll();
+  if (state.orchestrating)
+    next.finish_orchestration();
   if (cursor_ + 1 == frames_.size()) {
     frames_.push_back(std::move(next));
   } else {
@@ -1948,6 +1969,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != exception_handler_record_version &&
        record.version != dynamic_linking_record_version &&
        record.version != privilege_claim_record_version &&
+       record.version != crash_dumps_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

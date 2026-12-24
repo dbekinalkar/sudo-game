@@ -124,6 +124,8 @@ Privilege Claim discards at the end of Sync. Two-seat setup removes Monopoly car
 
 Crash Dumps holds removed processes from either seat that would otherwise return to supply. At the start of the card owner's Init, it scores one point per five held processes and releases all held processes.
 
+At a Remote Orchestration prompt, use `orchestrate PAYMENT_ID NODE 1|2` to choose the attacker. The card returns to hand after the battle and its responses finish.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

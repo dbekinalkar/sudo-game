@@ -22,11 +22,17 @@ struct MoveProcesses {
   NodeId from;
   NodeId to;
   std::size_t count;
+  bool shuttle = false;
   bool operator==(const MoveProcesses &) const = default;
 };
 struct March {
   MoveProcesses first;
   std::optional<MoveProcesses> second;
+};
+struct OpenLink {
+  NodeId from;
+  NodeId to;
+  CardId card;
 };
 struct RunAsAdministrator {
   CardId card;
@@ -196,7 +202,7 @@ using Command = std::variant<
     OrderBattleEffects, ChooseBattleEffects, ChooseRestoreNode, CommitCode,
     Distribute, CleanInstall, TrainMaintainer, GnuSyncAction, CopyleftResponse,
     TrimRepo, OrderGnuResponses, WormRefresh, WormMove, WormScan, RunSubroutine,
-    ChooseWormDamage, WormAction, VirusAction>;
+    ChooseWormDamage, WormAction, VirusAction, OpenLink>;
 
 struct PlayedCommand {
   Seat actor;
@@ -242,6 +248,7 @@ enum class CommandStatus {
   worm_damage_required,
   worm_trim_required,
   invalid_virus_action,
+  invalid_open_link,
   choose_casualties,
   invalid_job,
   submit_job_required,
@@ -362,6 +369,8 @@ enum class EventKind {
   virus_targeted,
   virus_revealed,
   virus_sampled,
+  link_opened,
+  relay_scored,
   subroutine_completed,
   private_card,
 };
@@ -462,13 +471,15 @@ struct MatchRecord {
   std::size_t cursor;
   MatchMode mode = MatchMode::prototype;
   MapKind map = MapKind::campus;
+  OutageLayout outage{};
 };
 
 class MatchSession {
 public:
   explicit MatchSession(std::uint32_t seed,
                         MatchMode mode = MatchMode::prototype,
-                        MapKind map = MapKind::campus);
+                        MapKind map = MapKind::campus,
+                        OutageLayout outage = {});
   const BoardMap &board_map() const;
 
   Revision revision() const {
@@ -602,6 +613,8 @@ private:
     std::optional<PendingDamage> damage;
     std::optional<PendingBattleEffects> after_roll;
     bool drew_this_turn = false;
+    bool opened_link_this_turn = false;
+    bool used_shuttle = false;
     bool faction_actions = false;
     bool interactive_licenses = false;
     bool manual_casualties = false;
@@ -708,6 +721,7 @@ private:
     void lose_virus_host();
     void refill_deck();
     CommandStatus move(Seat actor, const MoveProcesses &command);
+    CommandStatus open_link(Seat actor, const OpenLink &command);
     CommandStatus start_battle(Seat actor, NodeId node);
     CommandStatus respond_to_battle(Seat actor, const BattleResponse &response);
     void roll_battle(const BattlePrompt &prompt);
@@ -763,11 +777,12 @@ private:
   };
 
   MatchSession(std::uint32_t seed, std::uint32_t version, MatchMode mode,
-               MapKind map);
+               MapKind map, OutageLayout outage);
   std::uint32_t version_;
   std::uint32_t seed_;
   MatchMode mode_;
   MapKind map_;
+  OutageLayout outage_;
   Revision revision_ = 0;
   std::size_t cursor_ = 0;
   std::vector<Frame> frames_;

@@ -79,6 +79,16 @@ MatchSession::Frame::nearby_opponent(Seat actor, NodeId node,
   return result;
 }
 
+std::optional<Seat>
+MatchSession::Frame::chosen_opponent(Seat actor,
+                                     std::optional<Seat> chosen) const {
+  if (chosen)
+    return chosen;
+  if (state.turn_order.count == 2)
+    return state.turn_order.next(actor);
+  return std::nullopt;
+}
+
 std::size_t MatchSession::Frame::available_processes(Seat actor) const {
   const auto faction = state.faction_for(actor).value_or(
       actor == Seat::one ? Faction::microsoft : Faction::ibm);
@@ -93,8 +103,11 @@ std::size_t MatchSession::Frame::available_processes(Seat actor) const {
 }
 
 CommandStatus MatchSession::Frame::use_landmark(Seat actor,
-                                                const UseLandmark &command) {
+                                                const UseLandmark &command,
+                                                std::optional<Seat> defender) {
   const auto kind = command.kind;
+  if (defender && kind != LandmarkKind::network_hub)
+    return CommandStatus::invalid_target;
   if (kind != LandmarkKind::black_market && kind != LandmarkKind::network_hub &&
       kind != LandmarkKind::peering_hub)
     return CommandStatus::invalid_landmark;
@@ -108,13 +121,15 @@ CommandStatus MatchSession::Frame::use_landmark(Seat actor,
       return CommandStatus::invalid_landmark;
   } else if (kind == LandmarkKind::network_hub) {
     if (command.cards.size() != 1 || command.target ||
-        (actor == Seat::two && !can_place_outside_hq(*site)))
+        (state.faction_for(actor) != Faction::microsoft &&
+         !can_place_outside_hq(*site)))
       return CommandStatus::invalid_landmark;
   } else {
     if (command.cards.size() != 1 || !command.target ||
         !state.map.link_is_open(*site, *command.target) ||
         !rules_at(actor, *site) ||
-        (actor == Seat::two && !can_place_outside_hq(*command.target)))
+        (state.faction_for(actor) != Faction::microsoft &&
+         !can_place_outside_hq(*command.target)))
       return CommandStatus::invalid_landmark;
   }
   if (kind != LandmarkKind::black_market && available_processes(actor) == 0)
@@ -154,8 +169,11 @@ CommandStatus MatchSession::Frame::use_landmark(Seat actor,
     auto &node = state.board[node_index(*site)];
     node.processes[seat_index(actor)] +=
         std::min(available_processes(actor), static_cast<std::size_t>(count));
-    if (can_start_battle(actor, *site))
-      start_battle(actor, *site);
+    if (defender || can_take_battle(actor, *site)) {
+      const auto status = take_card_action(actor, StartBattle{*site}, defender);
+      if (status != CommandStatus::accepted)
+        return status;
+    }
   }
   return CommandStatus::accepted;
 }

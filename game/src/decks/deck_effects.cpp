@@ -3,6 +3,7 @@
 #include "match/random.hpp"
 
 #include <algorithm>
+#include <numeric>
 #include <utility>
 
 namespace sudo_game {
@@ -106,19 +107,28 @@ MatchSession::Frame::compile_immediate_choice(Seat actor, const Card &card,
   const auto gift = std::ranges::find(hand, trade->gift);
   if (gift == hand.end())
     return CommandStatus::card_not_in_hand;
-  const auto rival = opponent(actor);
-  auto &other_area = state.play_areas[seat_index(rival)];
+  std::optional<Seat> rival;
+  for (const auto seat : state.turn_order.participating()) {
+    const auto &area = state.play_areas[seat_index(seat)];
+    if (seat != actor && std::ranges::find(area, trade->take) != area.end()) {
+      rival = seat;
+      break;
+    }
+  }
+  if (!rival)
+    return CommandStatus::invalid_effect;
+  auto &other_area = state.play_areas[seat_index(*rival)];
   const auto take = std::ranges::find(other_area, trade->take);
   if (take == other_area.end())
     return CommandStatus::invalid_effect;
 
-  state.hands[seat_index(rival)].push_back(*gift);
+  state.hands[seat_index(*rival)].push_back(*gift);
   hand.erase(gift);
   hand.push_back(*take);
   other_area.erase(take);
   events.push_back(
       {.kind = EventKind::package_taken, .actor = actor, .card = trade->take});
-  for (const auto viewer : {actor, rival})
+  for (const auto viewer : {actor, *rival})
     events.push_back({EventKind::private_card, actor, trade->gift, viewer});
   events.push_back(
       {.kind = EventKind::package_gifted, .actor = actor, .card = {}});
@@ -127,10 +137,10 @@ MatchSession::Frame::compile_immediate_choice(Seat actor, const Card &card,
   return CommandStatus::accepted;
 }
 
-CommandStatus
-MatchSession::Frame::hijack_process(Seat actor, const HijackProcess &command) {
+CommandStatus MatchSession::Frame::hijack_process(Seat actor,
+                                                  const HijackProcess &command,
+                                                  std::optional<Seat> victim) {
   const auto index = seat_index(actor);
-  const auto rival = seat_index(opponent(actor));
   const auto &area = state.play_areas[index];
   auto &used = state.used_effects[index];
   if (node_index(command.node) >= state.board.size() ||
@@ -142,8 +152,18 @@ MatchSession::Frame::hijack_process(Seat actor, const HijackProcess &command) {
        !can_place_outside_hq(command.node)))
     return CommandStatus::invalid_effect;
   auto &processes = state.board[node_index(command.node)].processes;
-  if (processes[rival] == 0)
+  std::optional<Seat> opponent;
+  for (const auto seat : state.turn_order.participating()) {
+    if (seat == actor || (victim && victim != seat) ||
+        !processes[seat_index(seat)])
+      continue;
+    if (opponent)
+      return CommandStatus::invalid_target;
+    opponent = seat;
+  }
+  if (!opponent)
     return CommandStatus::invalid_effect;
+  const auto rival = seat_index(*opponent);
   auto &hand = state.hands[index];
   const auto payment = std::ranges::find(hand, command.payment);
   if (payment == hand.end())
@@ -162,13 +182,14 @@ MatchSession::Frame::hijack_process(Seat actor, const HijackProcess &command) {
                     .actor = actor,
                     .card = command.payment,
                     .battle_node = command.node});
-  if (state.faction_for(opponent(actor)) == Faction::microsoft)
+  if (state.faction_for(*opponent) == Faction::microsoft)
     queue_restore(command.node, 1, {}, true);
   return CommandStatus::accepted;
 }
 
 CommandStatus MatchSession::Frame::use_worker(Seat actor,
-                                              const UseWorker &command) {
+                                              const UseWorker &command,
+                                              std::optional<Seat> defender) {
   const auto index = seat_index(actor);
   auto &area = state.play_areas[index];
   const auto worker = std::ranges::find(area, command.worker);
@@ -206,12 +227,13 @@ CommandStatus MatchSession::Frame::use_worker(Seat actor,
   events.push_back(
       {.kind = EventKind::discarded, .actor = actor, .card = command.payment});
   refill_deck();
-  return take_card_action(actor, command.action);
+  return take_card_action(actor, command.action, defender);
 }
 
 CommandStatus
 MatchSession::Frame::use_dynamic_linking(Seat actor,
-                                         const UseDynamicLinking &command) {
+                                         const UseDynamicLinking &command,
+                                         std::optional<Seat> defender) {
   const auto index = seat_index(actor);
   const auto module = module_index(command.module);
   auto &used = state.used_effects[index];
@@ -229,14 +251,15 @@ MatchSession::Frame::use_dynamic_linking(Seat actor,
                     .actor = actor,
                     .card = command.effect,
                     .module = command.module});
-  return take_card_action(actor, command.action);
+  return take_card_action(actor, command.action, defender);
 }
 
 CommandStatus
 MatchSession::Frame::take_card_action(Seat actor, const CardAction &action,
                                       std::optional<Seat> target) {
   if (const auto *movement = std::get_if<MoveProcesses>(&action))
-    return move_for_effect(actor, *movement);
+    return target ? CommandStatus::invalid_target
+                  : move_for_effect(actor, *movement);
   if (state.faction_for(actor) == Faction::worm &&
       !exhaust_worm(Module::exploit))
     return CommandStatus::invalid_worm_action;
@@ -283,12 +306,16 @@ bool MatchSession::Frame::can_compile_automatically(Seat actor) const {
         continue;
       choice = node->id;
     } else if (card.effect && card.effect->effect == Effect::package_theft) {
-      const auto &area = state.play_areas[seat_index(opponent(actor))];
       const auto gift =
           std::ranges::find_if(hand, [id](CardId item) { return item != id; });
-      if (gift == hand.end() || area.empty())
+      const auto seats = state.turn_order.participating();
+      const auto victim = std::ranges::find_if(seats, [&](Seat seat) {
+        return seat != actor && !state.play_areas[seat_index(seat)].empty();
+      });
+      if (gift == hand.end() || victim == seats.end())
         continue;
-      choice = CompiledCardTrade{*gift, area.front()};
+      choice = CompiledCardTrade{*gift,
+                                 state.play_areas[seat_index(*victim)].front()};
     }
     Frame probe{state, random, {}, {}};
     if (probe.compile(actor, {id, {}}, choice ? &*choice : nullptr, true) ==
@@ -344,7 +371,8 @@ void MatchSession::Frame::collect_crash_dump(Seat owner, std::size_t count) {
 
 void MatchSession::Frame::resolve_crash_dumps(Seat actor, CardId card) {
   const auto total =
-      state.crash_dump_processes[0] + state.crash_dump_processes[1];
+      std::accumulate(state.crash_dump_processes.begin(),
+                      state.crash_dump_processes.end(), std::size_t{});
   ProcessCounts points{};
   points[seat_index(actor)] = total / 5;
   events.push_back({.kind = EventKind::effect_used,
@@ -358,8 +386,9 @@ void MatchSession::Frame::resolve_crash_dumps(Seat actor, CardId card) {
 bool MatchSession::Frame::can_orchestrate(Seat actor) const {
   const auto &hand = state.hands[seat_index(actor)];
   return std::ranges::any_of(state.map.nodes, [&](const CampusNode &node) {
-    if (!can_take_battle(Seat::one, node.id) &&
-        !can_take_battle(Seat::two, node.id))
+    if (std::ranges::none_of(
+            state.turn_order.participating(),
+            [&](Seat attacker) { return can_take_battle(attacker, node.id); }))
       return false;
     return std::ranges::any_of(hand, [&](CardId card) {
       const auto suit = card_by_id(card).face.suit;
@@ -370,9 +399,10 @@ bool MatchSession::Frame::can_orchestrate(Seat actor) const {
 
 CommandStatus
 MatchSession::Frame::orchestrate_battle(Seat actor,
-                                        const OrchestrateBattle &command) {
+                                        const OrchestrateBattle &command,
+                                        std::optional<Seat> defender) {
   if (state.turn->phase_offer != Effect::remote_orchestration ||
-      (command.attacker != Seat::one && command.attacker != Seat::two) ||
+      seat_index(command.attacker) >= state.turn_order.count ||
       node_index(command.node) >= state.board.size())
     return CommandStatus::invalid_effect;
   const auto index = seat_index(actor);
@@ -396,7 +426,8 @@ MatchSession::Frame::orchestrate_battle(Seat actor,
   hand.erase(payment);
   refill_deck();
   state.turn->phase_offer.reset();
-  return take_card_action(command.attacker, StartBattle{command.node});
+  return take_card_action(command.attacker, StartBattle{command.node},
+                          defender);
 }
 
 void MatchSession::Frame::finish_orchestration() {
@@ -424,8 +455,12 @@ bool MatchSession::Frame::battle_responses_pending() const {
          !gnu_responses().empty();
 }
 
-bool MatchSession::Frame::can_take_battle(Seat attacker, NodeId node) const {
-  if (!can_start_battle(attacker, node))
+bool MatchSession::Frame::can_take_battle(Seat attacker, NodeId node,
+                                          std::optional<Seat> defender) const {
+  if (std::ranges::none_of(state.turn_order.participating(), [&](Seat seat) {
+        return (!defender || defender == seat) &&
+               can_start_battle(attacker, node, seat);
+      }))
     return false;
   return state.faction_for(attacker) != Faction::worm || !state.worm ||
          std::ranges::any_of(state.worm->view.modules,
@@ -446,13 +481,14 @@ void MatchSession::Frame::offer_retry_attack() {
 
 CommandStatus
 MatchSession::Frame::resolve_retry_attack(Seat actor,
-                                          const ResolveRetryAttack &command) {
+                                          const ResolveRetryAttack &command,
+                                          std::optional<Seat> defender) {
   const auto prompt = *state.retry_attack;
   state.retry_attack.reset();
   if (!command.retry)
-    return CommandStatus::accepted;
+    return defender ? CommandStatus::invalid_target : CommandStatus::accepted;
   settle_battle_card(actor, prompt.card, std::nullopt, prompt.node);
-  return take_card_action(actor, StartBattle{prompt.node});
+  return take_card_action(actor, StartBattle{prompt.node}, defender);
 }
 
 void MatchSession::Frame::queue_movement_effects(Seat actor,
@@ -526,8 +562,11 @@ void MatchSession::Frame::advance_movement_effects() {
 }
 
 CommandStatus MatchSession::Frame::resolve_movement_effect(
-    Seat actor, const ResolveMovementEffect &command) {
+    Seat actor, const ResolveMovementEffect &command,
+    std::optional<Seat> defender) {
   auto &prompt = state.movement_effects.back().prompt;
+  if (defender && (!command.card || command.move))
+    return CommandStatus::invalid_target;
   if (!command.card) {
     if (command.move)
       return CommandStatus::invalid_effect;
@@ -549,7 +588,8 @@ CommandStatus MatchSession::Frame::resolve_movement_effect(
   events.push_back(
       {.kind = EventKind::effect_used, .actor = actor, .card = card});
   if (!command.move)
-    return take_card_action(actor, StartBattle{std::get<NodeId>(destination)});
+    return take_card_action(actor, StartBattle{std::get<NodeId>(destination)},
+                            defender);
   if (const auto *move = std::get_if<MoveProcesses>(&*command.move)) {
     if (destination != CampusLocation{move->from} &&
         destination != CampusLocation{move->to})
@@ -598,7 +638,8 @@ bool MatchSession::Frame::offer_batch_processing() {
   return true;
 }
 
-CommandStatus MatchSession::Frame::batch_move(const BatchMove &command) {
+CommandStatus MatchSession::Frame::batch_move(const BatchMove &command,
+                                              std::optional<Seat> defender) {
   if (state.turn->phase_offer != Effect::batch_processing)
     return CommandStatus::wrong_phase;
   const auto actor = state.active;
@@ -624,8 +665,12 @@ CommandStatus MatchSession::Frame::batch_move(const BatchMove &command) {
   }
   if (status != CommandStatus::accepted)
     return status;
+  if ((defender || can_take_battle(actor, destination)) &&
+      !can_start_battle(actor, destination, defender))
+    return CommandStatus::invalid_target;
   state.turn->phase_offer.reset();
-  state.batch_processing = PendingBatchProcessing{*effect, destination};
+  state.batch_processing =
+      PendingBatchProcessing{*effect, destination, defender};
   return CommandStatus::accepted;
 }
 
@@ -648,8 +693,8 @@ void MatchSession::Frame::advance_batch_processing() {
   if (batch.destination) {
     const auto node = *batch.destination;
     batch.destination.reset();
-    if (can_start_battle(state.active, node) &&
-        take_card_action(state.active, StartBattle{node}) ==
+    if (can_start_battle(state.active, node, batch.defender) &&
+        take_card_action(state.active, StartBattle{node}, batch.defender) ==
             CommandStatus::accepted)
       return;
     discard_batch_processing(batch.card);
@@ -714,8 +759,9 @@ void MatchSession::Frame::resolve_backbone_telemetry() {
   refill_deck();
 }
 
-CommandStatus MatchSession::Frame::begin_exchange(Seat actor, CardId card) {
-  auto &other_hand = state.hands[seat_index(opponent(actor))];
+CommandStatus MatchSession::Frame::begin_exchange(Seat actor, Seat recipient,
+                                                  CardId card) {
+  auto &other_hand = state.hands[seat_index(recipient)];
   if (state.turn->phase != Phase::init || other_hand.empty())
     return CommandStatus::invalid_effect;
   const auto found =
@@ -725,10 +771,14 @@ CommandStatus MatchSession::Frame::begin_exchange(Seat actor, CardId card) {
   state.hands[seat_index(actor)].push_back(received);
   events.push_back(
       {.kind = EventKind::effect_used, .actor = actor, .card = card});
-  events.push_back(
-      {.kind = EventKind::exchange_received, .actor = actor, .card = received});
+  events.push_back({.kind = EventKind::exchange_received,
+                    .actor = actor,
+                    .card = received,
+                    .card_viewer = actor,
+                    .affected_seat = recipient});
   state.used_effects[seat_index(actor)].push_back(card);
   state.exchange_giver = actor;
+  state.exchange_recipient = recipient;
   return CommandStatus::accepted;
 }
 
@@ -738,11 +788,16 @@ CommandStatus MatchSession::Frame::exchange_gift(Seat actor,
   const auto found = std::ranges::find(hand, gift.card);
   if (found == hand.end())
     return CommandStatus::card_not_in_hand;
-  state.hands[seat_index(opponent(actor))].push_back(gift.card);
+  const auto recipient = *state.exchange_recipient;
+  state.hands[seat_index(recipient)].push_back(gift.card);
   hand.erase(found);
-  events.push_back(
-      {.kind = EventKind::exchange_gifted, .actor = actor, .card = gift.card});
+  events.push_back({.kind = EventKind::exchange_gifted,
+                    .actor = actor,
+                    .card = gift.card,
+                    .card_viewer = actor,
+                    .affected_seat = recipient});
   state.exchange_giver.reset();
+  state.exchange_recipient.reset();
   return CommandStatus::accepted;
 }
 
@@ -767,15 +822,21 @@ MatchSession::Frame::choose_effect_cards(Seat actor,
   events.push_back(
       {.kind = EventKind::effect_used, .actor = actor, .card = *found});
   if (effect == Effect::zero_day) {
-    auto &other = state.play_areas[seat_index(opponent(actor))];
     if (command.cards.size() != 1)
       return CommandStatus::invalid_effect;
-    const auto target = std::ranges::find(other, command.cards.front());
-    if (target == other.end())
+    const auto enemy =
+        std::ranges::find_if(state.turn_order.participating(), [&](Seat seat) {
+          const auto &compiled = state.play_areas[seat_index(seat)];
+          return seat != actor &&
+                 std::ranges::find(compiled, command.cards.front()) !=
+                     compiled.end();
+        });
+    if (enemy == state.turn_order.participating().end())
       return CommandStatus::invalid_effect;
-    discard_card(*target);
-    events.push_back({EventKind::discarded, opponent(actor), *target});
-    other.erase(target);
+    auto &other = state.play_areas[seat_index(*enemy)];
+    discard_card(command.cards.front());
+    events.push_back({EventKind::discarded, *enemy, command.cards.front()});
+    std::erase(other, command.cards.front());
   } else if (effect == Effect::data_broker) {
     if (command.cards.empty())
       return CommandStatus::invalid_effect;

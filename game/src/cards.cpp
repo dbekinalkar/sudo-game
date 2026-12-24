@@ -340,7 +340,7 @@ constexpr std::array automation_definitions{
                    1,
                    false,
                    {},
-                   EffectRecipe{Effect::pending, {"Compute"}}},
+                   EffectRecipe{Effect::aggressive_execution, {"Compute"}}},
     CardDefinition{"Privilege Claim",
                    "Storage",
                    1,

@@ -214,6 +214,10 @@ struct OrderBattleEffects {
 struct ChooseBattleEffects {
   std::vector<CardId> cards;
 };
+struct ChooseAggressiveExecution {
+  std::optional<CardId> payment;
+  ChooseBattleEffects effects;
+};
 struct EndTurn {};
 struct StartBattle {
   NodeId node;
@@ -252,7 +256,7 @@ using Command = std::variant<
     ChooseWormDamage, WormAction, VirusAction, OpenLink, KeepStartingHand,
     PlaceLandmark, UseLandmark, ChooseStorageHub, OrderStorageHub,
     ChooseEffectCards, ExchangeGift, SelectInitEffect, CompileWithChoice,
-    HijackProcess, UseWorker>;
+    HijackProcess, UseWorker, ChooseAggressiveExecution>;
 
 struct PlayedCommand {
   Seat actor;
@@ -361,6 +365,7 @@ struct BattleEffectsPrompt {
   std::array<std::size_t, 2> rolls;
   std::optional<Seat> responder;
   std::array<std::vector<CardId>, 2> available;
+  std::optional<Seat> aggressive;
   bool operator==(const BattleEffectsPrompt &) const = default;
 };
 
@@ -872,8 +877,9 @@ private:
     void offer_battle_effects(const BattlePrompt &battle,
                               std::array<std::size_t, 2> rolls);
     CommandStatus order_battle_effects(const OrderBattleEffects &command);
-    CommandStatus choose_battle_effects(Seat actor,
-                                        const ChooseBattleEffects &command);
+    CommandStatus
+    choose_battle_effects(Seat actor, const ChooseBattleEffects &command,
+                          const std::optional<CardId> *aggressive = nullptr);
     CommandStatus compile(Seat actor, const CompileModule &command,
                           const CompileChoice *choice = nullptr,
                           bool free = false);

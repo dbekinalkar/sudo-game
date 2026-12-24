@@ -48,6 +48,7 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Resolve Access Control List and Process Hijacking, including System Restore after replacement.
   - [x] Resolve the three Automation Workers as extra actions with normal battle responses.
   - [x] Resolve Build Automation's free compile and public hand reveal.
+  - [x] Resolve Aggressive Execution as a mandatory after-roll choice.
   - [ ] Implement the remaining Extensions and Automation card effects.
 - [ ] Add variant map topology and Advanced Setup, including drafting and private starting-hand choices.
   - [x] Move rules and rendering onto the selected map and add Backbone.

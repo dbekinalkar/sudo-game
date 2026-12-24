@@ -126,6 +126,10 @@ std::string render_view(const PlayerView &view) {
           out << "compile CARD_ID with no compilation nodes, "
                  "or end to reveal if you cannot compile.\n";
           break;
+        case Effect::remote_orchestration:
+          out << "orchestrate PAYMENT_ID NODE ATTACKER_SEAT, or end if no "
+                 "battle is possible.\n";
+          break;
         case Effect::zero_day:
         case Effect::data_broker:
         case Effect::interrupt_handler:
@@ -142,11 +146,15 @@ std::string render_view(const PlayerView &view) {
           out << "use " << offered->id;
           break;
         }
-        if (*view.turn->phase_offer != Effect::build_automation)
+        if (*view.turn->phase_offer != Effect::build_automation &&
+            *view.turn->phase_offer != Effect::remote_orchestration)
           out << " or end to pass.\n";
       }
     }
-    if (!view.turn->phase_offer && !view.turn->init_effects.empty()) {
+    if (!view.turn->phase_offer && !view.turn->init_effects.empty() &&
+        !view.battle && !view.casualties && !view.before_roll &&
+        !view.battle_effects && !view.restore && !view.storage_hub &&
+        (!view.gnu || view.gnu->response_choices.empty())) {
       out << "Choose the next Init effect with init-order CARD_ID:";
       for (const auto card : view.turn->init_effects)
         out << ' ' << card << '=' << card_by_id(card).face.name;
@@ -1117,6 +1125,9 @@ std::string_view status_message(CommandStatus status) {
     return "Build Automation requires a compilation with no compilation nodes.";
   case CommandStatus::before_roll_required:
     return "Resolve the before-roll effect before continuing the battle.";
+  case CommandStatus::orchestration_required:
+    return "Remote Orchestration requires a battle when a matching payment "
+           "and legal attacker are available.";
   case CommandStatus::invalid_effect:
     return "That card effect is unavailable in the current state or timing "
            "window.";
@@ -1556,6 +1567,21 @@ static std::string execute_request(MatchSession &match, Seat viewer,
                                         effect_action})
                      : match.submit(viewer, expected,
                                     UseWorker{*id, *cost, effect_action});
+  } else if (input.starts_with("orchestrate ")) {
+    std::istringstream fields{std::string(input.substr(12))};
+    std::string card, name, attacker, extra;
+    constexpr auto usage = "Usage: orchestrate PAYMENT_ID NODE 1|2\n";
+    if (!(fields >> card >> name >> attacker) || fields >> extra ||
+        (attacker != "1" && attacker != "2"))
+      return usage;
+    const auto payment = parse_card_id(card);
+    const auto node = map.find_node(name);
+    if (!payment || !node)
+      return usage;
+    status = match.submit(
+        viewer, expected,
+        OrchestrateBattle{*payment, *node,
+                          attacker == "1" ? Seat::one : Seat::two});
   } else if (input.starts_with("hijack ")) {
     std::istringstream fields{std::string(input.substr(7))};
     std::string card, payment, name, extra;

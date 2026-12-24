@@ -445,7 +445,7 @@ constexpr std::array automation_definitions{
                    1,
                    false,
                    {},
-                   EffectRecipe{Effect::pending, {"Any", "Any"}}},
+                   EffectRecipe{Effect::remote_orchestration, {"Any", "Any"}}},
     CardDefinition{"sudo",
                    "Root",
                    1,

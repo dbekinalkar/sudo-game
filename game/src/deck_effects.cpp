@@ -265,6 +265,73 @@ void MatchSession::Frame::resolve_crash_dumps(Seat actor, CardId card) {
   score(points);
 }
 
+bool MatchSession::Frame::can_orchestrate(Seat actor) const {
+  const auto &hand = state.hands[seat_index(actor)];
+  const bool rival_can_attack =
+      !state.worm ||
+      std::ranges::any_of(state.worm->view.modules,
+                          [](const WormModule &module) {
+                            return module.type == Module::exploit &&
+                                   module.ready && !module.damaged;
+                          });
+  return std::ranges::any_of(state.map.nodes, [&](const CampusNode &node) {
+    if (!can_start_battle(Seat::one, node.id) &&
+        (!rival_can_attack || !can_start_battle(Seat::two, node.id)))
+      return false;
+    return std::ranges::any_of(hand, [&](CardId card) {
+      const auto suit = card_by_id(card).face.suit;
+      return suit == "Root" || state.map.matches(node.id, suit);
+    });
+  });
+}
+
+CommandStatus
+MatchSession::Frame::orchestrate_battle(Seat actor,
+                                        const OrchestrateBattle &command) {
+  if (state.turn->phase_offer != Effect::remote_orchestration ||
+      (command.attacker != Seat::one && command.attacker != Seat::two) ||
+      node_index(command.node) >= state.board.size())
+    return CommandStatus::invalid_effect;
+  const auto index = seat_index(actor);
+  auto &hand = state.hands[index];
+  const auto payment = std::ranges::find(hand, command.payment);
+  if (payment == hand.end())
+    return CommandStatus::card_not_in_hand;
+  const auto suit = card_by_id(*payment).face.suit;
+  if (suit != "Root" && !state.map.matches(command.node, suit))
+    return CommandStatus::invalid_effect;
+  const auto &area = state.play_areas[index];
+  const auto effect = std::ranges::find_if(area, [](CardId card) {
+    return card_by_id(card).effect->effect == Effect::remote_orchestration;
+  });
+  state.orchestrating = *effect;
+  events.push_back(
+      {.kind = EventKind::effect_used, .actor = actor, .card = *effect});
+  discard_card(*payment);
+  events.push_back(
+      {.kind = EventKind::discarded, .actor = actor, .card = *payment});
+  hand.erase(payment);
+  refill_deck();
+  state.turn->phase_offer.reset();
+  return take_card_action(command.attacker, StartBattle{command.node});
+}
+
+void MatchSession::Frame::finish_orchestration() {
+  if (!state.winner &&
+      (state.battle || state.before_roll || state.after_roll || state.damage ||
+       state.storage_hub || state.restore || !gnu_responses().empty()))
+    return;
+  const auto actor = seat_index(state.active);
+  const auto card = *state.orchestrating;
+  std::erase(state.play_areas[actor], card);
+  state.hands[actor].push_back(card);
+  state.orchestrating.reset();
+  if (state.winner)
+    state.turn->init_effects.clear();
+  else
+    offer_init_effects();
+}
+
 void MatchSession::Frame::offer_init_effects() {
   auto &turn = *state.turn;
   if (turn.init_effects.size() == 1) {

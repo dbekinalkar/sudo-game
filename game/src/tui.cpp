@@ -135,6 +135,9 @@ std::string command_panel(const PlayerView &view) {
       return "Build Automation | compile CARD_ID [at NODE | trade GIFT_ID "
              "TAKE_ID]\n"
              "end to reveal if you cannot compile";
+    case Effect::remote_orchestration:
+      return "Remote Orchestration | orchestrate PAYMENT_ID NODE 1|2\n"
+             "end if no battle is possible";
     case Effect::data_synchronization:
     case Effect::free_trial:
       return "use CARD_ID  |  end to pass";

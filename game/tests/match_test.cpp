@@ -2884,3 +2884,76 @@ TEST_CASE("Package Theft trades a hand card and repeats its seeded shuffle") {
   REQUIRE(replay);
   CHECK(replay->view_for(Seat::one) == match.view_for(Seat::one));
 }
+
+TEST_CASE("Access Control List makes GNU Adoption count twice toward rule") {
+  MatchSession match(51, MatchConfiguration{.mode = MatchMode::microsoft_gnu,
+                                            .deck = DeckKind::extensions});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{GnuSetup{}});
+  for (int phase = 0; phase < 3; ++phase)
+    play(Seat::one, EndTurn{});
+  play(Seat::two, Distribute{NodeId::a2, {97}});
+  play(Seat::two, Distribute{NodeId::a3, {91}});
+  play(Seat::two, Distribute{NodeId::b3, {96}});
+  play(Seat::two, EndTurn{});
+  const auto index = node_index(NodeId::a2);
+  CHECK(match.view_for(Seat::one).rulers[index] == Seat::one);
+  play(Seat::two, CompileModule{92, {NodeId::a2, NodeId::a3, NodeId::b3}});
+  const auto after = match.view_for(Seat::one);
+  CHECK(after.rulers[index] == Seat::two);
+  CHECK(after.rulers[node_index(NodeId::d3)] == Seat::one);
+  CHECK(match.view_for(Seat::two).rulers == after.rulers);
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::one).rulers[index] == Seat::one);
+  REQUIRE(match.redo(match.revision()) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::one).rulers == after.rulers);
+}
+
+TEST_CASE(
+    "Process Hijacking pays a matching card and pauses for System Restore") {
+  MatchSession match(87, MatchConfiguration{.mode = MatchMode::microsoft_gnu,
+                                            .deck = DeckKind::extensions});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{GnuSetup{}});
+  for (int phase = 0; phase < 3; ++phase)
+    play(Seat::one, EndTurn{});
+  play(Seat::two, Distribute{NodeId::a2, {58}});
+  play(Seat::two, Distribute{NodeId::a3, {62}});
+  play(Seat::two, Distribute{NodeId::b3, {69}});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, CompileModule{82, {NodeId::a2, NodeId::a3, NodeId::b3}});
+  CHECK(match.submit(Seat::two, match.revision(),
+                     HijackProcess{82, 93, NodeId::d3}) ==
+        CommandStatus::invalid_effect);
+  CHECK(match.submit(Seat::two, match.revision(),
+                     HijackProcess{82, 93, NodeId::b3}) ==
+        CommandStatus::invalid_effect);
+
+  play(Seat::two, HijackProcess{82, 93, NodeId::a3});
+  const auto after = match.view_for(Seat::one);
+  const auto index = node_index(NodeId::a3);
+  CHECK(after.board[index].processes == ProcessCounts{0, 1});
+  REQUIRE(after.restore);
+  CHECK(after.restore->from == NodeId::a3);
+  REQUIRE(after.top_discard);
+  CHECK(after.top_discard->name == "Peer-to-Peer Exchange");
+  CHECK(match.submit(Seat::two, match.revision(), EndTurn{}) ==
+        CommandStatus::restore_response_required);
+  play(Seat::one, RestoreResponse{});
+  CHECK(match.submit(Seat::two, match.revision(),
+                     HijackProcess{82, 71, NodeId::b3}) ==
+        CommandStatus::invalid_effect);
+  const auto replay = MatchSession::replay(match.record());
+  REQUIRE(replay);
+  CHECK(replay->view_for(Seat::one) == match.view_for(Seat::one));
+}

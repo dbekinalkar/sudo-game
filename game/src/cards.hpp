@@ -71,6 +71,8 @@ enum class Effect {
   speculative_execution,
   process_fork,
   package_theft,
+  access_control_list,
+  process_hijacking,
   pending,
 };
 

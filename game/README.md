@@ -106,6 +106,8 @@ Use `use CARD_ID FROM TO COUNT` for Remote Code Execution and Virtual LAN. Use `
 
 For Process Fork use `compile CARD_ID NODE NODE at DESTINATION`. For Package Theft use `compile CARD_ID NODE trade GIFT_ID TAKE_ID`. Find the opponent’s compiled card IDs with `view`.
 
+Access Control List adds your tokens to node control. With Process Hijacking compiled, use `hijack EFFECT_ID PAYMENT_ID NODE` during Run to spend a matching card and replace an opposing process.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

@@ -56,6 +56,45 @@ MatchSession::Frame::compile_immediate_choice(Seat actor, const Card &card,
   return CommandStatus::accepted;
 }
 
+CommandStatus
+MatchSession::Frame::hijack_process(Seat actor, const HijackProcess &command) {
+  const auto index = seat_index(actor);
+  const auto rival = seat_index(opponent(actor));
+  const auto &area = state.play_areas[index];
+  auto &used = state.used_effects[index];
+  if (node_index(command.node) >= state.board.size() ||
+      std::ranges::find(area, command.effect) == area.end() ||
+      card_by_id(command.effect).effect->effect != Effect::process_hijacking ||
+      std::ranges::find(used, command.effect) != used.end() ||
+      available_processes(actor) == 0 ||
+      (actor == Seat::two && !can_place_outside_hq(command.node)))
+    return CommandStatus::invalid_effect;
+  auto &processes = state.board[node_index(command.node)].processes;
+  if (processes[rival] == 0)
+    return CommandStatus::invalid_effect;
+  auto &hand = state.hands[index];
+  const auto payment = std::ranges::find(hand, command.payment);
+  if (payment == hand.end())
+    return CommandStatus::card_not_in_hand;
+  const auto suit = card_by_id(*payment).face.suit;
+  if (suit != "Root" && !state.map.matches(command.node, suit))
+    return CommandStatus::invalid_effect;
+
+  hand.erase(payment);
+  discard_card(command.payment);
+  refill_deck();
+  used.push_back(command.effect);
+  --processes[rival];
+  ++processes[index];
+  events.push_back({.kind = EventKind::process_hijacked,
+                    .actor = actor,
+                    .card = command.payment,
+                    .battle_node = command.node});
+  if (actor == Seat::two)
+    queue_restore(command.node, 1);
+  return CommandStatus::accepted;
+}
+
 void MatchSession::Frame::offer_init_effects() {
   auto &turn = *state.turn;
   if (turn.init_effects.size() == 1) {

@@ -39,7 +39,8 @@ constexpr std::uint32_t landmark_record_version = 27;
 constexpr std::uint32_t alternate_effect_record_version = 28;
 constexpr std::uint32_t movement_effect_record_version = 29;
 constexpr std::uint32_t immediate_choice_record_version = 30;
-constexpr std::uint32_t record_version = immediate_choice_record_version;
+constexpr std::uint32_t control_effect_record_version = 31;
+constexpr std::uint32_t record_version = control_effect_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -152,14 +153,12 @@ CommandStatus MatchSession::Frame::validate_move(Seat actor,
   }
   const auto player = seat_index(actor);
   auto &origin = state.board[node_index(command.from)];
-  auto &destination = state.board[node_index(command.to)];
   if (command.count == 0 || command.count > origin.processes[player]) {
     return CommandStatus::invalid_process_count;
   }
   if (rule == MovementRule::normal &&
       !has_effect(actor, Effect::privilege_escalation) &&
-      origin.ruler(state.ibm_queue.has_value()) != actor &&
-      destination.ruler(state.ibm_queue.has_value()) != actor) {
+      ruler_at(command.from) != actor && ruler_at(command.to) != actor) {
     return CommandStatus::move_requires_rule;
   }
   return CommandStatus::accepted;
@@ -481,6 +480,22 @@ bool MatchSession::Frame::has_effect(Seat actor, Effect effect) const {
                              });
 }
 
+std::optional<Seat> MatchSession::Frame::ruler_at(NodeId node) const {
+  const auto index = node_index(node);
+  ProcessCounts token_strength{};
+  if (has_effect(Seat::one, Effect::access_control_list)) {
+    const auto &standard = *state.standard;
+    const bool owns_hq = standard.microsoft &&
+                         !standard.headquarters_destroyed &&
+                         standard.microsoft->headquarters == node;
+    token_strength[0] = 2 * (standard.licenses[index] + owns_hq);
+  }
+  if (state.gnu && state.gnu->adopted[index] &&
+      has_effect(Seat::two, Effect::access_control_list))
+    token_strength[1] = 2;
+  return state.board[index].ruler(state.ibm_queue.has_value(), token_strength);
+}
+
 bool MatchSession::Frame::compilation_piece_at(Seat actor, NodeId node) const {
   const auto index = node_index(node);
   if (index >= state.board.size())
@@ -554,6 +569,9 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
     return CommandStatus::wrong_phase;
   if (std::holds_alternative<UseEffect>(command))
     return CommandStatus::accepted;
+  if (std::holds_alternative<HijackProcess>(command))
+    return state.turn->phase == Phase::run ? CommandStatus::accepted
+                                           : CommandStatus::wrong_phase;
   if (std::holds_alternative<EndTurn>(command) ||
       std::holds_alternative<BattleResponse>(command) ||
       std::holds_alternative<RestoreResponse>(command) ||
@@ -663,8 +681,7 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
     }
     if (state.hands[seat_index(state.active)].size() > hand_limit)
       return CommandStatus::hand_limit;
-    if (state.map.relay && state.board[node_index(*state.map.relay)].ruler(
-                               state.ibm_queue.has_value()) == state.active) {
+    if (state.map.relay && ruler_at(*state.map.relay) == state.active) {
       std::array<std::size_t, 2> points{};
       points[seat_index(state.active)] = 1;
       events.push_back({.kind = EventKind::relay_scored,
@@ -678,9 +695,7 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
     }
     const auto backup = state.map.landmark(LandmarkKind::backup_server);
     if (backup && state.hands[seat_index(state.active)].size() <= 1 &&
-        !state.deck.empty() &&
-        state.board[node_index(*backup)].ruler(state.ibm_queue.has_value()) ==
-            state.active)
+        !state.deck.empty() && ruler_at(*backup) == state.active)
       draw(state.active);
     state.active = opponent(state.active);
     start_turn();
@@ -820,6 +835,11 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     case Effect::process_fork:
     case Effect::package_theft:
       if (state.record_version < immediate_choice_record_version)
+        return CommandStatus::invalid_effect;
+      break;
+    case Effect::access_control_list:
+    case Effect::process_hijacking:
+      if (state.record_version < control_effect_record_version)
         return CommandStatus::invalid_effect;
       break;
     case Effect::zero_day:
@@ -1093,8 +1113,8 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     announce();
     std::array<std::size_t, 2> points{};
     points[seat] =
-        std::ranges::count_if(state.board, [&](const NodeState &node) {
-          return node.ruler(state.ibm_queue.has_value()) == actor;
+        std::ranges::count_if(state.map.nodes, [&](const auto &node) {
+          return ruler_at(node.id) == actor;
         });
     score(points);
     discard_card(*card);
@@ -1265,7 +1285,10 @@ PlayerView MatchSession::view_for(Seat viewer) const {
           !state.drew_this_turn && !state.deck.empty(),
       cursor_ > 0,
       cursor_ + 1 < frames_.size(),
+      {},
   };
+  for (const auto &node : state.map.nodes)
+    view.rulers[node_index(node.id)] = frames_[cursor_].ruler_at(node.id);
   if (view.worm && viewer == state.active && state.turn &&
       state.turn->phase == Phase::sync)
     view.worm->trim_required = frames_[cursor_].worm_trim_count();
@@ -1354,6 +1377,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *effect_cards = std::get_if<ChooseEffectCards>(&command);
   const auto *gift = std::get_if<ExchangeGift>(&command);
   const auto *init_order = std::get_if<SelectInitEffect>(&command);
+  const auto *hijack = std::get_if<HijackProcess>(&command);
   const auto *compile_choice = std::get_if<CompileWithChoice>(&command);
   const auto *compile = compile_choice ? &compile_choice->compile
                                        : std::get_if<CompileModule>(&command);
@@ -1410,7 +1434,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::wrong_phase;
   if (licenses && !current.state.turn)
     return CommandStatus::wrong_phase;
-  if ((use_effect || effect_cards || init_order) &&
+  if ((use_effect || effect_cards || init_order || hijack) &&
       (!current.state.turn || !current.state.base_effects))
     return CommandStatus::invalid_effect;
   if (compile_choice && version_ < immediate_choice_record_version)
@@ -1599,6 +1623,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return status;
   } else if (init_order) {
     const auto status = next.select_init_effect(*init_order);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (hijack) {
+    const auto status = next.hijack_process(actor, *hijack);
     if (status != CommandStatus::accepted)
       return status;
   } else if (use_effect || effect_cards || gift) {
@@ -1792,6 +1820,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != landmark_record_version &&
        record.version != alternate_effect_record_version &&
        record.version != movement_effect_record_version &&
+       record.version != immediate_choice_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

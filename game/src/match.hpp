@@ -203,6 +203,11 @@ struct ExchangeGift {
 struct SelectInitEffect {
   CardId card;
 };
+struct HijackProcess {
+  CardId effect;
+  CardId payment;
+  NodeId node;
+};
 struct OrderBattleEffects {
   Seat first;
 };
@@ -240,7 +245,8 @@ using Command = std::variant<
     TrimRepo, OrderGnuResponses, WormRefresh, WormMove, WormScan, RunSubroutine,
     ChooseWormDamage, WormAction, VirusAction, OpenLink, KeepStartingHand,
     PlaceLandmark, UseLandmark, ChooseStorageHub, OrderStorageHub,
-    ChooseEffectCards, ExchangeGift, SelectInitEffect, CompileWithChoice>;
+    ChooseEffectCards, ExchangeGift, SelectInitEffect, CompileWithChoice,
+    HijackProcess>;
 
 struct PlayedCommand {
   Seat actor;
@@ -435,6 +441,7 @@ enum class EventKind {
   private_card,
   package_taken,
   package_gifted,
+  process_hijacked,
 };
 
 struct IbmJobView {
@@ -526,6 +533,7 @@ struct PlayerView {
   bool can_draw;
   bool can_undo;
   bool can_redo;
+  std::array<std::optional<Seat>, campus_node_count> rulers;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -767,6 +775,9 @@ private:
     CommandStatus place_landmark(const PlaceLandmark &command);
     CommandStatus use_landmark(Seat actor, const UseLandmark &command);
     bool faction_present(Seat actor, NodeId node) const;
+    std::optional<Seat> ruler_at(NodeId node) const;
+    std::array<bool, campus_node_count> ruled_network(NodeId origin,
+                                                      Seat actor) const;
     std::size_t available_processes(Seat actor) const;
     CommandStatus order_storage_hub(const OrderStorageHub &command);
     CommandStatus choose_storage_hub(Seat actor,
@@ -859,6 +870,7 @@ private:
                           const CompileChoice *choice = nullptr);
     CommandStatus compile_immediate_choice(Seat actor, const Card &card,
                                            const CompileChoice &choice);
+    CommandStatus hijack_process(Seat actor, const HijackProcess &command);
     void score(std::array<std::size_t, 2> points);
     void refresh_services(Seat actor);
     void start_turn();

@@ -181,7 +181,8 @@ std::string command_panel(const PlayerView &view) {
              "TAKE_ID]\n"
              "end to reveal if you cannot compile";
     case Effect::remote_orchestration:
-      return "Remote Orchestration | orchestrate PAYMENT_ID NODE 1|2\n"
+      return "Remote Orchestration | orchestrate PAYMENT_ID NODE "
+             "ATTACKER_SEAT\n"
              "end if no battle is possible";
     case Effect::batch_processing:
       return faction == Faction::worm
@@ -495,6 +496,8 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
         out << "sudo " << card.id << " PAYMENT_ID NODE COMMAND\n";
     }
   }
+  if (view.turn_order.count > 2 && !view.winner)
+    out << "target SEAT COMMAND when choosing an opponent\n";
   out << "view  board  log  market  jobs  help  quit";
   if (view.viewer == view.active && view.turn &&
       view.turn->phase == Phase::run) {

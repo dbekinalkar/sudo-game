@@ -295,7 +295,10 @@ struct ClaimMonopoly {
 struct DraftFaction {
   Faction faction;
 };
-using TargetableAction = std::variant<WormAction, VirusAction, RunIbmJob>;
+using TargetableAction =
+    std::variant<WormAction, VirusAction, RunIbmJob, UseEffect, HijackProcess,
+                 UseWorker, UseDynamicLinking, OrchestrateBattle, UseLandmark,
+                 ResolveRetryAttack, ResolveMovementEffect, BatchMove>;
 struct TargetedAction {
   Seat target;
   TargetableAction action;
@@ -821,6 +824,7 @@ private:
   struct PendingBatchProcessing {
     CardId card;
     std::optional<NodeId> destination;
+    std::optional<Seat> defender;
   };
 
   struct IbmJob {
@@ -928,6 +932,7 @@ private:
     std::optional<PendingBattleEffects> after_roll;
     std::optional<PendingBeforeRoll> before_roll;
     std::optional<Seat> exchange_giver;
+    std::optional<Seat> exchange_recipient;
     std::size_t sync_draws_offered = 0;
     bool drew_this_turn = false;
     bool opened_link_this_turn = false;
@@ -995,9 +1000,12 @@ private:
     CommandStatus draft_faction(Seat actor, const DraftFaction &command);
     void draft_landmarks(std::size_t count);
     CommandStatus place_landmark(const PlaceLandmark &command);
-    CommandStatus use_landmark(Seat actor, const UseLandmark &command);
+    CommandStatus use_landmark(Seat actor, const UseLandmark &command,
+                               std::optional<Seat> defender);
     bool faction_present(Seat actor, NodeId node) const;
     std::optional<Seat> nearby_opponent(Seat actor, NodeId node,
+                                        std::optional<Seat> chosen) const;
+    std::optional<Seat> chosen_opponent(Seat actor,
                                         std::optional<Seat> chosen) const;
     std::optional<Seat> ruler_at(NodeId node) const;
     bool rules_at(Seat actor, NodeId node) const;
@@ -1129,30 +1137,38 @@ private:
     void resolve_crash_dumps(Seat actor, CardId card);
     bool can_orchestrate(Seat actor) const;
     CommandStatus orchestrate_battle(Seat actor,
-                                     const OrchestrateBattle &command);
+                                     const OrchestrateBattle &command,
+                                     std::optional<Seat> defender);
     void finish_orchestration();
     bool battle_pending() const;
     bool battle_responses_pending() const;
-    bool can_take_battle(Seat attacker, NodeId node) const;
+    bool can_take_battle(Seat attacker, NodeId node,
+                         std::optional<Seat> defender = {}) const;
     void offer_retry_attack();
     void queue_movement_effects(Seat actor, CampusLocation destination);
     void advance_movement_effects();
     CommandStatus resolve_movement_effect(Seat actor,
-                                          const ResolveMovementEffect &command);
+                                          const ResolveMovementEffect &command,
+                                          std::optional<Seat> defender);
     CommandStatus resolve_retry_attack(Seat actor,
-                                       const ResolveRetryAttack &command);
+                                       const ResolveRetryAttack &command,
+                                       std::optional<Seat> defender);
     bool can_batch_move() const;
-    CommandStatus batch_move(const BatchMove &command);
+    CommandStatus batch_move(const BatchMove &command,
+                             std::optional<Seat> defender);
     bool offer_batch_processing();
     void discard_batch_processing(CardId card);
     void advance_batch_processing();
     void start_run();
     CommandStatus compile_immediate_choice(Seat actor, const Card &card,
                                            const CompileChoice &choice);
-    CommandStatus hijack_process(Seat actor, const HijackProcess &command);
-    CommandStatus use_worker(Seat actor, const UseWorker &command);
+    CommandStatus hijack_process(Seat actor, const HijackProcess &command,
+                                 std::optional<Seat> victim);
+    CommandStatus use_worker(Seat actor, const UseWorker &command,
+                             std::optional<Seat> defender);
     CommandStatus use_dynamic_linking(Seat actor,
-                                      const UseDynamicLinking &command);
+                                      const UseDynamicLinking &command,
+                                      std::optional<Seat> defender);
     CommandStatus take_card_action(Seat actor, const CardAction &action,
                                    std::optional<Seat> target = {});
     CommandStatus continue_card_action(Seat actor, const CardAction &action,
@@ -1202,10 +1218,11 @@ private:
     CommandStatus run_job(const RunIbmJob &command, std::optional<Seat> target);
     CommandStatus cold_start(const ColdStart &command);
     CommandStatus choose_operator(const ChooseIbmOperator &command);
-    CommandStatus use_effect(Seat actor, const UseEffect &command);
+    CommandStatus use_effect(Seat actor, const UseEffect &command,
+                             std::optional<Seat> target);
     CommandStatus choose_effect_cards(Seat actor,
                                       const ChooseEffectCards &command);
-    CommandStatus begin_exchange(Seat actor, CardId card);
+    CommandStatus begin_exchange(Seat actor, Seat recipient, CardId card);
     CommandStatus exchange_gift(Seat actor, const ExchangeGift &gift);
     void resolve_backbone_telemetry();
     void offer_init_effects();

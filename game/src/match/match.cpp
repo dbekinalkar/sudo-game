@@ -58,7 +58,8 @@ constexpr std::uint32_t roster_record_version = 46;
 constexpr std::uint32_t monopoly_record_version = 47;
 constexpr std::uint32_t draft_record_version = 48;
 constexpr std::uint32_t faction_target_record_version = 49;
-constexpr std::uint32_t record_version = faction_target_record_version;
+constexpr std::uint32_t deck_target_record_version = 50;
+constexpr std::uint32_t record_version = deck_target_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -1226,16 +1227,18 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   discard_card(*card);
   hand.erase(card);
   refill_deck();
-  if (!state.winner && !state.deck.empty() &&
-      has_effect(opponent(actor), Effect::package_registry))
-    draw(opponent(actor));
+  for (const auto seat : state.turn_order.participating()) {
+    if (seat != actor && !state.winner && !state.deck.empty() &&
+        has_effect(seat, Effect::package_registry))
+      draw(seat);
+  }
   return CommandStatus::accepted;
 }
 
 CommandStatus MatchSession::Frame::use_effect(Seat actor,
-                                              const UseEffect &command) {
+                                              const UseEffect &command,
+                                              std::optional<Seat> chosen) {
   const auto seat = seat_index(actor);
-  const auto rival = seat_index(opponent(actor));
   auto &play_area = state.play_areas[seat];
   const auto card = std::ranges::find(play_area, command.card);
   auto &used = state.used_effects[seat];
@@ -1247,6 +1250,14 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
       (command.move && effect != Effect::process_migration &&
        effect != Effect::remote_execution && effect != Effect::virtual_lan))
     return CommandStatus::invalid_effect;
+  const bool needs_opponent =
+      effect == Effect::remote_execution || effect == Effect::peer_exchange ||
+      effect == Effect::data_synchronization || effect == Effect::free_trial ||
+      effect == Effect::packet_sniffer || effect == Effect::data_exfiltration;
+  const auto rival = chosen_opponent(actor, chosen);
+  if ((needs_opponent && !rival) ||
+      (chosen && !needs_opponent && effect != Effect::cron_job))
+    return CommandStatus::invalid_target;
   const auto announce = [&] {
     events.push_back(
         {.kind = EventKind::effect_used, .actor = actor, .card = *card});
@@ -1260,9 +1271,9 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
         command.move->shuttle ||
         node_index(command.move->from) >= state.board.size())
       return CommandStatus::invalid_effect;
-    const auto target = opponent(actor);
-    const auto processes =
-        state.board[node_index(command.move->from)].processes[rival];
+    const auto target = *rival;
+    const auto processes = state.board[node_index(command.move->from)]
+                               .processes[seat_index(*rival)];
     if (command.move->count != (processes + 1) / 2 ||
         validate_move(target, *command.move, MovementRule::ignore_control) !=
             CommandStatus::accepted)
@@ -1294,14 +1305,14 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
   case Effect::peer_exchange:
     if (command.node || command.move)
       return CommandStatus::invalid_effect;
-    return begin_exchange(actor, *card);
+    return begin_exchange(actor, *rival, *card);
   case Effect::data_synchronization:
     if (state.turn->phase_offer != effect || command.node || state.deck.empty())
       return CommandStatus::invalid_effect;
     announce();
     draw(actor);
     if (!state.deck.empty())
-      draw(opponent(actor));
+      draw(*rival);
     close_phase_offer();
     return CommandStatus::accepted;
   case Effect::free_trial: {
@@ -1310,7 +1321,7 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     announce();
     draw(actor);
     SeatCounts points{};
-    points[rival] = 1;
+    points[seat_index(*rival)] = 1;
     score(points);
     close_phase_offer();
     return CommandStatus::accepted;
@@ -1328,17 +1339,17 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     return CommandStatus::accepted;
   case Effect::cron_job:
     if (state.turn->phase_offer != effect || !command.node ||
-        !can_start_battle(actor, *command.node))
+        !can_start_battle(actor, *command.node, chosen))
       return CommandStatus::invalid_effect;
     announce();
-    start_battle(actor, *command.node);
+    start_battle(actor, *command.node, chosen);
     close_phase_offer();
     return CommandStatus::accepted;
   case Effect::packet_sniffer:
     if (state.turn->phase != Phase::run || command.node)
       return CommandStatus::invalid_effect;
     announce();
-    for (const auto shown : state.hands[rival])
+    for (const auto shown : state.hands[seat_index(*rival)])
       privately_show(actor, shown);
     used.push_back(*card);
     return CommandStatus::accepted;
@@ -1358,7 +1369,7 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     return CommandStatus::accepted;
   }
   case Effect::data_exfiltration: {
-    auto &other_hand = state.hands[rival];
+    auto &other_hand = state.hands[seat_index(*rival)];
     if (state.turn->phase != Phase::init || command.node || other_hand.empty())
       return CommandStatus::invalid_effect;
     announce();
@@ -1367,9 +1378,9 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     state.hands[seat].push_back(taken);
     other_hand.erase(other_hand.begin() + index);
     privately_show(actor, taken);
-    privately_show(opponent(actor), taken);
+    privately_show(*rival, taken);
     SeatCounts points{};
-    points[rival] = 1;
+    points[seat_index(*rival)] = 1;
     score(points);
     used.push_back(*card);
     return CommandStatus::accepted;
@@ -1384,7 +1395,7 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     announce();
     --processes;
     draw(actor);
-    if (actor == Seat::one)
+    if (state.faction_for(actor) == Faction::microsoft)
       queue_restore(*command.node, 1);
     used.push_back(*card);
     return CommandStatus::accepted;
@@ -1703,7 +1714,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   std::optional<Seat> target;
   if (scoped) {
     target = scoped->target;
-    if (version_ < faction_target_record_version || *target == actor ||
+    if (version_ < faction_target_record_version ||
+        (version_ < deck_target_record_version &&
+         scoped->action.index() >= 3) ||
+        (*target == actor &&
+         !std::holds_alternative<OrchestrateBattle>(scoped->action)) ||
         seat_index(*target) >= current.state.turn_order.count)
       return CommandStatus::invalid_target;
     selected = std::visit([](const auto &action) -> Command { return action; },
@@ -1971,8 +1986,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   state.gnu_response.reset();
   auto &hand = state.hands[seat_index(actor)];
   if (landmark || use_landmark) {
-    const auto status = landmark ? next.place_landmark(*landmark)
-                                 : next.use_landmark(actor, *use_landmark);
+    const auto status = landmark
+                            ? next.place_landmark(*landmark)
+                            : next.use_landmark(actor, *use_landmark, target);
     if (status != CommandStatus::accepted)
       return status;
   } else if (pick) {
@@ -2090,35 +2106,36 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (status != CommandStatus::accepted)
       return status;
   } else if (orchestrate) {
-    const auto status = next.orchestrate_battle(actor, *orchestrate);
+    const auto status = next.orchestrate_battle(actor, *orchestrate, target);
     if (status != CommandStatus::accepted)
       return status;
   } else if (batch) {
-    const auto status = next.batch_move(*batch);
+    const auto status = next.batch_move(*batch, target);
     if (status != CommandStatus::accepted)
       return status;
   } else if (retry) {
-    const auto status = next.resolve_retry_attack(actor, *retry);
+    const auto status = next.resolve_retry_attack(actor, *retry, target);
     if (status != CommandStatus::accepted)
       return status;
   } else if (movement_effect) {
-    const auto status = next.resolve_movement_effect(actor, *movement_effect);
+    const auto status =
+        next.resolve_movement_effect(actor, *movement_effect, target);
     if (status != CommandStatus::accepted)
       return status;
   } else if (hijack) {
-    const auto status = next.hijack_process(actor, *hijack);
+    const auto status = next.hijack_process(actor, *hijack, target);
     if (status != CommandStatus::accepted)
       return status;
   } else if (worker) {
-    const auto status = next.use_worker(actor, *worker);
+    const auto status = next.use_worker(actor, *worker, target);
     if (status != CommandStatus::accepted)
       return status;
   } else if (linking) {
-    const auto status = next.use_dynamic_linking(actor, *linking);
+    const auto status = next.use_dynamic_linking(actor, *linking, target);
     if (status != CommandStatus::accepted)
       return status;
   } else if (use_effect || effect_cards || gift) {
-    const auto status = use_effect ? next.use_effect(actor, *use_effect)
+    const auto status = use_effect ? next.use_effect(actor, *use_effect, target)
                         : effect_cards
                             ? next.choose_effect_cards(actor, *effect_cards)
                             : next.exchange_gift(actor, *gift);
@@ -2365,6 +2382,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != roster_record_version &&
        record.version != monopoly_record_version &&
        record.version != draft_record_version &&
+       record.version != faction_target_record_version &&
        record.version != record_version) ||
       (record.factions && (record.version < roster_record_version ||
                            record.mode != MatchMode::standard ||

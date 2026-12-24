@@ -8,6 +8,7 @@
 #include <charconv>
 #include <iostream>
 #include <sstream>
+#include <type_traits>
 
 namespace sudo_game {
 namespace {
@@ -1069,12 +1070,18 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
       break;
     case EventKind::exchange_received:
       out << "Seat " << seat_number(*entry.actor) << " received ";
-      write_card(out, *entry.card);
+      if (entry.card)
+        write_card(out, *entry.card);
+      else
+        out << "a card";
       out << " in the Peer-to-Peer Exchange";
       break;
     case EventKind::exchange_gifted:
       out << "Seat " << seat_number(*entry.actor) << " returned ";
-      write_card(out, *entry.card);
+      if (entry.card)
+        write_card(out, *entry.card);
+      else
+        out << "a card";
       out << " in the Peer-to-Peer Exchange";
       break;
     case EventKind::package_taken:
@@ -1335,6 +1342,7 @@ std::string_view cli_help() {
          "Microsoft Run: march FROM TO COUNT [FROM TO COUNT], admin CARD_ID, "
          "build TYPE NODE [PAYMENT ...], issue CARD_ID NODE, roll-out [NODE "
          "...]\n"
+         "Select an opponent with target SEAT COMMAND.\n"
          "Action modifiers: abstract EFFECT_ID CARD_ID SUIT COMMAND | "
          "sudo EFFECT_ID PAYMENT_ID NODE COMMAND\n";
 }
@@ -1426,14 +1434,17 @@ static std::string execute_request(MatchSession &match, Seat viewer,
 
   const auto submit = [&](Command command) {
     if (opponent) {
-      if (const auto *worm = std::get_if<WormAction>(&command))
-        command = TargetedAction{*opponent, *worm};
-      else if (const auto *virus = std::get_if<VirusAction>(&command))
-        command = TargetedAction{*opponent, *virus};
-      else if (const auto *job = std::get_if<RunIbmJob>(&command))
-        command = TargetedAction{*opponent, *job};
-      else
+      const auto targetable = std::visit(
+          [](const auto &action) -> std::optional<TargetableAction> {
+            if constexpr (std::is_constructible_v<TargetableAction,
+                                                  decltype(action)>)
+              return TargetableAction{action};
+            return std::nullopt;
+          },
+          command);
+      if (!targetable)
         return CommandStatus::invalid_target;
+      command = TargetedAction{*opponent, *targetable};
     }
     return match.submit(viewer, expected, std::move(command), modifiers);
   };
@@ -1819,16 +1830,15 @@ static std::string execute_request(MatchSession &match, Seat viewer,
   } else if (input.starts_with("orchestrate ")) {
     std::istringstream fields{std::string(input.substr(12))};
     std::string card, name, attacker, extra;
-    constexpr auto usage = "Usage: orchestrate PAYMENT_ID NODE 1|2\n";
-    if (!(fields >> card >> name >> attacker) || fields >> extra ||
-        (attacker != "1" && attacker != "2"))
+    constexpr auto usage = "Usage: orchestrate PAYMENT_ID NODE ATTACKER_SEAT\n";
+    if (!(fields >> card >> name >> attacker) || fields >> extra)
       return usage;
     const auto payment = parse_card_id(card);
     const auto node = map.find_node(name);
-    if (!payment || !node)
+    const auto seat = parse_seat_number(attacker, match.player_count());
+    if (!payment || !node || !seat)
       return usage;
-    status = submit(OrchestrateBattle{*payment, *node,
-                                      attacker == "1" ? Seat::one : Seat::two});
+    status = submit(OrchestrateBattle{*payment, *node, *seat});
   } else if (input.starts_with("hijack ")) {
     std::istringstream fields{std::string(input.substr(7))};
     std::string card, payment, name, extra;

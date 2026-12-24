@@ -102,7 +102,9 @@ CommandStatus MatchSession::Frame::build(Seat actor,
   *free = Service{actor, command.service};
   --pieces;
   const auto earned = points[type][track_index];
-  score({earned, 0});
+  SeatCounts awards{};
+  awards[seat_index(actor)] = earned;
+  score(awards);
   events.push_back({.kind = EventKind::service_built,
                     .actor = actor,
                     .card = {},

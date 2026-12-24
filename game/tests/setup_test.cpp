@@ -86,3 +86,25 @@ TEST_CASE("Advanced homelands fall back to the best available distance") {
         std::vector{NodeId::a2});
   CHECK(preferred_homelands(map, homes, homes, 0).empty());
 }
+
+TEST_CASE("Multiplayer decks append one Monopoly of each suit") {
+  for (const auto kind :
+       {DeckKind::base, DeckKind::extensions, DeckKind::automation}) {
+    const auto two = deck_for_players(kind, 2);
+    const auto three = deck_for_players(kind, 3);
+    const auto four = deck_for_players(kind, 4);
+    REQUIRE(two.size() == 50);
+    REQUIRE(three.size() == 54);
+    CHECK(std::ranges::equal(three.first(50), two));
+    CHECK(std::ranges::equal(three, four));
+    const auto monopolies = three.last(4);
+    CHECK(monopolies[0].face.suit == "Root");
+    CHECK(monopolies[1].face.suit == "Compute");
+    CHECK(monopolies[2].face.suit == "Storage");
+    CHECK(monopolies[3].face.suit == "Network");
+    for (const auto &card : monopolies) {
+      REQUIRE(card.monopoly);
+      CHECK(card == card_by_id(card.id));
+    }
+  }
+}

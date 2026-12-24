@@ -10,6 +10,7 @@ namespace sudo_game {
 
 using CardId = std::uint16_t;
 enum class DeckKind { base, extensions, automation };
+enum class Monopoly { superuser, compute, storage, network };
 
 enum class Module {
   network_interface,
@@ -110,11 +111,13 @@ struct Card {
   CardFace face;
   std::optional<ModuleRecipe> recipe;
   std::optional<EffectRecipe> effect;
+  std::optional<Monopoly> monopoly = std::nullopt;
   bool operator==(const Card &) const = default;
 };
 
 std::span<const Card> two_player_base_deck();
 std::span<const Card> two_player_deck(DeckKind kind);
+std::span<const Card> deck_for_players(DeckKind kind, std::size_t players);
 std::optional<DeckKind> parse_deck_kind(std::string_view name);
 std::string_view deck_name(DeckKind kind);
 Card base_card(CardId id);

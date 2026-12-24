@@ -1,5 +1,6 @@
 #include "cards.hpp"
 
+#include <algorithm>
 #include <array>
 
 namespace sudo_game {
@@ -523,6 +524,37 @@ constexpr std::array<Card, 50> make_deck(const Definitions &definitions,
 constexpr auto base = make_deck(base_definitions, 1);
 constexpr auto extensions = make_deck(extensions_definitions, 51);
 constexpr auto automation = make_deck(automation_definitions, 101);
+constexpr CardId first_monopoly = 151;
+constexpr std::size_t monopoly_count = 4;
+
+constexpr std::array<Card, 54>
+with_monopolies(const std::array<Card, 50> &cards, CardId first) {
+  std::array<Card, 54> result{};
+  std::ranges::copy(cards, result.begin());
+  result[50] = Card{first, {"Superuser", "Root"}, {}, {}, Monopoly::superuser};
+  result[51] = Card{static_cast<CardId>(first + 1),
+                    {"Compute Monopoly", "Compute"},
+                    {},
+                    {},
+                    Monopoly::compute};
+  result[52] = Card{static_cast<CardId>(first + 2),
+                    {"Storage Monopoly", "Storage"},
+                    {},
+                    {},
+                    Monopoly::storage};
+  result[53] = Card{static_cast<CardId>(first + 3),
+                    {"Network Monopoly", "Network"},
+                    {},
+                    {},
+                    Monopoly::network};
+  return result;
+}
+
+constexpr std::array full_decks{
+    with_monopolies(base, first_monopoly),
+    with_monopolies(extensions, first_monopoly + monopoly_count),
+    with_monopolies(automation, first_monopoly + 2 * monopoly_count),
+};
 constexpr std::array<std::string_view, 3> deck_names{"base", "extensions",
                                                      "automation"};
 
@@ -556,6 +588,12 @@ std::span<const Card> two_player_deck(DeckKind kind) {
   return {};
 }
 
+std::span<const Card> deck_for_players(DeckKind kind, std::size_t players) {
+  if (players <= 2)
+    return two_player_deck(kind);
+  return full_decks.at(static_cast<std::size_t>(kind));
+}
+
 Card base_card(CardId id) {
   return base.at(id - 1);
 }
@@ -565,7 +603,11 @@ Card card_by_id(CardId id) {
     return base_card(id);
   if (id <= 100)
     return extensions.at(id - 51);
-  return automation.at(id - 101);
+  if (id < first_monopoly)
+    return automation.at(id - 101);
+  const auto offset = id - first_monopoly;
+  return full_decks.at(offset / monopoly_count)
+      .at(automation.size() + offset % monopoly_count);
 }
 
 std::string_view module_name(Module module) {

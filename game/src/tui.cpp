@@ -133,14 +133,25 @@ std::string command_panel(const PlayerView &view) {
   }
   if (view.turn->awaiting_licenses)
     return "licenses NODE ...";
+  std::string compile = "compile CARD_ID NODE ...";
+  for (const auto &card : view.hand) {
+    if (!card.effect)
+      continue;
+    if (card.effect->effect == Effect::process_fork)
+      compile +=
+          "\ncompile " + std::to_string(card.id) + " NODE NODE at DESTINATION";
+    if (card.effect->effect == Effect::package_theft)
+      compile += "\ncompile " + std::to_string(card.id) +
+                 " NODE trade GIFT_ID TAKE_ID";
+  }
   if (view.viewer == Seat::two && view.gnu) {
     switch (view.turn->phase) {
     case Phase::init:
       return "clean-install NODE SOURCE_ID SOURCE_ID  |  use CARD_ID\n"
              "distribute NODE SOURCE_ID ...  |  end";
     case Phase::run:
-      return "compile CARD_ID NODE ...  |  commit CARD_ID  |  train CARD_ID\n"
-             "use CARD_ID [NODE]  |  end";
+      return compile + "  |  commit CARD_ID  |  train CARD_ID\n"
+                       "use CARD_ID [NODE]  |  end";
     case Phase::sync:
       if (!view.gnu->sync_drew) {
         if (view.turn->actions_spent >= view.gnu->maintainers)
@@ -166,9 +177,8 @@ std::string command_panel(const PlayerView &view) {
       return std::string("worm-move NODE  |  scan  |  battle NODE  |  "
                          "terminate [PIECE]\n"
                          "subroutine INDEX score|draw  |  aid INDEX CARD_ID "
-                         "[MODULE_ID]\n"
-                         "compile CARD_ID NODE ...  |  repair INDEX  |  ") +
-             special + "  |  end";
+                         "[MODULE_ID]\n") +
+             compile + "  |  repair INDEX  |  " + special + "  |  end";
     }
     if (view.worm->trim_required && view.hand.size() <= 5)
       return "trim-worm INDEX ... (module indices in view)";
@@ -183,7 +193,7 @@ std::string command_panel(const PlayerView &view) {
              "virus-score CARD_ID  |  store CARD_ID  |  end";
     case Phase::sync:
       if (!view.virus->sync_drew)
-        return "compile CARD_ID NODE ...  |  end to draw";
+        return compile + "  |  end to draw";
       break;
     }
   }
@@ -203,14 +213,19 @@ std::string command_panel(const PlayerView &view) {
       return queue.next_column
                  ? "job INDEX [NODE | FROM TO COUNT] (current column in jobs)"
                  : "end";
-    return "compile CARD_ID NODE ...  |  use CARD_ID [NODE]  |  end to start "
-           "jobs";
+    return compile + "  |  use CARD_ID [NODE]  |  end to start "
+                     "jobs";
   }
   if (view.turn->phase == Phase::init)
     return "use CARD_ID  |  end";
   if (view.turn->actions_spent >= view.turn->action_limit)
     return "admin CARD_ID  |  use CARD_ID [NODE]  |  end";
-  return "compile CARD_ID NODE ...  |  use CARD_ID [NODE]  |  admin CARD_ID\n"
+  const auto start =
+      view.turn->actions_spent == 0 && view.turn->action_limit == 3
+          ? compile + "  |  "
+          : std::string{};
+  return start +
+         "use CARD_ID [NODE]  |  admin CARD_ID\n"
          "march FROM TO COUNT [FROM TO COUNT]  |  battle NODE\n"
          "build TYPE NODE [PAYMENT ...]  |  issue CARD_ID NODE  |  roll-out  | "
          " end";

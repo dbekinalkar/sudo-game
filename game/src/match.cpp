@@ -38,7 +38,8 @@ constexpr std::uint32_t deck_record_version = 26;
 constexpr std::uint32_t landmark_record_version = 27;
 constexpr std::uint32_t alternate_effect_record_version = 28;
 constexpr std::uint32_t movement_effect_record_version = 29;
-constexpr std::uint32_t record_version = movement_effect_record_version;
+constexpr std::uint32_t immediate_choice_record_version = 30;
+constexpr std::uint32_t record_version = immediate_choice_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -772,7 +773,8 @@ void MatchSession::Frame::finish_sync_start() {
 }
 
 CommandStatus MatchSession::Frame::compile(Seat actor,
-                                           const CompileModule &command) {
+                                           const CompileModule &command,
+                                           const CompileChoice *choice) {
   auto &hand = state.hands[seat_index(actor)];
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end()) {
@@ -780,6 +782,11 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   }
   const auto definition = card_by_id(*card);
   const auto recipe = definition.recipe;
+  const bool requires_choice =
+      definition.effect && (definition.effect->effect == Effect::process_fork ||
+                            definition.effect->effect == Effect::package_theft);
+  if (requires_choice != (choice != nullptr))
+    return CommandStatus::invalid_effect;
   std::array<std::string_view, 4> icons{};
   if (recipe) {
     if (state.module_market[module_index(recipe->module)] == 0)
@@ -808,6 +815,11 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     case Effect::virtual_lan:
     case Effect::speculative_execution:
       if (state.record_version < movement_effect_record_version)
+        return CommandStatus::invalid_effect;
+      break;
+    case Effect::process_fork:
+    case Effect::package_theft:
+      if (state.record_version < immediate_choice_record_version)
         return CommandStatus::invalid_effect;
       break;
     case Effect::zero_day:
@@ -920,6 +932,8 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     events.push_back(
         {.kind = EventKind::effect_compiled, .actor = actor, .card = id});
     hand.erase(card);
+    if (choice)
+      return compile_immediate_choice(actor, definition, *choice);
     if (definition.effect->persistent)
       state.play_areas[seat_index(actor)].push_back(id);
     else
@@ -1340,6 +1354,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *effect_cards = std::get_if<ChooseEffectCards>(&command);
   const auto *gift = std::get_if<ExchangeGift>(&command);
   const auto *init_order = std::get_if<SelectInitEffect>(&command);
+  const auto *compile_choice = std::get_if<CompileWithChoice>(&command);
+  const auto *compile = compile_choice ? &compile_choice->compile
+                                       : std::get_if<CompileModule>(&command);
   const auto *commit = std::get_if<CommitCode>(&command);
   const auto *distribute = std::get_if<Distribute>(&command);
   const auto *install = std::get_if<CleanInstall>(&command);
@@ -1395,6 +1412,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::wrong_phase;
   if ((use_effect || effect_cards || init_order) &&
       (!current.state.turn || !current.state.base_effects))
+    return CommandStatus::invalid_effect;
+  if (compile_choice && version_ < immediate_choice_record_version)
     return CommandStatus::invalid_effect;
   if ((submit_job || run_job || cold_start || ibm_operator) &&
       (!current.state.turn || !current.state.ibm_queue || actor != Seat::two))
@@ -1489,7 +1508,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   }
   if (current.state.turn && !gift && !storage_hub && !storage_order &&
       !copyleft && !trim_repo && !gnu_order && !worm_damage) {
-    const auto status = current.check_phase(command);
+    const auto status = compile_choice ? current.check_phase(*compile)
+                                       : current.check_phase(command);
     if (status != CommandStatus::accepted)
       return status;
   }
@@ -1668,8 +1688,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     }
     if (state.turn)
       ++state.turn->actions_spent;
-  } else if (const auto *compile = std::get_if<CompileModule>(&command)) {
-    const auto status = next.compile(actor, *compile);
+  } else if (compile) {
+    const auto status = next.compile(
+        actor, *compile, compile_choice ? &compile_choice->choice : nullptr);
     if (status != CommandStatus::accepted) {
       return status;
     }
@@ -1770,6 +1791,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != deck_record_version &&
        record.version != landmark_record_version &&
        record.version != alternate_effect_record_version &&
+       record.version != movement_effect_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

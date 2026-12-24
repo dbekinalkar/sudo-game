@@ -88,6 +88,8 @@ FIELDS(OrderStorageHub, v.first)
 FIELDS(ChooseEffectCards, v.effect, v.cards)
 FIELDS(ExchangeGift, v.card)
 FIELDS(SelectInitEffect, v.card)
+FIELDS(CompiledCardTrade, v.gift, v.take)
+FIELDS(CompileWithChoice, v.compile, v.choice)
 #undef FIELDS
 
 template <bool Reading> class RecordStream {

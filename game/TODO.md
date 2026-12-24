@@ -86,11 +86,13 @@ The current target is a native TUI for two to four human players using the exist
   - [ ] Separate seat identity, faction identity, and turn order. Track inventories, control strength, action limits, and response ownership for every seat. Verify Microsoft, IBM, GNU, Worm, and Virus when assigned to different seats.
   - [x] Carry an explicit defender through battle and its response windows. Preserve the existing two-player battle command.
   - [ ] Make battles choose a defender explicitly. Keep bystanders out of the exchange and give each mandatory Interrupt, counter, and casualty prompt to the correct seat. Verify timing for GNU Copyleft, Microsoft System Restore, Virus Samples, and Worm Trust with multiple opponents. [Battle rules](../design/LAW.md#law-64)
+    - [x] Verify that a targeted IBM battle at a node shared by three factions excludes the bystander and reproduces the same result after undo and resubmission.
+    - [x] Verify independent Worm relationships and private Aid cards for two different recipients.
   - [ ] Keep the 50-card two-player pools and use the complete 54-card pools at three and four seats. Implement available Monopoly cards, activation, alternate victory, Privilege Claim, Virus discard routing, and the four-player Worm coalition rule. Verify clockwise tiebreaks when multiple players reach 30 together. [Decks](../design/DECKS.md) · [Victory](../design/LAW.md#law-93) · [Worm coalitions](../design/LAW.md#law-229)
     - [x] Define and verify the 54-card pools while preserving two-seat card IDs and shuffle inputs.
     - [x] Verify that a spent Monopoly can be taken with a matching payment, routes through the Virus Log when present, and yields the same result after undo and resubmission.
 - [ ] Extend the native clients and authority to three and four seats.
-  - [ ] Show every seat's score, turn, and readiness. Keep the board, current seat's log, and eligible commands visible in the TUI. Keep the CLI usable for scripted checks.
+  - [x] Show every seat's score, turn, and readiness. Keep the board, current seat's log, and eligible commands visible in the TUI. Keep the CLI usable for scripted checks.
   - [ ] Claim and reconnect each seat independently. Verify that hands, private choices, and log entries stay scoped to their viewers in local and connected play, including after a restart during a pending response.
     - [x] Verify four reconnectable lobby seats from a configured Standard record, including readiness, private logs, and restart during faction placement.
   - [ ] Verify seeded three- and four-player games through victory in local and connected TUIs. Include a points win and a Monopoly win, preserve the connected undo policy, and verify undo plus resubmission gives the same result in local play. Keep existing two-seat records readable and their regression tests passing.

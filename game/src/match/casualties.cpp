@@ -76,14 +76,19 @@ DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
 
 }  // namespace
 
-CommandStatus
-MatchSession::Frame::terminate_worm(const WormTerminate &command) {
+CommandStatus MatchSession::Frame::terminate_worm(const WormTerminate &command,
+                                                  std::optional<Seat> chosen) {
+  const auto worm = state.standard->seat_for(Faction::worm).value();
   const auto *id = std::get_if<NodeId>(&*state.worm->view.pawn);
-  if (!id || !microsoft_present(*id) || !exhaust_worm(Module::debugger))
+  const auto victim = id ? nearby_opponent(worm, *id, chosen) : std::nullopt;
+  if (!victim || !exhaust_worm(Module::debugger))
     return CommandStatus::invalid_worm_action;
-  auto &node = state.board[node_index(*id)];
-  auto choices = targets(node, *id, Seat::one, *state.standard);
-  if (node.processes[0]) {
+  const auto index = node_index(*id);
+  auto &node = state.board[index];
+  auto choices =
+      targets(node, *id, *victim, *state.standard,
+              state.gnu_copyleft && state.gnu && state.gnu->adopted[index]);
+  if (node.processes[seat_index(*victim)]) {
     if (command.target)
       return CommandStatus::invalid_worm_action;
     choices.clear();
@@ -94,15 +99,29 @@ MatchSession::Frame::terminate_worm(const WormTerminate &command) {
     choices = {*command.target};
   }
   const auto loss =
-      remove_pieces(node, *id, Seat::one, *state.standard, 1, choices);
-  worm_notoriety(loss.processes, loss.services + loss.tokens, false);
+      remove_pieces(node, *id, *victim, *state.standard, 1, choices);
+  if (loss.distribution)
+    lose_distribution(*id);
+  if (loss.infected_hosts)
+    lose_virus_host();
+  if (loss.adoption) {
+    state.gnu->adopted[index] = false;
+    state.gnu->activated[index] = false;
+    queue_copyleft(worm, *id);
+  }
+  worm_notoriety(*victim, loss.processes, loss.services + loss.tokens, false);
   events.push_back({.kind = EventKind::worm_terminated,
-                    .actor = Seat::one,
+                    .actor = *victim,
                     .card = {},
                     .battle_node = *id,
                     .amount = 1});
-  score({0, loss.services + loss.tokens});
-  queue_restore(*id, loss.processes);
+  SeatCounts points{};
+  points[seat_index(worm)] = loss.services + loss.tokens;
+  score(points);
+  if (state.faction_for(*victim) == Faction::microsoft)
+    queue_restore(*id, loss.processes);
+  else
+    collect_crash_dump(*victim, loss.processes);
   return CommandStatus::accepted;
 }
 
@@ -136,6 +155,7 @@ CommandStatus MatchSession::Frame::virus_replace(const VirusReplace &command) {
 }
 
 CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
+  const auto gnu = state.standard->seat_for(Faction::gnu).value();
   const auto index = node_index(command.node);
   if (index >= state.board.size() || !state.gnu->adopted[index])
     return CommandStatus::invalid_distribution;
@@ -154,10 +174,10 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
   const auto slots =
       std::span(node.slots).first(state.map.node(command.node).expansion_slots);
   const auto available =
-      std::ranges::find_if(slots, [](const ExpansionSlot &slot) {
+      std::ranges::find_if(slots, [gnu](const ExpansionSlot &slot) {
         const auto *service = std::get_if<Service>(&slot);
         return std::holds_alternative<std::monostate>(slot) ||
-               (service && service->owner == Seat::one);
+               (service && service->owner != gnu);
       });
   if (available == slots.end())
     return CommandStatus::invalid_distribution;
@@ -165,20 +185,40 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
       !spend_sources(command.node, command.sources))
     return CommandStatus::invalid_source;
 
-  const auto options = targets(node, command.node, Seat::one, *state.standard);
-  const auto losses =
-      remove_pieces(node, command.node, Seat::one, *state.standard,
-                    node.processes[0], options);
-  const auto total = losses.processes + losses.services + losses.tokens;
-  if (total)
-    events.push_back({.kind = EventKind::pieces_removed,
-                      .actor = Seat::one,
-                      .card = {},
-                      .battle_node = command.node,
-                      .amount = total});
-  *available = Service{Seat::two, ServiceType::distribution};
+  SeatCounts points{};
+  std::size_t restoring = 0;
+  for (const auto seat : state.turn_order.participating()) {
+    if (seat == gnu)
+      continue;
+    const auto options = targets(node, command.node, seat, *state.standard);
+    const auto losses =
+        remove_pieces(node, command.node, seat, *state.standard,
+                      node.processes[seat_index(seat)], options);
+    if (losses.infected_hosts)
+      lose_virus_host();
+    const auto total = losses.processes + losses.services + losses.tokens;
+    if (total)
+      events.push_back({.kind = EventKind::pieces_removed,
+                        .actor = seat,
+                        .card = {},
+                        .battle_node = command.node,
+                        .amount = total});
+    points[seat_index(gnu)] += losses.services + losses.tokens;
+    if (state.faction_for(seat) == Faction::microsoft)
+      restoring = losses.processes;
+    else
+      collect_crash_dump(seat, losses.processes);
+  }
+  if (worm_at(command.node)) {
+    const auto undamaged = undamaged_worm_modules();
+    if (undamaged.size() > 3)
+      state.worm->view.damage_required = 3;
+    else
+      damage_worm_modules(undamaged);
+  }
+  *available = Service{gnu, ServiceType::distribution};
   events.push_back({.kind = EventKind::service_built,
-                    .actor = Seat::two,
+                    .actor = gnu,
                     .card = {},
                     .battle_node = command.node,
                     .service = ServiceType::distribution});
@@ -189,62 +229,67 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
   }
   const auto recruited = std::min(adopted, gnu_reserve());
   if (recruited) {
-    node.processes[1] += recruited;
+    node.processes[seat_index(gnu)] += recruited;
     events.push_back({.kind = EventKind::processes_recruited,
-                      .actor = Seat::two,
+                      .actor = gnu,
                       .card = {},
                       .battle_node = command.node,
                       .amount = recruited});
   }
   add_maintainer();
-  score({0, losses.services + losses.tokens});
-  queue_restore(command.node, losses.processes);
+  score(points);
+  if (restoring)
+    queue_restore(command.node, restoring);
   return CommandStatus::accepted;
 }
 
 void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
                                                std::string_view suit) {
   state.immediate_effect = PendingImmediateEffect{card, {}};
-  const auto victim = opponent(actor);
   SeatCounts points{};
   for (const auto &printed : state.map.nodes) {
     if (!state.map.matches(printed.id, suit))
       continue;
-    auto &node = state.board[node_index(printed.id)];
     const auto index = node_index(printed.id);
-    const auto options =
-        targets(node, printed.id, victim, *state.standard,
-                state.gnu_copyleft && state.gnu && state.gnu->adopted[index]);
-    const auto losses =
-        remove_pieces(node, printed.id, victim, *state.standard,
-                      node.processes[seat_index(victim)], options);
-    if (losses.distribution)
-      lose_distribution(printed.id);
-    for (std::size_t loss = 0; loss < losses.infected_hosts; ++loss)
-      lose_virus_host();
-    if (losses.adoption) {
-      state.gnu->adopted[index] = false;
-      state.gnu->activated[index] = false;
-      queue_copyleft(actor, printed.id);
+    auto &node = state.board[index];
+    for (const auto victim : state.turn_order.participating()) {
+      if (victim == actor)
+        continue;
+      const auto options =
+          targets(node, printed.id, victim, *state.standard,
+                  state.gnu_copyleft && state.gnu && state.gnu->adopted[index]);
+      const auto losses =
+          remove_pieces(node, printed.id, victim, *state.standard,
+                        node.processes[seat_index(victim)], options);
+      if (losses.distribution)
+        lose_distribution(printed.id);
+      for (std::size_t loss = 0; loss < losses.infected_hosts; ++loss)
+        lose_virus_host();
+      if (losses.adoption) {
+        state.gnu->adopted[index] = false;
+        state.gnu->activated[index] = false;
+        queue_copyleft(actor, printed.id);
+      }
+      if (state.faction_for(victim) == Faction::worm && worm_at(printed.id)) {
+        const auto undamaged = undamaged_worm_modules();
+        if (undamaged.size() <= 3)
+          damage_worm_modules(undamaged);
+        else
+          state.worm->view.damage_required = 3;
+      }
+      points[seat_index(actor)] += losses.services + losses.tokens;
+      const auto total = losses.processes + losses.services + losses.tokens;
+      if (total != 0)
+        events.push_back({.kind = EventKind::pieces_removed,
+                          .actor = victim,
+                          .card = card,
+                          .battle_node = printed.id,
+                          .amount = total});
+      if (state.faction_for(victim) == Faction::microsoft &&
+          losses.processes != 0)
+        state.immediate_effect->restores.push_back(
+            {printed.id, losses.processes});
     }
-    if (actor == Seat::one && worm_at(printed.id)) {
-      const auto options = undamaged_worm_modules();
-      if (options.size() <= 3)
-        damage_worm_modules(options);
-      else
-        state.worm->view.damage_required = 3;
-    }
-    points[seat_index(actor)] += losses.services + losses.tokens;
-    const auto total = losses.processes + losses.services + losses.tokens;
-    if (total != 0)
-      events.push_back({.kind = EventKind::pieces_removed,
-                        .actor = victim,
-                        .card = card,
-                        .battle_node = printed.id,
-                        .amount = total});
-    if (victim == Seat::one && losses.processes != 0)
-      state.immediate_effect->restores.push_back(
-          {printed.id, losses.processes});
   }
   score(points);
   advance_immediate_effect();
@@ -379,11 +424,11 @@ void MatchSession::Frame::advance_damage() {
   const auto defender_faction = state.faction_for(defender);
   if (attacker_faction == Faction::worm && worm_at(id))
     points[attacker_index] +=
-        worm_notoriety(defender_losses.processes,
+        worm_notoriety(defender, defender_losses.processes,
                        defender_losses.services + defender_losses.tokens, true);
   if (defender_faction == Faction::worm && worm_at(id))
     points[defender_index] +=
-        worm_notoriety(attacker_losses.processes,
+        worm_notoriety(attacker, attacker_losses.processes,
                        attacker_losses.services + attacker_losses.tokens, true);
 
   const auto ibm = state.standard->seat_for(Faction::ibm);

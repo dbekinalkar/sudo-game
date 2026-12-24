@@ -57,7 +57,8 @@ constexpr std::uint32_t targeted_battle_record_version = 45;
 constexpr std::uint32_t roster_record_version = 46;
 constexpr std::uint32_t monopoly_record_version = 47;
 constexpr std::uint32_t draft_record_version = 48;
-constexpr std::uint32_t record_version = draft_record_version;
+constexpr std::uint32_t faction_target_record_version = 49;
+constexpr std::uint32_t record_version = faction_target_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -271,11 +272,7 @@ CommandStatus MatchSession::Frame::open_link(Seat actor,
       !state.map.open_link(command.from, command.to))
     return CommandStatus::invalid_open_link;
   const auto present = [&](NodeId node) {
-    const auto index = node_index(node);
-    if (actor == Seat::one)
-      return microsoft_present(node);
-    return state.board[index].occupied_by(actor) || worm_at(node) ||
-           (state.gnu && state.gnu->adopted[index]);
+    return faction_present(actor, node);
   };
   if (!present(command.from) && !present(command.to))
     return CommandStatus::invalid_open_link;
@@ -1624,6 +1621,11 @@ PlayerView MatchSession::view_for(Seat viewer) const {
   }
   for (const auto &node : state.map.nodes)
     view.rulers[node_index(node.id)] = frames_[cursor_].ruler_at(node.id);
+  if (view.worm) {
+    const auto microsoft = state.standard->seat_for(Faction::microsoft);
+    if (microsoft)
+      view.worm->trust = view.worm->relationships[seat_index(*microsoft)];
+  }
   if (view.worm && viewer == state.active && state.turn &&
       state.turn->phase == Phase::sync)
     view.worm->trim_required = frames_[cursor_].worm_trim_count();
@@ -1671,8 +1673,10 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
                      event.target,
                      event.landmark,
                      event.battle_defender,
-                     event.drafted_faction};
-      if (event.card && (!event.card_viewer || event.card_viewer == viewer)) {
+                     event.drafted_faction,
+                     event.affected_seat};
+      if (event.card && (!event.card_viewer || event.card_viewer == viewer ||
+                         event.affected_seat == viewer)) {
         entry.card = card_by_id(*event.card).face;
         if (event.shown_suit)
           entry.card->suit = *event.shown_suit;
@@ -1694,69 +1698,81 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   if (current.state.winner) {
     return CommandStatus::match_finished;
   }
-  const auto *targeted = std::get_if<StartTargetedBattle>(&command);
-  const auto *battle = std::get_if<StartBattle>(&command);
-  const auto *take_monopoly = std::get_if<TakeMonopoly>(&command);
-  const auto *activate_monopoly = std::get_if<ActivateMonopoly>(&command);
-  const auto *claim_monopoly = std::get_if<ClaimMonopoly>(&command);
+  const auto *scoped = std::get_if<TargetedAction>(&command);
+  std::optional<Command> selected;
+  std::optional<Seat> target;
+  if (scoped) {
+    target = scoped->target;
+    if (version_ < faction_target_record_version || *target == actor ||
+        seat_index(*target) >= current.state.turn_order.count)
+      return CommandStatus::invalid_target;
+    selected = std::visit([](const auto &action) -> Command { return action; },
+                          scoped->action);
+  }
+  const auto &action = selected ? *selected : command;
+  const auto *targeted = std::get_if<StartTargetedBattle>(&action);
+  const auto *battle = std::get_if<StartBattle>(&action);
+  const auto *take_monopoly = std::get_if<TakeMonopoly>(&action);
+  const auto *activate_monopoly = std::get_if<ActivateMonopoly>(&action);
+  const auto *claim_monopoly = std::get_if<ClaimMonopoly>(&action);
   if ((take_monopoly || activate_monopoly || claim_monopoly) &&
       (version_ < monopoly_record_version ||
        current.state.turn_order.count < 3 || !current.state.turn))
     return CommandStatus::invalid_monopoly;
   if (targeted && version_ < targeted_battle_record_version)
     return CommandStatus::wrong_phase;
-  const auto *setup = std::get_if<SetupCommand>(&command);
-  const auto *pick = std::get_if<DraftFaction>(&command);
-  const auto *keep = std::get_if<KeepStartingHand>(&command);
-  const auto *open_link = std::get_if<OpenLink>(&command);
-  const auto *landmark = std::get_if<PlaceLandmark>(&command);
-  const auto *use_landmark = std::get_if<UseLandmark>(&command);
-  const auto *storage_hub = std::get_if<ChooseStorageHub>(&command);
-  const auto *storage_order = std::get_if<OrderStorageHub>(&command);
-  const auto *admin = std::get_if<RunAsAdministrator>(&command);
-  const auto *march = std::get_if<March>(&command);
-  const auto *discard = std::get_if<DiscardCard>(&command);
-  const auto *build = std::get_if<BuildService>(&command);
-  const auto *issue = std::get_if<IssueLicense>(&command);
-  const auto *roll_out = std::get_if<RollOut>(&command);
-  const auto *licenses = std::get_if<PlaceInitLicenses>(&command);
-  const auto *submit_job = std::get_if<SubmitIbmJob>(&command);
-  const auto *run_job = std::get_if<RunIbmJob>(&command);
-  const auto *cold_start = std::get_if<ColdStart>(&command);
-  const auto *ibm_operator = std::get_if<ChooseIbmOperator>(&command);
-  const auto *use_effect = std::get_if<UseEffect>(&command);
-  const auto *effect_cards = std::get_if<ChooseEffectCards>(&command);
-  const auto *gift = std::get_if<ExchangeGift>(&command);
-  const auto *init_order = std::get_if<SelectInitEffect>(&command);
-  const auto *orchestrate = std::get_if<OrchestrateBattle>(&command);
-  const auto *batch = std::get_if<BatchMove>(&command);
-  const auto *retry = std::get_if<ResolveRetryAttack>(&command);
-  const auto *movement_effect = std::get_if<ResolveMovementEffect>(&command);
-  const auto *hijack = std::get_if<HijackProcess>(&command);
-  const auto *worker = std::get_if<UseWorker>(&command);
-  const auto *linking = std::get_if<UseDynamicLinking>(&command);
-  const auto *before_order = std::get_if<SelectBeforeRoll>(&command);
-  const auto *watchdog = std::get_if<ResolveWatchdog>(&command);
-  const auto *deploy = std::get_if<ResolveDeployment>(&command);
+  const auto *setup = std::get_if<SetupCommand>(&action);
+  const auto *pick = std::get_if<DraftFaction>(&action);
+  const auto *keep = std::get_if<KeepStartingHand>(&action);
+  const auto *open_link = std::get_if<OpenLink>(&action);
+  const auto *landmark = std::get_if<PlaceLandmark>(&action);
+  const auto *use_landmark = std::get_if<UseLandmark>(&action);
+  const auto *storage_hub = std::get_if<ChooseStorageHub>(&action);
+  const auto *storage_order = std::get_if<OrderStorageHub>(&action);
+  const auto *admin = std::get_if<RunAsAdministrator>(&action);
+  const auto *march = std::get_if<March>(&action);
+  const auto *discard = std::get_if<DiscardCard>(&action);
+  const auto *build = std::get_if<BuildService>(&action);
+  const auto *issue = std::get_if<IssueLicense>(&action);
+  const auto *roll_out = std::get_if<RollOut>(&action);
+  const auto *licenses = std::get_if<PlaceInitLicenses>(&action);
+  const auto *submit_job = std::get_if<SubmitIbmJob>(&action);
+  const auto *run_job = std::get_if<RunIbmJob>(&action);
+  const auto *cold_start = std::get_if<ColdStart>(&action);
+  const auto *ibm_operator = std::get_if<ChooseIbmOperator>(&action);
+  const auto *use_effect = std::get_if<UseEffect>(&action);
+  const auto *effect_cards = std::get_if<ChooseEffectCards>(&action);
+  const auto *gift = std::get_if<ExchangeGift>(&action);
+  const auto *init_order = std::get_if<SelectInitEffect>(&action);
+  const auto *orchestrate = std::get_if<OrchestrateBattle>(&action);
+  const auto *batch = std::get_if<BatchMove>(&action);
+  const auto *retry = std::get_if<ResolveRetryAttack>(&action);
+  const auto *movement_effect = std::get_if<ResolveMovementEffect>(&action);
+  const auto *hijack = std::get_if<HijackProcess>(&action);
+  const auto *worker = std::get_if<UseWorker>(&action);
+  const auto *linking = std::get_if<UseDynamicLinking>(&action);
+  const auto *before_order = std::get_if<SelectBeforeRoll>(&action);
+  const auto *watchdog = std::get_if<ResolveWatchdog>(&action);
+  const auto *deploy = std::get_if<ResolveDeployment>(&action);
   const bool before_response = before_order || watchdog || deploy;
-  const auto *compile_choice = std::get_if<CompileWithChoice>(&command);
+  const auto *compile_choice = std::get_if<CompileWithChoice>(&action);
   const auto *compile = compile_choice ? &compile_choice->compile
-                                       : std::get_if<CompileModule>(&command);
-  const auto *commit = std::get_if<CommitCode>(&command);
-  const auto *distribute = std::get_if<Distribute>(&command);
-  const auto *install = std::get_if<CleanInstall>(&command);
-  const auto *train = std::get_if<TrainMaintainer>(&command);
-  const auto *gnu_sync = std::get_if<GnuSyncAction>(&command);
-  const auto *worm_refresh = std::get_if<WormRefresh>(&command);
-  const auto *worm_move = std::get_if<WormMove>(&command);
-  const auto *worm_scan = std::get_if<WormScan>(&command);
-  const auto *subroutine = std::get_if<RunSubroutine>(&command);
-  const auto *worm_damage = std::get_if<ChooseWormDamage>(&command);
-  const auto *worm_action = std::get_if<WormAction>(&command);
-  const auto *virus_action = std::get_if<VirusAction>(&command);
-  const auto *copyleft = std::get_if<CopyleftResponse>(&command);
-  const auto *trim_repo = std::get_if<TrimRepo>(&command);
-  const auto *gnu_order = std::get_if<OrderGnuResponses>(&command);
+                                       : std::get_if<CompileModule>(&action);
+  const auto *commit = std::get_if<CommitCode>(&action);
+  const auto *distribute = std::get_if<Distribute>(&action);
+  const auto *install = std::get_if<CleanInstall>(&action);
+  const auto *train = std::get_if<TrainMaintainer>(&action);
+  const auto *gnu_sync = std::get_if<GnuSyncAction>(&action);
+  const auto *worm_refresh = std::get_if<WormRefresh>(&action);
+  const auto *worm_move = std::get_if<WormMove>(&action);
+  const auto *worm_scan = std::get_if<WormScan>(&action);
+  const auto *subroutine = std::get_if<RunSubroutine>(&action);
+  const auto *worm_damage = std::get_if<ChooseWormDamage>(&action);
+  const auto *worm_action = std::get_if<WormAction>(&action);
+  const auto *virus_action = std::get_if<VirusAction>(&action);
+  const auto *copyleft = std::get_if<CopyleftResponse>(&action);
+  const auto *trim_repo = std::get_if<TrimRepo>(&action);
+  const auto *gnu_order = std::get_if<OrderGnuResponses>(&action);
   const auto gnu_responses = current.gnu_responses();
   const auto waiting =
       current.state.standard ? current.state.standard->waiting : std::nullopt;
@@ -1822,15 +1838,15 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       (!current.state.turn || !current.state.faction_actions ||
        current.state.faction_for(actor) != Faction::microsoft))
     return CommandStatus::wrong_phase;
-  const auto *response = std::get_if<BattleResponse>(&command);
-  const auto *handler = std::get_if<PlayExceptionHandler>(&command);
-  const auto *restore = std::get_if<RestoreResponse>(&command);
-  const auto *restore_node = std::get_if<ChooseRestoreNode>(&command);
-  const auto *casualties = std::get_if<ChooseCasualties>(&command);
-  const auto *aggressive = std::get_if<ChooseAggressiveExecution>(&command);
+  const auto *response = std::get_if<BattleResponse>(&action);
+  const auto *handler = std::get_if<PlayExceptionHandler>(&action);
+  const auto *restore = std::get_if<RestoreResponse>(&action);
+  const auto *restore_node = std::get_if<ChooseRestoreNode>(&action);
+  const auto *casualties = std::get_if<ChooseCasualties>(&action);
+  const auto *aggressive = std::get_if<ChooseAggressiveExecution>(&action);
   const auto *effects = aggressive ? &aggressive->effects
-                                   : std::get_if<ChooseBattleEffects>(&command);
-  const auto *effect_order = std::get_if<OrderBattleEffects>(&command);
+                                   : std::get_if<ChooseBattleEffects>(&action);
+  const auto *effect_order = std::get_if<OrderBattleEffects>(&action);
   if (landmark) {
     if (actor != current.state.landmark_setup->placer)
       return CommandStatus::wrong_turn;
@@ -1936,7 +1952,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
                             ? current.check_phase(StartBattle{targeted->node})
                         : compile_choice ? current.check_phase(*compile)
                         : aggressive     ? current.check_phase(*effects)
-                                         : current.check_phase(command);
+                                         : current.check_phase(action);
     if (status != CommandStatus::accepted)
       return status;
   }
@@ -2025,8 +2041,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (status != CommandStatus::accepted)
       return status;
   } else if (worm_action || virus_action) {
-    const auto status = worm_action ? next.worm_action(*worm_action)
-                                    : next.virus_action(*virus_action);
+    const auto status = worm_action ? next.worm_action(*worm_action, target)
+                                    : next.virus_action(*virus_action, target);
     if (status != CommandStatus::accepted)
       return status;
   } else if (worm_damage) {
@@ -2114,7 +2130,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return status;
   } else if (submit_job || run_job || cold_start || ibm_operator) {
     const auto status = submit_job   ? next.submit_job(*submit_job)
-                        : run_job    ? next.run_job(*run_job)
+                        : run_job    ? next.run_job(*run_job, target)
                         : cold_start ? next.cold_start(*cold_start)
                                      : next.choose_operator(*ibm_operator);
     if (status != CommandStatus::accepted)
@@ -2148,7 +2164,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     }
     if (state.turn)
       ++state.turn->actions_spent;
-  } else if (std::holds_alternative<DrawCard>(command)) {
+  } else if (std::holds_alternative<DrawCard>(action)) {
     if (state.drew_this_turn) {
       return CommandStatus::already_drew;
     }
@@ -2190,7 +2206,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (status != CommandStatus::accepted)
       return status;
     ++state.turn->actions_spent;
-  } else if (const auto *move = std::get_if<MoveProcesses>(&command)) {
+  } else if (const auto *move = std::get_if<MoveProcesses>(&action)) {
     const auto status = next.move(actor, *move);
     if (status != CommandStatus::accepted) {
       return status;
@@ -2348,6 +2364,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != targeted_battle_record_version &&
        record.version != roster_record_version &&
        record.version != monopoly_record_version &&
+       record.version != draft_record_version &&
        record.version != record_version) ||
       (record.factions && (record.version < roster_record_version ||
                            record.mode != MatchMode::standard ||

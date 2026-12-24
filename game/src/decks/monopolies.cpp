@@ -51,8 +51,9 @@ CommandStatus MatchSession::Frame::activate_monopoly(
       if (seat != actor && state.scores[index] < partner_score)
         return CommandStatus::invalid_monopoly;
     }
-    if (state.worm->view.trust == WormTrust::hostile)
-      state.worm->view.trust = WormTrust::neutral;
+    auto &relationship = state.worm->view.relationships[seat_index(partner)];
+    if (relationship == WormTrust::hostile)
+      relationship = WormTrust::neutral;
   } else if (command.partner) {
     return CommandStatus::invalid_monopoly;
   }

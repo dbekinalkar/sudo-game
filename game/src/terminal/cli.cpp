@@ -322,6 +322,16 @@ std::string render_view(const PlayerView &view) {
     const auto &worm = *view.worm;
     out << "Worm (" << worm_profile_name(worm.setup->profile) << ") at "
         << view.map.location_name(*worm.pawn) << '\n';
+    constexpr std::array trust{"Neutral", "First", "Second", "Allied",
+                               "Hostile"};
+    for (const auto seat : view.turn_order.participating()) {
+      const auto faction = view.standard->faction_for(seat);
+      if (faction && faction != Faction::worm)
+        out << "  " << faction_name(*faction) << " trust "
+            << trust.at(static_cast<std::size_t>(
+                   worm.relationships[seat_index(seat)]))
+            << '\n';
+    }
     for (std::size_t index = 0; index < worm.modules.size(); ++index) {
       const auto &module = worm.modules[index];
       out << "  " << index + 1 << "  " << module_name(module.type)
@@ -1025,8 +1035,12 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
       out << "Worm repaired " << module_name(*entry.module);
       break;
     case EventKind::worm_aided:
-      out << "Worm aided Microsoft with ";
-      write_card(out, *entry.card);
+      out << "Worm aided seat " << seat_number(*entry.affected_seat)
+          << " with ";
+      if (entry.card)
+        write_card(out, *entry.card);
+      else
+        out << "a card";
       if (entry.module)
         out << " for " << module_name(*entry.module);
       break;
@@ -1034,15 +1048,18 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
     case EventKind::worm_salvaged:
       out << (entry.kind == EventKind::worm_stole ? "Worm stole "
                                                   : "Worm salvaged ");
-      write_card(out, *entry.card);
+      if (entry.card)
+        write_card(out, *entry.card);
+      else
+        out << "a card";
       break;
     case EventKind::subroutine_completed:
       out << "Worm completed " << entry.subroutine->name << " ("
           << entry.subroutine->suit << ')';
       break;
     case EventKind::worm_terminated:
-      out << "Worm removed a Microsoft piece at "
-          << map.node(*entry.battle_node).name;
+      out << "Worm removed a piece from seat " << seat_number(*entry.actor)
+          << " at " << map.node(*entry.battle_node).name;
       break;
     case EventKind::link_opened:
       out << "Seat " << seat_number(*entry.actor) << " opened "
@@ -1216,6 +1233,9 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::draft_pick_required:
     return "The drafting seat must choose an unlocked faction before placing "
            "it.";
+  case CommandStatus::invalid_target:
+    return "Choose a participating opponent for an action that accepts a "
+           "target.";
   case CommandStatus::invalid_adoption:
     return "Choose a node eligible for a GNU Adoption token.";
   case CommandStatus::invalid_distribution:
@@ -1364,6 +1384,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
   }
 
   ActionModifiers modifiers;
+  std::optional<Seat> opponent;
   const auto word = [&] {
     const auto first = input.find_first_not_of(" \t");
     input.remove_prefix(first == std::string_view::npos ? input.size() : first);
@@ -1372,6 +1393,14 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     input.remove_prefix(result.size());
     return result;
   };
+  if (input.starts_with("target ")) {
+    word();
+    opponent = parse_seat_number(word(), match.player_count());
+    const auto first = input.find_first_not_of(" \t");
+    input.remove_prefix(first == std::string_view::npos ? input.size() : first);
+    if (!opponent || input.empty())
+      return "Usage: target SEAT COMMAND\n";
+  }
   while (input.starts_with("abstract ") || input.starts_with("sudo ")) {
     const auto kind = word();
     const auto effect = parse_card_id(word());
@@ -1396,6 +1425,16 @@ static std::string execute_request(MatchSession &match, Seat viewer,
   }
 
   const auto submit = [&](Command command) {
+    if (opponent) {
+      if (const auto *worm = std::get_if<WormAction>(&command))
+        command = TargetedAction{*opponent, *worm};
+      else if (const auto *virus = std::get_if<VirusAction>(&command))
+        command = TargetedAction{*opponent, *virus};
+      else if (const auto *job = std::get_if<RunIbmJob>(&command))
+        command = TargetedAction{*opponent, *job};
+      else
+        return CommandStatus::invalid_target;
+    }
     return match.submit(viewer, expected, std::move(command), modifiers);
   };
   CommandStatus status;

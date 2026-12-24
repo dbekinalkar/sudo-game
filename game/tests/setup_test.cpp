@@ -359,3 +359,128 @@ TEST_CASE("Advanced matches draft in reverse order and keep hands privately") {
     CHECK(replayed->log_for(seat) == match.log_for(seat));
   }
 }
+
+TEST_CASE("An IBM battle job targets one opponent at a shared node") {
+  const FactionRoster factions{Faction::virus, Faction::microsoft,
+                               Faction::ibm};
+  const MatchConfiguration configuration{.mode = MatchMode::standard,
+                                         .factions = factions};
+  std::optional<MatchSession> chosen;
+  CardId job = 0;
+  for (std::uint32_t seed = 1; seed < 200 && !chosen; ++seed) {
+    MatchSession candidate(seed, configuration);
+    const auto view = candidate.view_for(Seat::three);
+    if (view.active != Seat::three ||
+        view.turn_order.next(Seat::three) != Seat::two)
+      continue;
+    const auto card = std::ranges::find_if(view.hand, [](const Card &card) {
+      return card.face.suit == "Compute" || card.face.suit == "Root";
+    });
+    if (card != view.hand.end()) {
+      job = card->id;
+      chosen = std::move(candidate);
+    }
+  }
+  REQUIRE(chosen);
+  auto &match = *chosen;
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::three, SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}});
+  play(Seat::two, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::one, SetupCommand{VirusSetup{NodeId::d1, VirusSuit::compute}});
+  play(Seat::three, SubmitIbmJob{job, JobColumn::battle});
+  play(Seat::three, EndTurn{});
+  play(Seat::three, EndTurn{});
+  play(Seat::three, RunIbmJob{0, NodeId::d3, {}});
+  play(Seat::three, RunIbmJob{0, {}, MoveProcesses{NodeId::d3, NodeId::d2, 3}});
+  const auto command = RunIbmJob{0, NodeId::d2, {}};
+  CHECK(match.submit(Seat::three, match.revision(), command) ==
+        CommandStatus::invalid_job);
+  play(Seat::three, TargetedAction{Seat::one, command});
+  REQUIRE(match.view_for(Seat::two).battle);
+  CHECK(match.view_for(Seat::two).battle->responder() == Seat::one);
+  CHECK(match.submit(Seat::two, match.revision(), BattleResponse{}) ==
+        CommandStatus::battle_response_required);
+
+  play(Seat::one, BattleResponse{});
+  const auto result = match.view_for(Seat::two);
+  CHECK(result.board[node_index(NodeId::d2)].processes[1] == 1);
+  const auto log = match.log_for(Seat::two);
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::two).battle->responder() == Seat::one);
+  play(Seat::one, BattleResponse{});
+  CHECK(match.log_for(Seat::two) == log);
+  CHECK(match.view_for(Seat::two).board == result.board);
+  const auto replayed = MatchSession::replay(match.record());
+  REQUIRE(replayed);
+  CHECK(replayed->view_for(Seat::two) == match.view_for(Seat::two));
+}
+
+TEST_CASE("Worm Trust and Aid visibility follow each recipient") {
+  const FactionRoster factions{Faction::virus, Faction::microsoft, Faction::ibm,
+                               Faction::worm};
+  const MatchConfiguration configuration{.mode = MatchMode::standard,
+                                         .factions = factions};
+  std::optional<MatchSession> chosen;
+  std::vector<CardId> aid;
+  for (std::uint32_t seed = 1; seed < 1000 && !chosen; ++seed) {
+    MatchSession candidate(seed, configuration);
+    const auto view = candidate.view_for(Seat::four);
+    if (view.turn_order.seats !=
+        SeatArray<Seat>{Seat::four, Seat::two, Seat::three, Seat::one})
+      continue;
+    aid.clear();
+    for (const auto &card : view.hand) {
+      if (card.face.suit == "Root" || card.face.suit == "Compute")
+        aid.push_back(card.id);
+    }
+    if (aid.size() >= 2)
+      chosen = std::move(candidate);
+  }
+  REQUIRE(chosen);
+  auto &match = *chosen;
+  std::optional<RegionId> region;
+  for (std::size_t index = 0; index < static_cast<std::size_t>(RegionId::count);
+       ++index) {
+    const auto id = static_cast<RegionId>(index);
+    const auto &map = match.board_map();
+    if (map.find_region(map.location_name(id)) &&
+        map.adjacent(id, NodeId::d2)) {
+      region = id;
+      break;
+    }
+  }
+  REQUIRE(region);
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::four, SetupCommand{WormSetup{WormProfile::thief, *region}});
+  play(Seat::two, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::three, SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}});
+  play(Seat::one, SetupCommand{VirusSetup{NodeId::d1, VirusSuit::compute}});
+  play(Seat::four, WormMove{NodeId::d2, true});
+  play(Seat::four, EndTurn{});
+  const WormAction aid_virus = WormAid{0, aid[0], {}};
+  CHECK(match.submit(Seat::four, match.revision(), aid_virus) ==
+        CommandStatus::invalid_worm_action);
+  play(Seat::four, TargetedAction{Seat::one, aid_virus});
+  const auto after = match.view_for(Seat::three);
+  CHECK(after.worm->relationships[0] == WormTrust::first);
+  CHECK(after.worm->relationships[1] == WormTrust::neutral);
+  CHECK(match.log_for(Seat::one).back().card);
+  CHECK_FALSE(match.log_for(Seat::three).back().card);
+  const WormAction aid_microsoft = WormAid{1, aid[1], {}};
+  play(Seat::four, TargetedAction{Seat::two, aid_microsoft});
+  CHECK(match.view_for(Seat::three).worm->relationships[1] == WormTrust::first);
+  CHECK(match.view_for(Seat::three).scores[3] == 2);
+  CHECK(match.log_for(Seat::two).back().card);
+  CHECK_FALSE(match.log_for(Seat::one).back().card);
+  const auto replayed = MatchSession::replay(match.record());
+  REQUIRE(replayed);
+  CHECK(replayed->log_for(Seat::three) == match.log_for(Seat::three));
+}

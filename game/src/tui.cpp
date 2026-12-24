@@ -32,6 +32,8 @@ std::string command_panel(const PlayerView &view) {
     return "Match complete.";
   if (view.standard && view.standard->waiting) {
     const auto seat = *view.standard->waiting;
+    if (seat == Seat::two && view.gnu)
+      return only(seat, "setup-gnu");
     return only(seat,
                 seat == Seat::one
                     ? "setup-microsoft HQ LICENSE BUILD UPDATE"
@@ -84,6 +86,11 @@ std::string command_panel(const PlayerView &view) {
     return "licenses NODE ...";
   if (view.turn->phase == Phase::sync)
     return view.hand.size() > 5 ? "discard CARD_ID (down to five)" : "end";
+  if (view.viewer == Seat::two && view.gnu) {
+    return view.turn->phase == Phase::init
+               ? "distribute NODE SOURCE_ID ...  |  use CARD_ID  |  end"
+               : "commit CARD_ID  |  use CARD_ID [NODE]  |  end";
+  }
   if (view.viewer == Seat::two && view.ibm_queue) {
     const auto &queue = *view.ibm_queue;
     if (queue.choosing_operator)
@@ -143,6 +150,8 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
   } else {
     row << "      ";
   }
+  if (view.gnu)
+    row << (view.gnu->adopted[index] ? "A " : "  ");
   for (const auto &link : campus_links()) {
     if (link.first == printed.id)
       row << ' ' << campus_node(link.second).name;
@@ -212,6 +221,8 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
       << "HAND (" << view.hand.size() << ")\n";
   for (const auto &card : view.hand)
     out << card.id << ' ' << card.face.name << "  |  ";
+  if (view.gnu)
+    out << "Repo: " << view.gnu->repo_size << " (view for details)";
   out << '\n'
       << "COMMANDS\n"
       << command_panel(view) << '\n'
@@ -261,8 +272,8 @@ void run_terminal(const std::function<std::string(std::string_view)> &request,
   }
 }
 
-void run_local_terminal(std::uint32_t seed) {
-  MatchSession match(seed, MatchMode::standard);
+void run_local_terminal(std::uint32_t seed, MatchMode mode) {
+  MatchSession match(seed, mode);
   auto viewer = match.view_for(Seat::one).active;
   run_terminal(
       [&](std::string_view input) {

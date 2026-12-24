@@ -4,7 +4,7 @@
 
 namespace sudo_game {
 
-enum class MatchMode { prototype, standard };
+enum class MatchMode { prototype, standard, microsoft_gnu };
 enum class IbmOperator { compiler, provisioning, strike, salvage };
 enum class JobColumn { recruit, move, battle, build };
 
@@ -20,12 +20,17 @@ struct IbmSetup {
   bool operator==(const IbmSetup &) const = default;
 };
 
-using SetupCommand = std::variant<MicrosoftSetup, IbmSetup>;
+struct GnuSetup {
+  bool operator==(const GnuSetup &) const = default;
+};
+
+using SetupCommand = std::variant<MicrosoftSetup, IbmSetup, GnuSetup>;
 
 struct StandardSetup {
   std::optional<Seat> waiting;
   std::optional<MicrosoftSetup> microsoft;
   std::optional<IbmSetup> ibm;
+  bool gnu = false;
   std::array<std::size_t, 4> service_tracks{};
   std::array<JobColumn, 2> system_jobs{};
   std::size_t license_supply = 8;

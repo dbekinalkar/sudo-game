@@ -74,24 +74,28 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
     for (const auto service : microsoft_services) {
       service_tracks[static_cast<std::size_t>(service)] = 5;
     }
-  } else {
-    const auto &ibm_choice = std::get<IbmSetup>(command);
-    const auto index = static_cast<std::size_t>(ibm_choice.system_operator);
-    if (actor != Seat::two || ibm || index >= operator_jobs.size() ||
-        !opposite_corner(ibm_choice.home) ||
+  } else if (const auto *ibm_choice = std::get_if<IbmSetup>(&command)) {
+    const auto index = static_cast<std::size_t>(ibm_choice->system_operator);
+    if (actor != Seat::two || ibm || gnu || index >= operator_jobs.size() ||
+        !opposite_corner(ibm_choice->home) ||
         (microsoft &&
-         opposite_corner(microsoft->headquarters) != ibm_choice.home) ||
-        !place_service(candidate, ibm_choice.home,
+         opposite_corner(microsoft->headquarters) != ibm_choice->home) ||
+        !place_service(candidate, ibm_choice->home,
                        {actor, ServiceType::mainframe})) {
       return false;
     }
-    candidate[node_index(ibm_choice.home)].processes[1] = 6;
-    ibm = ibm_choice;
-    set_operator(ibm_choice.system_operator);
+    candidate[node_index(ibm_choice->home)].processes[1] = 6;
+    ibm = *ibm_choice;
+    set_operator(ibm_choice->system_operator);
     service_tracks[static_cast<std::size_t>(ServiceType::mainframe)] = 6;
+  } else {
+    if (actor != Seat::two || ibm || gnu)
+      return false;
+    gnu = true;
   }
   board = candidate;
-  waiting = microsoft && ibm ? std::nullopt : std::optional{opponent(actor)};
+  waiting =
+      microsoft && (ibm || gnu) ? std::nullopt : std::optional{opponent(actor)};
   return true;
 }
 

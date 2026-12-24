@@ -1483,3 +1483,70 @@ TEST_CASE(
   REQUIRE(game.view().play_areas[0].size() == 1);
   CHECK(game.view().play_areas[0].front().id == 15);
 }
+
+TEST_CASE("GNU setup and Commit Code put private Source cards into the Repo") {
+  MatchSession match(42, MatchMode::microsoft_gnu);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  REQUIRE(submit(Seat::one,
+                 SetupCommand{MicrosoftSetup{
+                     NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}}) ==
+          CommandStatus::accepted);
+  REQUIRE(submit(Seat::two,
+                 SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}}) ==
+          CommandStatus::invalid_setup);
+  REQUIRE(submit(Seat::two, SetupCommand{GnuSetup{}}) ==
+          CommandStatus::accepted);
+  for (int steps = 0; steps < 3; ++steps)
+    REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
+
+  const auto microsoft_view = match.view_for(Seat::one);
+  const auto gnu_view = match.view_for(Seat::two);
+  REQUIRE(gnu_view.gnu);
+  CHECK_FALSE(gnu_view.ibm_queue);
+  CHECK(gnu_view.gnu->repo_size == 3);
+  CHECK(microsoft_view.gnu->repo_size == 3);
+  CHECK(microsoft_view.gnu->sources.empty());
+  REQUIRE(gnu_view.gnu->sources.size() == 3);
+  CHECK(gnu_view.gnu->sources[0].id == 1);
+  CHECK(gnu_view.gnu->sources[1].id == 22);
+  CHECK(gnu_view.gnu->sources[2].id == 36);
+  for (const auto &entry : match.log_for(Seat::one)) {
+    if (entry.kind == EventKind::source_added)
+      CHECK_FALSE(entry.card);
+  }
+
+  SECTION("Commit Code enforces Repo capacity and keeps identity private") {
+    REQUIRE(submit(Seat::two, CommitCode{8}) == CommandStatus::wrong_phase);
+    REQUIRE(submit(Seat::two, EndTurn{}) == CommandStatus::accepted);
+    REQUIRE(submit(Seat::two, CommitCode{8}) == CommandStatus::accepted);
+    CHECK(match.log_for(Seat::two).back().card->name == "Firewall");
+    CHECK_FALSE(match.log_for(Seat::one).back().card);
+    REQUIRE(submit(Seat::two, CommitCode{6}) == CommandStatus::accepted);
+    REQUIRE(submit(Seat::two, CommitCode{26}) == CommandStatus::accepted);
+    CHECK(match.view_for(Seat::two).gnu->repo_size == 5);
+    CHECK(match.view_for(Seat::two).hand.empty());
+    CHECK(match.view_for(Seat::one).top_discard->name == "Data Corruption");
+  }
+
+  SECTION("Distribute uses distinct matching Sources and scores new Adoption") {
+    REQUIRE(submit(Seat::two, Distribute{NodeId::a1, {1}}) ==
+            CommandStatus::invalid_source);
+    REQUIRE(submit(Seat::two, Distribute{NodeId::b1, {1}}) ==
+            CommandStatus::accepted);
+    REQUIRE(submit(Seat::two, Distribute{NodeId::d3, {22}}) ==
+            CommandStatus::invalid_adoption);
+    REQUIRE(submit(Seat::two, Distribute{NodeId::a1, {36}}) ==
+            CommandStatus::accepted);
+    const auto after = match.view_for(Seat::one);
+    CHECK(after.gnu->adopted[node_index(NodeId::b1)]);
+    CHECK(after.gnu->adopted[node_index(NodeId::a1)]);
+    CHECK(after.gnu->repo_size == 1);
+    CHECK(after.scores[1] == 1);
+    const auto replayed = MatchSession::replay(match.record());
+    REQUIRE(replayed);
+    CHECK(replayed->view_for(Seat::one) == after);
+    CHECK(replayed->view_for(Seat::two) == match.view_for(Seat::two));
+  }
+}

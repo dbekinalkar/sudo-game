@@ -9,16 +9,17 @@ namespace {
 constexpr std::array<std::size_t, 6> build_costs{0, 1, 2, 3, 3, 4};
 
 std::array<bool, campus_node_count> ruled_network(const CampusBoard &board,
-                                                  NodeId origin, Seat actor) {
+                                                  NodeId origin, Seat actor,
+                                                  const BoardMap &map) {
   std::array<bool, campus_node_count> reachable{};
   std::vector<NodeId> frontier{origin};
   reachable[node_index(origin)] = true;
   for (std::size_t index = 0; index < frontier.size(); ++index) {
     const auto current = frontier[index];
-    for (const auto &node : campus_nodes()) {
+    for (const auto &node : map.nodes) {
       if (!reachable[node_index(node.id)] &&
           board[node_index(node.id)].ruler() == actor &&
-          campus_link_is_open(current, node.id)) {
+          map.link_is_open(current, node.id)) {
         reachable[node_index(node.id)] = true;
         frontier.push_back(node.id);
       }
@@ -79,7 +80,7 @@ CommandStatus MatchSession::Frame::build(Seat actor,
     return CommandStatus::invalid_build;
 
   const auto slots =
-      std::span(node.slots).first(campus_node(command.node).expansion_slots);
+      std::span(node.slots).first(state.map.node(command.node).expansion_slots);
   const auto free = std::ranges::find_if(slots, [](const auto &slot) {
     return std::holds_alternative<std::monostate>(slot);
   });
@@ -88,7 +89,8 @@ CommandStatus MatchSession::Frame::build(Seat actor,
       command.payments.size() != build_costs[track_index])
     return CommandStatus::invalid_build;
 
-  const auto reachable = ruled_network(state.board, command.node, actor);
+  const auto reachable =
+      ruled_network(state.board, command.node, actor, state.map);
   auto licenses = standard.licenses;
   for (const auto payment : command.payments) {
     const auto node_index_value = node_index(payment);
@@ -125,7 +127,7 @@ CommandStatus MatchSession::Frame::issue_license(Seat actor,
   if (card == hand.end())
     return CommandStatus::card_not_in_hand;
   const auto suit = base_card(*card).face.suit;
-  if (suit != "Root" && suit != campus_node(command.node).suit)
+  if (suit != "Root" && suit != state.map.node(command.node).suit)
     return CommandStatus::invalid_license;
 
   --standard.license_supply;
@@ -204,7 +206,7 @@ CommandStatus MatchSession::Frame::restore(const RestoreResponse &response) {
     if (card == hand.end())
       return CommandStatus::card_not_in_hand;
     const auto suit = base_card(*card).face.suit;
-    if (suit != "Root" && suit != campus_node(pending.prompt.from).suit)
+    if (suit != "Root" && suit != state.map.node(pending.prompt.from).suit)
       return CommandStatus::invalid_restore;
 
     const auto hq = state.standard->microsoft->headquarters;

@@ -26,9 +26,10 @@ template <typename Number> Number parse_number(std::string_view text) {
 }
 
 void usage() {
-  std::cout << "Usage:\n"
-            << "  sudo_game [local [SEED]]\n"
-            << "  sudo_game standard [SEED]\n";
+  std::cout
+      << "Usage (prefix local or server modes with --map campus|backbone):\n"
+      << "  sudo_game [local [SEED]]\n"
+      << "  sudo_game standard [SEED]\n";
   std::cout << "  sudo_game gnu [SEED]\n"
             << "  sudo_game worm [SEED]\n"
             << "  sudo_game virus [SEED]\n";
@@ -53,6 +54,17 @@ void usage() {
 
 int main(int argc, char **argv) {
   try {
+    auto map = sudo_game::MapKind::campus;
+    if (argc > 1 && std::string_view(argv[1]) == "--map") {
+      if (argc < 3)
+        throw std::invalid_argument("Choose --map campus or --map backbone.");
+      const auto selected = sudo_game::parse_map_kind(argv[2]);
+      if (!selected)
+        throw std::invalid_argument("Choose --map campus or --map backbone.");
+      map = *selected;
+      argv += 2;
+      argc -= 2;
+    }
     const std::string_view mode = argc > 1 ? argv[1] : "local";
     if (mode == "--help") {
       usage();
@@ -74,20 +86,20 @@ int main(int argc, char **argv) {
       sudo_game::run_local_terminal(argc == 3
                                         ? parse_number<std::uint32_t>(argv[2])
                                         : std::random_device{}(),
-                                    scenario);
+                                    scenario, map);
       return 0;
     }
 #endif
     if ((mode == "local" || mode == "standard" || mode == "gnu" ||
          mode == "worm" || mode == "virus") &&
         argc <= 3) {
-      std::cout << sudo_game::title()
+      std::cout << sudo_game::title() << ' ' << sudo_game::map_name(map)
                 << (scenario != sudo_game::MatchMode::prototype
-                        ? " Campus Standard Setup\n"
-                        : " Campus prototype\n");
+                        ? " Standard Setup\n"
+                        : " prototype\n");
       sudo_game::run_local(argc == 3 ? parse_number<std::uint32_t>(argv[2])
                                      : std::random_device{}(),
-                           scenario);
+                           scenario, map);
       return 0;
     }
 #ifdef SUDO_GAME_NETWORK
@@ -97,7 +109,7 @@ int main(int argc, char **argv) {
       sudo_game::run_server(parse_number<std::uint16_t>(argv[2]),
                             argc == 4 ? parse_number<std::uint32_t>(argv[3])
                                       : std::random_device{}(),
-                            scenario);
+                            scenario, map);
       return 0;
     }
     if ((mode == "connect" || mode == "connect-tui") && argc == 3) {

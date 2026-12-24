@@ -49,7 +49,8 @@ struct StandardSetup {
   std::array<std::size_t, campus_node_count> licenses{};
   bool operator==(const StandardSetup &) const = default;
 
-  bool apply(Seat actor, const SetupCommand &command, CampusBoard &board);
+  bool apply(Seat actor, const SetupCommand &command, CampusBoard &board,
+             const BoardMap &map);
   void set_operator(IbmOperator system_operator);
 };
 

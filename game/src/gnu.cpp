@@ -72,7 +72,7 @@ void MatchSession::Frame::add_maintainer() {
 
 void MatchSession::Frame::lose_distribution(NodeId node) {
   auto &gnu = *state.gnu;
-  const auto suit = campus_node(node).suit;
+  const auto suit = state.map.node(node).suit;
   gnu.maintainers /= 2;
   std::erase_if(gnu.repo, [&](CardId card) {
     const auto face = base_card(card).face.suit;
@@ -125,9 +125,9 @@ CommandStatus MatchSession::Frame::distribute(const Distribute &command) {
   if (node >= state.board.size() || gnu.adopted[node] || placed >= costs.size())
     return CommandStatus::invalid_adoption;
   if (placed &&
-      std::ranges::none_of(campus_nodes(), [&](const auto &candidate) {
+      std::ranges::none_of(state.map.nodes, [&](const auto &candidate) {
         return gnu.adopted[node_index(candidate.id)] &&
-               campus_link_is_open(candidate.id, command.node);
+               state.map.link_is_open(candidate.id, command.node);
       }))
     return CommandStatus::invalid_adoption;
 
@@ -143,7 +143,7 @@ CommandStatus MatchSession::Frame::distribute(const Distribute &command) {
 bool MatchSession::Frame::spend_sources(NodeId node,
                                         const std::vector<CardId> &sources) {
   auto &repo = state.gnu->repo;
-  const auto suit = campus_node(node).suit;
+  const auto suit = state.map.node(node).suit;
   for (const auto card : sources) {
     const auto found = std::ranges::find(repo, card);
     if (found == repo.end())
@@ -182,7 +182,7 @@ MatchSession::Frame::train_maintainer(const TrainMaintainer &command) {
   if (card == hand.end())
     return CommandStatus::card_not_in_hand;
   const auto suit = base_card(*card).face.suit;
-  if (std::ranges::none_of(campus_nodes(), [&](const CampusNode &printed) {
+  if (std::ranges::none_of(state.map.nodes, [&](const CampusNode &printed) {
         return (suit == "Root" || suit == printed.suit) &&
                has_distribution(state.board[node_index(printed.id)]);
       }))
@@ -227,7 +227,7 @@ CommandStatus
 MatchSession::Frame::respond_to_copyleft(const CopyleftResponse &response) {
   auto pending = *state.copyleft;
   auto &hand = state.hands[0];
-  const auto suit = campus_node(pending.node).suit;
+  const auto suit = state.map.node(pending.node).suit;
   const auto matches = [suit](CardId card) {
     const auto face = base_card(card).face.suit;
     return face == "Root" || face == suit;

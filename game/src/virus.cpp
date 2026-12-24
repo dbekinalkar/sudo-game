@@ -77,7 +77,7 @@ std::size_t MatchSession::Frame::virus_reserve() const {
 
 std::array<std::size_t, 3> MatchSession::Frame::virus_hosts() const {
   std::array<std::size_t, 3> result{};
-  for (const auto &node : campus_nodes()) {
+  for (const auto &node : state.map.nodes) {
     const auto suit = *parse_virus_suit(node.suit);
     result[static_cast<std::size_t>(suit)] += std::ranges::count_if(
         state.board[node_index(node.id)].slots, is_infected);
@@ -103,12 +103,12 @@ VirusView MatchSession::Frame::view_virus() const {
 }
 
 bool MatchSession::Frame::place_virus_host(NodeId node) {
-  const auto suit = *parse_virus_suit(campus_node(node).suit);
+  const auto suit = *parse_virus_suit(state.map.node(node).suit);
   if (!can_place_outside_hq(node) ||
       virus_hosts()[static_cast<std::size_t>(suit)] >= host_points.size())
     return false;
   const auto slots = std::span(state.board[node_index(node)].slots)
-                         .first(campus_node(node).expansion_slots);
+                         .first(state.map.node(node).expansion_slots);
   const auto free = std::ranges::find(slots, ExpansionSlot{std::monostate{}});
   if (free == slots.end())
     return false;
@@ -189,7 +189,7 @@ CommandStatus MatchSession::Frame::virus_run(const VirusRun &command) {
     score({0, host_points[hosts - 1]});
   } else {
     if (!command.node || node_index(*command.node) >= state.board.size() ||
-        campus_node(*command.node).suit != face ||
+        state.map.node(*command.node).suit != face ||
         !can_place_outside_hq(*command.node))
       return CommandStatus::invalid_virus_action;
     auto &node = state.board[node_index(*command.node)];
@@ -222,7 +222,7 @@ CommandStatus MatchSession::Frame::virus_raid(const VirusRaid &command) {
   auto &virus = *state.virus;
   const auto cost = virus.exposed ? 1U : 2U;
   if (node_index(command.source) >= state.board.size() ||
-      campus_node(command.source).suit != virus_suit_name(virus.target) ||
+      state.map.node(command.source).suit != virus_suit_name(virus.target) ||
       virus.samples < cost || (!command.move && !command.battle))
     return CommandStatus::invalid_virus_action;
   auto target = command.source;
@@ -243,7 +243,7 @@ CommandStatus MatchSession::Frame::virus_convert(const VirusConvert &command) {
   auto &virus = *state.virus;
   const auto cost = virus.exposed ? 1U : 2U;
   if (node_index(command.node) >= state.board.size() ||
-      campus_node(command.node).suit != virus_suit_name(virus.target) ||
+      state.map.node(command.node).suit != virus_suit_name(virus.target) ||
       virus.samples < cost || !can_place_outside_hq(command.node))
     return CommandStatus::invalid_virus_action;
   auto &node = state.board[node_index(command.node)];

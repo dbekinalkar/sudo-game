@@ -111,9 +111,9 @@ CommandStatus MatchSession::Frame::virus_replace(const VirusReplace &command) {
   const auto index = node_index(command.node);
   const auto cost = virus.exposed ? 2U : 3U;
   if (index >= state.board.size() || !can_place_outside_hq(command.node) ||
-      campus_node(command.node).suit != virus_suit_name(virus.target) ||
+      state.map.node(command.node).suit != virus_suit_name(virus.target) ||
       virus.samples < cost ||
-      command.slot >= campus_node(command.node).expansion_slots)
+      command.slot >= state.map.node(command.node).expansion_slots)
     return CommandStatus::invalid_virus_action;
   auto &node = state.board[index];
   auto &slot = node.slots[command.slot];
@@ -133,8 +133,8 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
   const auto index = node_index(command.node);
   if (index >= state.board.size() || !state.gnu->adopted[index])
     return CommandStatus::invalid_distribution;
-  const auto suit = campus_node(command.node).suit;
-  for (const auto &printed : campus_nodes()) {
+  const auto suit = state.map.node(command.node).suit;
+  for (const auto &printed : state.map.nodes) {
     if (printed.suit == suit &&
         std::ranges::any_of(state.board[node_index(printed.id)].slots,
                             [](const ExpansionSlot &slot) {
@@ -146,7 +146,7 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
   }
   auto &node = state.board[index];
   const auto slots =
-      std::span(node.slots).first(campus_node(command.node).expansion_slots);
+      std::span(node.slots).first(state.map.node(command.node).expansion_slots);
   const auto available =
       std::ranges::find_if(slots, [](const ExpansionSlot &slot) {
         const auto *service = std::get_if<Service>(&slot);
@@ -177,7 +177,7 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
                     .battle_node = command.node,
                     .service = ServiceType::distribution});
   std::size_t adopted = 0;
-  for (const auto &printed : campus_nodes()) {
+  for (const auto &printed : state.map.nodes) {
     if (printed.suit == suit && state.gnu->adopted[node_index(printed.id)])
       ++adopted;
   }
@@ -201,7 +201,7 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
   state.immediate_effect = PendingImmediateEffect{card, {}};
   const auto victim = opponent(actor);
   std::array<std::size_t, 2> points{};
-  for (const auto &printed : campus_nodes()) {
+  for (const auto &printed : state.map.nodes) {
     if (printed.suit != suit)
       continue;
     auto &node = state.board[node_index(printed.id)];

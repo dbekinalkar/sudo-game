@@ -6,6 +6,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(sudo_game_core STATIC
   src/decks/cards.cpp
   src/decks/deck_effects.cpp
+  src/decks/monopolies.cpp
   src/factions/advanced_setup.cpp
   src/factions/gnu.cpp
   src/factions/ibm.cpp

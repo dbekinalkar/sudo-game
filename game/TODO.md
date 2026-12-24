@@ -88,6 +88,7 @@ The current target is a native TUI for two to four human players using the exist
   - [ ] Make battles choose a defender explicitly. Keep bystanders out of the exchange and give each mandatory Interrupt, counter, and casualty prompt to the correct seat. Verify timing for GNU Copyleft, Microsoft System Restore, Virus Samples, and Worm Trust with multiple opponents. [Battle rules](../design/LAW.md#law-64)
   - [ ] Keep the 50-card two-player pools and use the complete 54-card pools at three and four seats. Implement available Monopoly cards, activation, alternate victory, Privilege Claim, Virus discard routing, and the four-player Worm coalition rule. Verify clockwise tiebreaks when multiple players reach 30 together. [Decks](../design/DECKS.md) · [Victory](../design/LAW.md#law-93) · [Worm coalitions](../design/LAW.md#law-229)
     - [x] Define and verify the 54-card pools while preserving two-seat card IDs and shuffle inputs.
+    - [x] Verify that a spent Monopoly can be taken with a matching payment, routes through the Virus Log when present, and yields the same result after undo and resubmission.
 - [ ] Extend the native clients and authority to three and four seats.
   - [ ] Show every seat's score, turn, and readiness. Keep the board, current seat's log, and eligible commands visible in the TUI. Keep the CLI usable for scripted checks.
   - [ ] Claim and reconnect each seat independently. Verify that hands, private choices, and log entries stay scoped to their viewers in local and connected play, including after a restart during a pending response.

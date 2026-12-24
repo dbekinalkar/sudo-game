@@ -172,3 +172,85 @@ TEST_CASE(
     CHECK(restored->log_for(seat) == match.log_for(seat));
   }
 }
+
+TEST_CASE(
+    "Spent Monopolies follow discard routing and replay deterministically") {
+  const auto with_virus = GENERATE(false, true);
+  const FactionRoster roster{Faction::microsoft,
+                             with_virus ? Faction::virus : Faction::ibm,
+                             Faction::gnu};
+  const MatchConfiguration configuration{.mode = MatchMode::standard,
+                                         .factions = roster};
+  std::optional<MatchSession> chosen;
+  Card monopoly{};
+  Card payment{};
+  for (std::uint32_t seed = 1; seed < 300 && !chosen; ++seed) {
+    MatchSession candidate(seed, configuration);
+    const auto view = candidate.view_for(Seat::one);
+    if (view.active != Seat::one ||
+        view.turn_order.next(Seat::one) != Seat::two)
+      continue;
+    for (const auto &card : view.hand) {
+      if (!card.monopoly)
+        continue;
+      const auto matching =
+          std::ranges::find_if(view.hand, [&](const Card &other) {
+            return other.id != card.id && (other.face.suit == card.face.suit ||
+                                           other.face.suit == "Root");
+          });
+      if (matching != view.hand.end()) {
+        monopoly = card;
+        payment = *matching;
+        chosen = std::move(candidate);
+        break;
+      }
+    }
+  }
+  REQUIRE(chosen);
+  auto &match = *chosen;
+  const auto license = monopoly.face.suit == "Storage"   ? NodeId::a2
+                       : monopoly.face.suit == "Network" ? NodeId::b1
+                                                         : NodeId::a1;
+  auto services = std::array{NodeId::a1, NodeId::a2, NodeId::b1};
+  std::ranges::iter_swap(services.begin(),
+                         std::ranges::find(services, license));
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{NodeId::a1, services}});
+  if (with_virus)
+    play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::compute}});
+  else
+    play(Seat::two, SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}});
+  play(Seat::three, SetupCommand{GnuSetup{}});
+  play(Seat::one, EndTurn{});
+  CHECK(match.submit(Seat::one, match.revision(),
+                     ActivateMonopoly{monopoly.id, {}}) ==
+        CommandStatus::invalid_monopoly);
+  const auto spend = IssueLicense{monopoly.id, license};
+  play(Seat::one, spend);
+  const auto first_log = match.log_for(Seat::three);
+  const auto first_available = match.view_for(Seat::three).available_monopolies;
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  play(Seat::one, spend);
+  CHECK(match.log_for(Seat::three) == first_log);
+  CHECK(match.view_for(Seat::three).available_monopolies == first_available);
+  if (with_virus) {
+    CHECK(first_available.empty());
+    REQUIRE(match.view_for(Seat::three).virus->log == std::vector{monopoly});
+    play(Seat::one, EndTurn{});
+    play(Seat::one, EndTurn{});
+    CHECK(match.view_for(Seat::three).available_monopolies ==
+          std::vector{monopoly});
+  } else {
+    CHECK(first_available == std::vector{monopoly});
+    play(Seat::one, TakeMonopoly{monopoly.id, payment.id});
+    CHECK(match.view_for(Seat::three).available_monopolies.empty());
+    const auto hand = match.view_for(Seat::one).hand;
+    CHECK(std::ranges::find(hand, monopoly) != hand.end());
+  }
+  const auto replayed = MatchSession::replay(match.record());
+  REQUIRE(replayed);
+  CHECK(replayed->view_for(Seat::three) == match.view_for(Seat::three));
+}

@@ -43,22 +43,29 @@ std::string render_view(const PlayerView &view) {
     auto restoring = view.restore ? view.restore->count : 0;
     for (const auto &pending : view.restore_order)
       restoring += pending.count;
-    out << "Process reserves (Microsoft / " << (view.gnu ? "GNU" : "IBM")
+    out << "Process reserves (Microsoft / "
+        << (view.gnu    ? "GNU"
+            : view.worm ? "Worm"
+                        : "IBM")
         << "): " << process_reserve(view.board, Seat::one) - restoring << " / "
-        << (view.gnu ? view.gnu->reserve
-                     : process_reserve(view.board, Seat::two))
+        << (view.gnu ? std::to_string(view.gnu->reserve)
+            : view.worm
+                ? "-"
+                : std::to_string(process_reserve(view.board, Seat::two)))
         << '\n';
     if (setup.waiting) {
       out << "Standard setup | Waiting for seat " << seat_number(*setup.waiting)
           << (*setup.waiting == Seat::one ? " (Microsoft)\n"
               : view.gnu                  ? " (GNU)\n"
+              : view.worm                 ? " (Worm)\n"
                                           : " (IBM)\n");
       if (view.viewer == setup.waiting) {
         out << (*setup.waiting == Seat::one
                     ? "Choose a corner HQ and three service locations with "
                       "setup-microsoft HQ LICENSE BUILD UPDATE.\n"
-                : view.gnu
-                    ? "Enter setup-gnu to draw the starting Repo.\n"
+                : view.gnu ? "Enter setup-gnu to draw the starting Repo.\n"
+                : view.worm
+                    ? "Choose setup-worm thief|recycler|ranger F1..F7.\n"
                     : "Choose a corner and an operator (compiler, "
                       "provisioning, strike, salvage) with setup-ibm CORNER "
                       "OPERATOR.\n");
@@ -143,6 +150,21 @@ std::string render_view(const PlayerView &view) {
       else
         out << "GNU Sync draw complete.\n";
     }
+  }
+  if (view.worm && view.worm->setup) {
+    const auto &worm = *view.worm;
+    out << "Worm (" << worm_profile_name(worm.setup->profile) << ") at "
+        << campus_location_name(*worm.pawn) << '\n';
+    for (std::size_t index = 0; index < worm.modules.size(); ++index) {
+      const auto &module = worm.modules[index];
+      out << "  " << index + 1 << "  " << module_name(module.type)
+          << (module.damaged ? " (damaged)"
+              : module.ready ? ""
+                             : " (exhausted)")
+          << '\n';
+    }
+    if (worm.refresh_pending)
+      out << "Use refresh INDEX ... to flip exhausted modules.\n";
   }
   if (view.battle) {
     const auto &prompt = *view.battle;
@@ -275,6 +297,8 @@ std::string render_board(const PlayerView &view) {
     if (view.gnu && view.gnu->adopted[node_index(node.id)])
       out << " | GNU Adoption"
           << (view.gnu->activated[node_index(node.id)] ? " (used)" : "");
+    if (view.worm && view.worm->pawn == CampusLocation{node.id})
+      out << " | Worm";
     out << '\n';
   }
   return out.str();
@@ -301,10 +325,19 @@ std::string render_jobs(const IbmQueueView &queue) {
 std::string render_market(const PlayerView &view) {
   std::ostringstream out;
   out << "Modules | Market / seat 1 / seat 2\n";
-  for (std::size_t index = 0; index < view.module_market.size(); ++index) {
+  for (std::size_t index = 0; index < module_index(Module::scanner); ++index) {
     out << module_name(static_cast<Module>(index)) << " | "
         << view.module_market[index] << " / " << view.compiled_modules[0][index]
         << " / " << view.compiled_modules[1][index] << '\n';
+  }
+  if (view.worm) {
+    out << "Subroutines\n";
+    for (std::size_t index = 0; index < view.worm->market.size(); ++index) {
+      const auto &card = view.worm->market[index];
+      out << index + 1 << ". " << card.name << " (" << card.suit << ") | "
+          << module_name(card.cost[0]) << " + " << module_name(card.cost[1])
+          << '\n';
+    }
   }
   return out.str();
 }
@@ -458,6 +491,16 @@ std::optional<SetupCommand> parse_setup(std::string_view input) {
   std::string command, home, extra;
   if (!(fields >> command >> home))
     return std::nullopt;
+  if (command == "setup-worm") {
+    const auto profile = parse_worm_profile(home);
+    std::string name;
+    if (!profile || !(fields >> name) || fields >> extra)
+      return std::nullopt;
+    const auto region = find_campus_region(name);
+    if (!region)
+      return std::nullopt;
+    return WormSetup{*profile, *region};
+  }
   const auto node = find_campus_node(home);
   if (!node)
     return std::nullopt;
@@ -562,6 +605,9 @@ std::string render_log(const std::vector<LogEntry> &log) {
         out << "IBM set up a Mainframe at " << campus_node(ibm->home).name
             << " with the " << operator_name(ibm->system_operator)
             << " operator";
+      } else if (const auto *worm = std::get_if<WormSetup>(&*entry.setup)) {
+        out << "Worm chose the " << worm_profile_name(worm->profile)
+            << " profile at " << campus_location_name(worm->region);
       } else {
         out << "GNU set up the Repo";
       }
@@ -637,6 +683,17 @@ std::string render_log(const std::vector<LogEntry> &log) {
       break;
     case EventKind::maintainer_trained:
       out << "GNU trained a Maintainer";
+      break;
+    case EventKind::worm_moved:
+      out << "Worm moved to " << campus_location_name(*entry.location);
+      break;
+    case EventKind::worm_scanned:
+      out << "Worm found " << module_name(*entry.module) << " at "
+          << campus_location_name(*entry.location);
+      break;
+    case EventKind::subroutine_completed:
+      out << "Worm completed " << entry.subroutine->name << " ("
+          << entry.subroutine->suit << ')';
       break;
     case EventKind::pieces_removed:
       if (entry.card)
@@ -726,6 +783,10 @@ std::string_view status_message(CommandStatus status) {
     return "GNU must discard the requested number of Source cards.";
   case CommandStatus::gnu_order_required:
     return "The active seat must order the simultaneous GNU effects.";
+  case CommandStatus::worm_refresh_required:
+    return "Refresh up to three exhausted modules plus two per ready CPU.";
+  case CommandStatus::invalid_worm_action:
+    return "Choose a valid Worm action, module and destination.";
   case CommandStatus::restore_order_required:
     return "The active seat must choose a listed node for System Restore.";
   case CommandStatus::choose_casualties:
@@ -808,9 +869,41 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     const auto setup = parse_setup(input);
     if (!setup) {
       return "Usage: setup-microsoft HQ LICENSE BUILD UPDATE or setup-ibm "
-             "CORNER OPERATOR or setup-gnu\n";
+             "CORNER OPERATOR or setup-gnu or setup-worm PROFILE REGION\n";
     }
     status = match.submit(viewer, expected, *setup);
+  } else if (input.starts_with("hop ") || input.starts_with("worm-move ")) {
+    const auto name = input.substr(input.find(' ') + 1);
+    const auto hop = input.starts_with("hop ");
+    if (const auto node = find_campus_node(name))
+      status = match.submit(viewer, expected, WormMove{*node, hop});
+    else if (const auto region = find_campus_region(name))
+      status = match.submit(viewer, expected, WormMove{*region, hop});
+    else
+      return "Usage: hop NODE|REGION or worm-move NODE\n";
+  } else if (input.starts_with("refresh ")) {
+    std::istringstream fields{std::string(input.substr(8))};
+    WormRefresh refresh{};
+    for (std::string id; fields >> id;) {
+      const auto index = parse_card_id(id);
+      if (!index || *index == 0)
+        return "Usage: refresh INDEX ...\n";
+      refresh.modules.push_back(*index - 1);
+    }
+    status = match.submit(viewer, expected, refresh);
+  } else if (input == "scan") {
+    status = match.submit(viewer, expected, WormScan{});
+  } else if (input.starts_with("subroutine ")) {
+    std::istringstream fields{std::string(input.substr(11))};
+    std::string id, reward, extra;
+    if (!(fields >> id >> reward) || fields >> extra)
+      return "Usage: subroutine INDEX score|draw\n";
+    const auto index = parse_card_id(id);
+    if (!index || *index == 0 || (reward != "score" && reward != "draw"))
+      return "Usage: subroutine INDEX score|draw\n";
+    status = match.submit(
+        viewer, expected,
+        RunSubroutine{static_cast<std::size_t>(*index - 1), reward == "draw"});
   } else if (input.starts_with("commit ")) {
     const auto card = parse_card_id(input.substr(7));
     if (!card)

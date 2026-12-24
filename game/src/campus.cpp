@@ -42,7 +42,73 @@ constexpr std::array<CampusLink, 18> links{{
     {NodeId::d2, NodeId::d3},
 }};
 
+constexpr std::array<std::string_view, 7> region_names{"F1", "F2", "F3", "F4",
+                                                       "F5", "F6", "F7"};
+using N = NodeId;
+constexpr std::array boundaries{
+    std::array{N::a1, N::b1, N::d1, N::b2, N::count},
+    std::array{N::a1, N::b2, N::b3, N::a2, N::count},
+    std::array{N::a2, N::b3, N::a3, N::count, N::count},
+    std::array{N::a3, N::b3, N::c2, N::b4, N::count},
+    std::array{N::b2, N::d1, N::d2, N::c1, N::b3},
+    std::array{N::b3, N::c1, N::d3, N::c2, N::count},
+    std::array{N::c1, N::d2, N::d3, N::count, N::count}};
+
+bool adjacent_to_region(NodeId node, RegionId region) {
+  const auto index = static_cast<std::size_t>(region);
+  return node_index(node) < campus_node_count && index < boundaries.size() &&
+         std::ranges::find(boundaries[index], node) != boundaries[index].end();
+}
+
+bool boundary_uses(RegionId region, CampusLink link) {
+  const auto index = static_cast<std::size_t>(region);
+  if (index >= boundaries.size())
+    return false;
+  const auto &nodes = boundaries[index];
+  const auto end = std::ranges::find(nodes, NodeId::count);
+  const auto size = static_cast<std::size_t>(end - nodes.begin());
+  for (std::size_t i = 0; i < size; ++i) {
+    const auto first = nodes[i];
+    const auto second = nodes[(i + 1) % size];
+    if ((first == link.first && second == link.second) ||
+        (first == link.second && second == link.first))
+      return true;
+  }
+  return false;
+}
+
 }  // namespace
+
+bool campus_locations_are_adjacent(CampusLocation from, CampusLocation to) {
+  if (from == to)
+    return false;
+  const auto *left = std::get_if<NodeId>(&from);
+  const auto *right = std::get_if<NodeId>(&to);
+  if (left && right)
+    return campus_link_is_open(*left, *right);
+  if (left)
+    return adjacent_to_region(*left, std::get<RegionId>(to));
+  if (right)
+    return adjacent_to_region(*right, std::get<RegionId>(from));
+  return std::ranges::any_of(campus_links(), [&](CampusLink link) {
+    return boundary_uses(std::get<RegionId>(from), link) &&
+           boundary_uses(std::get<RegionId>(to), link);
+  });
+}
+
+std::optional<RegionId> find_campus_region(std::string_view name) {
+  const auto found = std::ranges::find(region_names, name);
+  if (found == region_names.end())
+    return std::nullopt;
+  return static_cast<RegionId>(found - region_names.begin());
+}
+
+std::string_view campus_location_name(CampusLocation location) {
+  if (const auto *node = std::get_if<NodeId>(&location))
+    return campus_node(*node).name;
+  return region_names.at(
+      static_cast<std::size_t>(std::get<RegionId>(location)));
+}
 
 std::optional<Seat> NodeState::ruler(bool mainframe_priority) const {
   auto counts = processes;

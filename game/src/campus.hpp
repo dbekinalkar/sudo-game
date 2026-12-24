@@ -11,6 +11,8 @@
 namespace sudo_game {
 
 enum class NodeId { a1, a2, a3, b1, b2, b3, b4, c1, c2, d1, d2, d3, count };
+enum class RegionId { f1, f2, f3, f4, f5, f6, f7, count };
+using CampusLocation = std::variant<NodeId, RegionId>;
 
 constexpr std::size_t node_index(NodeId node) {
   return static_cast<std::size_t>(node);
@@ -68,6 +70,9 @@ const CampusNode &campus_node(NodeId node);
 std::span<const CampusLink> campus_links();
 std::optional<NodeId> find_campus_node(std::string_view name);
 bool campus_link_is_open(NodeId from, NodeId to);
+bool campus_locations_are_adjacent(CampusLocation from, CampusLocation to);
+std::optional<RegionId> find_campus_region(std::string_view name);
+std::string_view campus_location_name(CampusLocation location);
 std::string_view service_name(ServiceType type);
 CampusBoard starting_campus(bool with_services, bool with_prototype_pieces);
 

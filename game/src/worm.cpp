@@ -1,0 +1,214 @@
+#include "match.hpp"
+
+#include "random.hpp"
+
+#include <algorithm>
+
+namespace sudo_game {
+namespace {
+
+constexpr std::array<std::string_view, 3> profiles{"thief", "recycler",
+                                                   "ranger"};
+using M = Module;
+constexpr std::array starting_modules{
+    std::array{M::network_interface, M::scanner, M::cpu, M::exploit},
+    std::array{M::network_interface, M::scanner, M::ram, M::compiler},
+    std::array{M::network_interface, M::scanner, M::debugger, M::exploit}};
+constexpr std::array<Subroutine, 15> subroutines{{
+    {"Dispatch a Job", "Compute", {M::cpu, M::network_interface}},
+    {"Raise Credits", "Compute", {M::cpu, M::cache}},
+    {"Broadcast a Message", "Compute", {M::scanner, M::cpu}},
+    {"Deliver a Payload", "Compute", {M::network_interface, M::ram}},
+    {"Repair a Server", "Compute", {M::scanner, M::compiler}},
+    {"Escort a Transfer",
+     "Storage",
+     {M::network_interface, M::network_interface}},
+    {"Purge Intruders", "Storage", {M::exploit, M::exploit}},
+    {"Defend a Host", "Storage", {M::scanner, M::debugger}},
+    {"Guard a Node", "Storage", {M::scanner, M::exploit}},
+    {"Deliver a Payload", "Storage", {M::network_interface, M::ram}},
+    {"Dispatch a Job", "Network", {M::cpu, M::network_interface}},
+    {"Purge Intruders", "Network", {M::exploit, M::exploit}},
+    {"Defend a Host", "Network", {M::scanner, M::debugger}},
+    {"Broadcast a Message", "Network", {M::scanner, M::cpu}},
+    {"Guard a Node", "Network", {M::scanner, M::exploit}},
+}};
+
+bool exhausted(const WormModule &module) {
+  return !module.ready && !module.damaged;
+}
+
+}  // namespace
+
+std::optional<WormProfile> parse_worm_profile(std::string_view name) {
+  const auto found = std::ranges::find(profiles, name);
+  if (found == profiles.end())
+    return std::nullopt;
+  return static_cast<WormProfile>(found - profiles.begin());
+}
+
+std::string_view worm_profile_name(WormProfile profile) {
+  return profiles.at(static_cast<std::size_t>(profile));
+}
+
+void MatchSession::Frame::setup_worm(const WormSetup &setup) {
+  auto &worm = *state.worm;
+  worm.view.setup = setup;
+  worm.view.pawn = setup.region;
+  for (const auto type :
+       starting_modules[static_cast<std::size_t>(setup.profile)])
+    worm.view.modules.push_back({type});
+  worm.deck.assign(subroutines.begin(), subroutines.end());
+  shuffle(worm.deck, random);
+  for (int count = 0; count < 3; ++count) {
+    worm.view.market.push_back(worm.deck.back());
+    worm.deck.pop_back();
+  }
+
+  std::array host_modules{M::ram, M::network_interface, M::compiler,
+                          M::exploit};
+  shuffle(host_modules, random);
+  std::size_t next = 0;
+  for (const auto &node : campus_nodes()) {
+    if (node.abandoned_host)
+      worm.hosts[node_index(node.id)] = host_modules[next++];
+  }
+}
+
+void MatchSession::Frame::start_worm_init() {
+  auto &view = state.worm->view;
+  view.hopped = false;
+  view.refresh_pending = std::ranges::any_of(view.modules, exhausted);
+}
+
+std::size_t MatchSession::Frame::worm_ready_track(Module type) const {
+  return std::min<std::size_t>(
+      3, std::ranges::count_if(
+             state.worm->view.modules, [type](const WormModule &module) {
+               return module.type == type && module.ready && !module.damaged;
+             }));
+}
+
+bool MatchSession::Frame::exhaust_worm(Module type) {
+  auto &modules = state.worm->view.modules;
+  const auto found =
+      std::ranges::find_if(modules, [type](const WormModule &module) {
+        return module.type == type && module.ready && !module.damaged;
+      });
+  if (found == modules.end())
+    return false;
+  found->ready = false;
+  return true;
+}
+
+CommandStatus
+MatchSession::Frame::check_worm_phase(const Command &command) const {
+  const auto &worm = state.worm->view;
+  const auto phase = state.turn->phase;
+  if (phase == Phase::init && worm.refresh_pending)
+    return std::holds_alternative<WormRefresh>(command)
+               ? CommandStatus::accepted
+               : CommandStatus::worm_refresh_required;
+  if (const auto *move = std::get_if<WormMove>(&command))
+    return (move->hop ? phase == Phase::init && !worm.hopped
+                      : phase == Phase::run)
+               ? CommandStatus::accepted
+               : CommandStatus::wrong_phase;
+  if (phase == Phase::run && (std::holds_alternative<WormScan>(command) ||
+                              std::holds_alternative<RunSubroutine>(command)))
+    return CommandStatus::accepted;
+  if (phase == Phase::sync && std::holds_alternative<DiscardCard>(command) &&
+      state.hands[1].size() > 5)
+    return CommandStatus::accepted;
+  return CommandStatus::wrong_phase;
+}
+
+CommandStatus MatchSession::Frame::refresh_worm(const WormRefresh &command) {
+  auto &view = state.worm->view;
+  const auto required =
+      std::min<std::size_t>(3 + 2 * worm_ready_track(M::cpu),
+                            std::ranges::count_if(view.modules, exhausted));
+  if (command.modules.size() != required)
+    return CommandStatus::worm_refresh_required;
+  for (const auto index : command.modules) {
+    if (index >= view.modules.size() || !exhausted(view.modules[index]))
+      return CommandStatus::worm_refresh_required;
+    view.modules[index].ready = true;
+  }
+  view.refresh_pending = false;
+  return CommandStatus::accepted;
+}
+
+CommandStatus MatchSession::Frame::move_worm(const WormMove &command) {
+  auto &view = state.worm->view;
+  if (!campus_locations_are_adjacent(*view.pawn, command.to))
+    return CommandStatus::move_requires_link;
+  if (command.hop) {
+    view.hopped = true;
+  } else if (!std::holds_alternative<NodeId>(command.to) ||
+             !exhaust_worm(M::network_interface)) {
+    return CommandStatus::invalid_worm_action;
+  }
+  view.pawn = command.to;
+  events.push_back({.kind = EventKind::worm_moved,
+                    .actor = Seat::two,
+                    .card = {},
+                    .location = command.to});
+  return CommandStatus::accepted;
+}
+
+CommandStatus MatchSession::Frame::scan_worm() {
+  auto &worm = *state.worm;
+  const auto *node = std::get_if<NodeId>(&*worm.view.pawn);
+  if (!node)
+    return CommandStatus::invalid_worm_action;
+  auto &hidden = worm.hosts[node_index(*node)];
+  if (!hidden || !exhaust_worm(M::scanner))
+    return CommandStatus::invalid_worm_action;
+  worm.view.modules.push_back({*hidden});
+  events.push_back({.kind = EventKind::worm_scanned,
+                    .actor = Seat::two,
+                    .card = {},
+                    .location = *node,
+                    .module = *hidden});
+  hidden.reset();
+  auto &slots = state.board[node_index(*node)].slots;
+  const auto host = std::ranges::find(slots, ExpansionSlot{AbandonedHost{}});
+  if (host != slots.end())
+    *host = std::monostate{};
+  score({0, 1});
+  return CommandStatus::accepted;
+}
+
+CommandStatus
+MatchSession::Frame::run_subroutine(const RunSubroutine &command) {
+  auto &worm = *state.worm;
+  const auto *node = std::get_if<NodeId>(&*worm.view.pawn);
+  if (!node || command.index >= worm.view.market.size())
+    return CommandStatus::invalid_worm_action;
+  const auto card = worm.view.market[command.index];
+  if (card.suit != campus_node(*node).suit || !exhaust_worm(card.cost[0]) ||
+      !exhaust_worm(card.cost[1]))
+    return CommandStatus::invalid_worm_action;
+  worm.view.completed.push_back(card);
+  events.push_back({.kind = EventKind::subroutine_completed,
+                    .actor = Seat::two,
+                    .card = {},
+                    .subroutine = card});
+  if (worm.deck.empty()) {
+    worm.view.market.erase(worm.view.market.begin() + command.index);
+  } else {
+    worm.view.market[command.index] = worm.deck.back();
+    worm.deck.pop_back();
+  }
+  if (command.draw) {
+    for (int drawn = 0; drawn < 2 && !state.deck.empty(); ++drawn)
+      draw(Seat::two);
+  } else {
+    score({0, static_cast<std::size_t>(std::ranges::count(
+                  worm.view.completed, card.suit, &Subroutine::suit))});
+  }
+  return CommandStatus::accepted;
+}
+
+}  // namespace sudo_game

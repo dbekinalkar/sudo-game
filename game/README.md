@@ -82,6 +82,10 @@ Compute Failure, Data Corruption, and Network Outage remove enemy pieces from ev
 
 Use `tui-gnu 42` or `gnu 42` to start a Microsoft–GNU match. In connected play use `serve-gnu PORT [SEED]`. GNU enters `setup-gnu` to draw three Source cards into its Repo. During Init, use `distribute NODE SOURCE_ID ...` to spend matching Sources and place Adoption. During Run, use `commit CARD_ID` to move a card from hand to the Repo. The `view` command shows Source identities to GNU and the Repo count to Microsoft. Use `clean-install NODE SOURCE_ID SOURCE_ID` before Distribute in Init to establish a Distribution at an adopted node. During Run, use `train CARD_ID` to add a Maintainer and `compile CARD_ID NODE ...` to activate Adoption tokens. Each Maintainer enables one Sync action. Use `recruit NODE`, `organize NODE`, `move`, or `battle`, then enter `end` to draw. When Copyleft prompts, Microsoft enters `copyleft CARD_ID` or `copyleft reveal` if it has no matching card. GNU uses `trim-repo CARD_ID ...` when losing its last Distribution leaves more than five Source cards. Use `gnu-order` to select which simultaneous response goes first.
 
+### Worm playtest
+
+Use `tui-worm 42`, `worm 42`, or `serve-worm PORT [SEED]` to start with Microsoft and Worm. Worm enters `setup-worm thief|recycler|ranger F1..F7`. Use `hop NODE|REGION` during Init, then `worm-move NODE`, `scan`, or `subroutine INDEX score|draw` during Run. Use `view` for module indices and `market` for Subroutines. Worm combat and profile actions are pending in the TODO.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

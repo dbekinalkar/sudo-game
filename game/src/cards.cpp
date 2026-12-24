@@ -189,8 +189,8 @@ Card base_card(CardId id) {
 
 std::string_view module_name(Module module) {
   constexpr std::array<std::string_view, module_index(Module::count)> names{
-      "Network Interface", "RAM", "Debugger",  "Compiler",
-      "Exploit",           "CPU", "Data Cache"};
+      "Network Interface", "RAM", "Debugger",   "Compiler",
+      "Exploit",           "CPU", "Data Cache", "Scanner"};
   return names.at(module_index(module));
 }
 

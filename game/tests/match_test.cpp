@@ -1791,3 +1791,82 @@ TEST_CASE("Losing a GNU Distribution trims the Repo and resolves simultaneous "
   CHECK(final.top_discard->name == "Firewall");
   CHECK(final.scores[0] == 2);
 }
+
+TEST_CASE(
+    "Campus off-grid regions share edges and touch only their printed nodes") {
+  CHECK(campus_locations_are_adjacent(RegionId::f1, RegionId::f2));
+  CHECK_FALSE(campus_locations_are_adjacent(RegionId::f1, RegionId::f3));
+  CHECK(campus_locations_are_adjacent(RegionId::f5, NodeId::b3));
+  CHECK(campus_locations_are_adjacent(NodeId::b3, RegionId::f5));
+  CHECK_FALSE(campus_locations_are_adjacent(RegionId::f5, NodeId::a1));
+  CHECK_FALSE(campus_locations_are_adjacent(RegionId::f5, RegionId::f5));
+}
+
+TEST_CASE(
+    "Worm scans and completes a seeded Subroutine without claiming nodes") {
+  MatchSession match(42, MatchMode::microsoft_worm);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(submit(seat, command) == CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{WormSetup{WormProfile::thief, RegionId::f2}});
+  const auto setup = match.view_for(Seat::one);
+  REQUIRE(setup.worm);
+  CHECK(setup.worm == match.view_for(Seat::two).worm);
+  CHECK(setup.worm->market.size() == 3);
+  CHECK(setup.worm->market[0].name == "Dispatch a Job");
+  CHECK(setup.worm->modules.size() == 4);
+  CHECK(setup.worm->pawn == CampusLocation{RegionId::f2});
+  for (int step = 0; step < 3; ++step)
+    play(Seat::one, EndTurn{});
+
+  CHECK(submit(Seat::two, WormMove{NodeId::d3, true}) ==
+        CommandStatus::move_requires_link);
+  play(Seat::two, WormMove{NodeId::b3, true});
+  CHECK(submit(Seat::two, WormMove{RegionId::f2, true}) ==
+        CommandStatus::wrong_phase);
+  play(Seat::two, EndTurn{});
+  play(Seat::two, WormScan{});
+
+  const auto scanned = match.view_for(Seat::one);
+  CHECK(scanned.board[node_index(NodeId::b3)].ruler() == Seat::one);
+  CHECK(std::holds_alternative<std::monostate>(
+      scanned.board[node_index(NodeId::b3)].slots[0]));
+  CHECK(scanned.worm->modules.back().type == Module::network_interface);
+  CHECK(scanned.scores[1] == 1);
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  play(Seat::two, WormScan{});
+  CHECK(match.view_for(Seat::one).worm == scanned.worm);
+
+  play(Seat::two, RunSubroutine{0, false});
+  const auto completed = match.view_for(Seat::two);
+  CHECK(completed.scores[1] == 2);
+  REQUIRE(completed.worm->completed.size() == 1);
+  CHECK(completed.worm->completed[0].name == "Dispatch a Job");
+  CHECK(completed.worm->market[0] != setup.worm->market[0]);
+  CHECK_FALSE(completed.worm->modules[0].ready);
+  CHECK_FALSE(completed.worm->modules[2].ready);
+  play(Seat::two, WormMove{NodeId::a2});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, EndTurn{});
+  for (int step = 0; step < 3; ++step)
+    play(Seat::one, EndTurn{});
+
+  CHECK(submit(Seat::two, EndTurn{}) == CommandStatus::worm_refresh_required);
+  CHECK(submit(Seat::two, WormRefresh{{0, 0, 2}}) ==
+        CommandStatus::worm_refresh_required);
+  play(Seat::two, WormRefresh{{0, 1, 2}});
+  const auto refreshed = match.view_for(Seat::two);
+  CHECK(refreshed.worm->modules[0].ready);
+  CHECK(refreshed.worm->modules[1].ready);
+  CHECK(refreshed.worm->modules[2].ready);
+  CHECK_FALSE(refreshed.worm->modules[4].ready);
+  const auto replayed = MatchSession::replay(match.record());
+  REQUIRE(replayed);
+  CHECK(replayed->view_for(Seat::two).worm == refreshed.worm);
+  CHECK(replayed->log_for(Seat::one) == match.log_for(Seat::one));
+}

@@ -43,6 +43,7 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Add Virus turns, Samples, and the shared discard Log.
   - [x] Add selectable Extensions and Automation card pools and the first set of Extensions effects.
   - [x] Resolve Zero-Day Exploit, Peer-to-Peer Exchange, Interrupt Handler, Data Broker, and Backbone Telemetry.
+  - [x] Resolve Remote Code Execution, Virtual LAN, and Speculative Execution. Let the active seat order simultaneous Init effects.
   - [ ] Implement the remaining Extensions and Automation card effects.
 - [ ] Add variant map topology and Advanced Setup, including drafting and private starting-hand choices.
   - [x] Move rules and rendering onto the selected map and add Backbone.

@@ -120,12 +120,25 @@ std::string render_view(const PlayerView &view) {
         case Effect::interrupt_handler:
           out << "effect-cards " << offered->id << " CARD_ID ...";
           break;
+        case Effect::process_migration:
+        case Effect::virtual_lan:
+          out << "use " << offered->id << " FROM TO COUNT";
+          break;
+        case Effect::cron_job:
+          out << "use " << offered->id << " NODE";
+          break;
         default:
           out << "use " << offered->id;
           break;
         }
         out << " or end to pass.\n";
       }
+    }
+    if (!view.turn->phase_offer && !view.turn->init_effects.empty()) {
+      out << "Choose the next Init effect with init-order CARD_ID:";
+      for (const auto card : view.turn->init_effects)
+        out << ' ' << card << '=' << card_by_id(card).face.name;
+      out << '\n';
     }
     if (view.turn->awaiting_licenses)
       out << "Choose Init license locations with licenses NODE [NODE ...].\n";
@@ -1004,6 +1017,8 @@ std::string_view status_message(CommandStatus status) {
     return "IBM must place its Cold Start pieces at an eligible node.";
   case CommandStatus::exchange_gift_required:
     return "Finish the Peer-to-Peer Exchange with gift CARD_ID.";
+  case CommandStatus::init_order_required:
+    return "Choose which Init effect is next with init-order CARD_ID.";
   case CommandStatus::invalid_effect:
     return "That card effect is unavailable in the current state or timing "
            "window.";
@@ -1401,6 +1416,11 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     if (!card)
       return "Usage: admin CARD_ID\n";
     status = match.submit(viewer, expected, RunAsAdministrator{*card});
+  } else if (input.starts_with("init-order ")) {
+    const auto card = parse_card_id(input.substr(11));
+    if (!card)
+      return "Usage: init-order CARD_ID\n";
+    status = match.submit(viewer, expected, SelectInitEffect{*card});
   } else if (input.starts_with("effect-cards ")) {
     std::istringstream fields{std::string(input.substr(13))};
     std::string id;

@@ -36,7 +36,9 @@ constexpr std::uint32_t outage_record_version = 24;
 constexpr std::uint32_t advanced_record_version = 25;
 constexpr std::uint32_t deck_record_version = 26;
 constexpr std::uint32_t landmark_record_version = 27;
-constexpr std::uint32_t record_version = 28;
+constexpr std::uint32_t alternate_effect_record_version = 28;
+constexpr std::uint32_t movement_effect_record_version = 29;
+constexpr std::uint32_t record_version = movement_effect_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -113,9 +115,13 @@ MatchSession::Frame::keep_starting_hand(Seat actor,
   return CommandStatus::accepted;
 }
 
-CommandStatus
-MatchSession::Frame::validate_move(Seat actor,
-                                   const MoveProcesses &command) const {
+CommandStatus MatchSession::Frame::validate_move(Seat actor,
+                                                 const MoveProcesses &command,
+                                                 MovementRule rule) const {
+  if (command.from == command.to ||
+      node_index(command.from) >= state.board.size() ||
+      node_index(command.to) >= state.board.size())
+    return CommandStatus::move_requires_link;
   const bool linked = command.shuttle
                           ? !state.used_shuttle &&
                                 state.map.shuttle == command.from &&
@@ -130,8 +136,17 @@ MatchSession::Frame::validate_move(Seat actor,
   const bool overlay = has_effect(actor, Effect::overlay_network) &&
                        compilation_piece_at(actor, command.from) &&
                        compilation_piece_at(actor, command.to);
-  if (command.from == command.to ||
-      (!linked && (command.shuttle || (!vpn && !overlay)))) {
+  const auto shares_suit = [&] {
+    for (const auto suit : {"Compute", "Storage", "Network"}) {
+      if (state.map.matches(command.from, suit) &&
+          state.map.matches(command.to, suit))
+        return true;
+    }
+    return false;
+  };
+  if (rule == MovementRule::same_suit
+          ? !shares_suit()
+          : (!linked && (command.shuttle || (!vpn && !overlay)))) {
     return CommandStatus::move_requires_link;
   }
   const auto player = seat_index(actor);
@@ -140,7 +155,8 @@ MatchSession::Frame::validate_move(Seat actor,
   if (command.count == 0 || command.count > origin.processes[player]) {
     return CommandStatus::invalid_process_count;
   }
-  if (!has_effect(actor, Effect::privilege_escalation) &&
+  if (rule == MovementRule::normal &&
+      !has_effect(actor, Effect::privilege_escalation) &&
       origin.ruler(state.ibm_queue.has_value()) != actor &&
       destination.ruler(state.ibm_queue.has_value()) != actor) {
     return CommandStatus::move_requires_rule;
@@ -149,8 +165,9 @@ MatchSession::Frame::validate_move(Seat actor,
 }
 
 CommandStatus MatchSession::Frame::move(Seat actor,
-                                        const MoveProcesses &command) {
-  const auto status = validate_move(actor, command);
+                                        const MoveProcesses &command,
+                                        MovementRule rule) {
+  const auto status = validate_move(actor, command, rule);
   if (status != CommandStatus::accepted)
     return status;
   const auto player = seat_index(actor);
@@ -268,10 +285,10 @@ void MatchSession::Frame::resolve_rolled_battle(
   const auto attack_hits =
       (modifiers.firewall[defender_index] ? 0 : std::min(rolls[0], attacker)) +
       (defender == 0) + strike + modifiers.brute_force +
-      modifiers.suit_exploits[attacker_index];
+      modifiers.extra_hits[attacker_index];
   const auto defend_hits =
       (modifiers.firewall[attacker_index] ? 0 : std::min(rolls[1], defender)) +
-      modifiers.intrusion_prevention + modifiers.suit_exploits[defender_index];
+      modifiers.intrusion_prevention + modifiers.extra_hits[defender_index];
   if (state.manual_casualties) {
     std::array<std::size_t, 2> hits{};
     hits[seat_index(prompt.attacker)] = defend_hits;
@@ -434,15 +451,26 @@ void MatchSession::Frame::start_turn() {
                     .actor = state.active,
                     .card = {},
                     .phase = Phase::init});
-  resolve_backbone_telemetry();
-  for (const auto effect :
-       {Effect::data_synchronization, Effect::zero_day, Effect::data_broker}) {
-    if (has_effect(state.active, effect)) {
-      state.turn->phase_offer = effect;
-      return;
+  if (state.record_version < movement_effect_record_version) {
+    resolve_backbone_telemetry();
+    for (const auto effect : {Effect::data_synchronization, Effect::zero_day,
+                              Effect::data_broker}) {
+      if (has_effect(state.active, effect)) {
+        state.turn->phase_offer = effect;
+        return;
+      }
     }
+    finish_init_start();
+    return;
   }
-  finish_init_start();
+  for (const auto card : state.play_areas[seat_index(state.active)]) {
+    const auto effect = card_by_id(card).effect->effect;
+    if (effect == Effect::data_synchronization || effect == Effect::zero_day ||
+        effect == Effect::data_broker || effect == Effect::virtual_lan ||
+        effect == Effect::backbone_telemetry)
+      state.turn->init_effects.push_back(card);
+  }
+  offer_init_effects();
 }
 
 bool MatchSession::Frame::has_effect(Seat actor, Effect effect) const {
@@ -504,6 +532,12 @@ void MatchSession::Frame::finish_init_start() {
 }
 
 CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
+  if (std::holds_alternative<SelectInitEffect>(command))
+    return state.turn->phase_offer || state.turn->init_effects.size() < 2
+               ? CommandStatus::wrong_phase
+               : CommandStatus::accepted;
+  if (!state.turn->phase_offer && !state.turn->init_effects.empty())
+    return CommandStatus::init_order_required;
   if (state.turn->phase_offer)
     return std::holds_alternative<UseEffect>(command) ||
                    std::holds_alternative<ChooseEffectCards>(command) ||
@@ -684,7 +718,7 @@ void MatchSession::Frame::close_phase_offer() {
     return;
   }
   if (phase == Phase::init)
-    finish_init_start();
+    offer_init_effects();
   if (phase == Phase::sync &&
       (state.active == Seat::one ||
        (!state.virus && (!state.gnu_distributions || !state.gnu))))
@@ -769,6 +803,12 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     case Effect::compute_exploit:
     case Effect::storage_exploit:
     case Effect::network_exploit:
+      break;
+    case Effect::remote_execution:
+    case Effect::virtual_lan:
+    case Effect::speculative_execution:
+      if (state.record_version < movement_effect_record_version)
+        return CommandStatus::invalid_effect;
       break;
     case Effect::zero_day:
     case Effect::data_broker:
@@ -937,7 +977,8 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     return CommandStatus::invalid_effect;
   const auto effect = card_by_id(*card).effect->effect;
   if ((state.turn->phase_offer && state.turn->phase_offer != effect) ||
-      (command.move && effect != Effect::process_migration))
+      (command.move && effect != Effect::process_migration &&
+       effect != Effect::remote_execution && effect != Effect::virtual_lan))
     return CommandStatus::invalid_effect;
   const auto announce = [&] {
     events.push_back(
@@ -947,6 +988,40 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     events.push_back({EventKind::private_card, actor, shown, viewer});
   };
   switch (effect) {
+  case Effect::remote_execution: {
+    if (state.turn->phase != Phase::init || command.node || !command.move ||
+        command.move->shuttle ||
+        node_index(command.move->from) >= state.board.size())
+      return CommandStatus::invalid_effect;
+    const auto target = opponent(actor);
+    const auto processes =
+        state.board[node_index(command.move->from)].processes[rival];
+    if (command.move->count != (processes + 1) / 2 ||
+        validate_move(target, *command.move, MovementRule::ignore_control) !=
+            CommandStatus::accepted)
+      return CommandStatus::invalid_effect;
+    announce();
+    move(target, *command.move, MovementRule::ignore_control);
+    discard_card(*card);
+    play_area.erase(card);
+    refill_deck();
+    return CommandStatus::accepted;
+  }
+  case Effect::virtual_lan:
+    if (state.turn->phase_offer != effect || command.node || !command.move ||
+        command.move->shuttle ||
+        validate_move(actor, *command.move, MovementRule::same_suit) !=
+            CommandStatus::accepted)
+      return CommandStatus::invalid_effect;
+    announce();
+    move(actor, *command.move, MovementRule::same_suit);
+    state.hands[seat].push_back(*card);
+    play_area.erase(card);
+    if (state.copyleft)
+      state.copyleft->closes_phase_offer = true;
+    else
+      close_phase_offer();
+    return CommandStatus::accepted;
   case Effect::peer_exchange:
     if (command.node || command.move)
       return CommandStatus::invalid_effect;
@@ -1069,6 +1144,7 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
   if (advanced && mode == MatchMode::prototype)
     throw std::invalid_argument("Advanced Setup needs a faction matchup.");
   Frame initial{{}, std::mt19937{seed}, {}, {}};
+  initial.state.record_version = version;
   const bool with_services = version >= infrastructure_record_version;
   initial.state.map = BoardMap(map, initial.random, outage);
   initial.state.board = starting_board(initial.state.map, with_services,
@@ -1106,7 +1182,8 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     initial.state.persistent_battle_effects =
         version >= battle_effect_record_version;
     initial.state.immediate_effects = version >= immediate_record_version;
-    initial.state.additional_deck_effects = version >= record_version;
+    initial.state.additional_deck_effects =
+        version >= alternate_effect_record_version;
   }
   for (const auto &card : two_player_deck(deck)) {
     initial.state.deck.push_back(card.id);
@@ -1262,6 +1339,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *use_effect = std::get_if<UseEffect>(&command);
   const auto *effect_cards = std::get_if<ChooseEffectCards>(&command);
   const auto *gift = std::get_if<ExchangeGift>(&command);
+  const auto *init_order = std::get_if<SelectInitEffect>(&command);
   const auto *commit = std::get_if<CommitCode>(&command);
   const auto *distribute = std::get_if<Distribute>(&command);
   const auto *install = std::get_if<CleanInstall>(&command);
@@ -1315,7 +1393,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::wrong_phase;
   if (licenses && !current.state.turn)
     return CommandStatus::wrong_phase;
-  if ((use_effect || effect_cards) &&
+  if ((use_effect || effect_cards || init_order) &&
       (!current.state.turn || !current.state.base_effects))
     return CommandStatus::invalid_effect;
   if ((submit_job || run_job || cold_start || ibm_operator) &&
@@ -1497,6 +1575,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (effects || effect_order) {
     const auto status = effects ? next.choose_battle_effects(actor, *effects)
                                 : next.order_battle_effects(*effect_order);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (init_order) {
+    const auto status = next.select_init_effect(*init_order);
     if (status != CommandStatus::accepted)
       return status;
   } else if (use_effect || effect_cards || gift) {
@@ -1687,6 +1769,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != advanced_record_version &&
        record.version != deck_record_version &&
        record.version != landmark_record_version &&
+       record.version != alternate_effect_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

@@ -102,6 +102,8 @@ Use `--landmarks 1` or `--landmarks 2` to add optional landmarks before faction 
 
 Use `--deck extensions` or `--deck automation` before the mode to choose an alternate deck. Standard modules and Interrupts are playable. Extensions also supports Free Trial, Optimizing Compiler, Package Registry, VPN, Privilege Escalation, Overlay Network, and suit-specific Exploits. For Zero-Day Exploit, Interrupt Handler, and Data Broker, enter `effect-cards EFFECT_ID CARD_ID ...` at the prompt. Peer-to-Peer Exchange uses `use CARD_ID` followed by `gift CARD_ID`. The hand marks cards whose effects are pending. They still work for suit payments.
 
+Use `use CARD_ID FROM TO COUNT` for Remote Code Execution and Virtual LAN. Use `init-order CARD_ID` when several effects trigger at the start of Init. Select Speculative Execution from the public `effects` prompt during battle.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

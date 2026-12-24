@@ -200,6 +200,9 @@ struct ChooseEffectCards {
 struct ExchangeGift {
   CardId card;
 };
+struct SelectInitEffect {
+  CardId card;
+};
 struct OrderBattleEffects {
   Seat first;
 };
@@ -228,7 +231,7 @@ using Command = std::variant<
     TrimRepo, OrderGnuResponses, WormRefresh, WormMove, WormScan, RunSubroutine,
     ChooseWormDamage, WormAction, VirusAction, OpenLink, KeepStartingHand,
     PlaceLandmark, UseLandmark, ChooseStorageHub, OrderStorageHub,
-    ChooseEffectCards, ExchangeGift>;
+    ChooseEffectCards, ExchangeGift, SelectInitEffect>;
 
 struct PlayedCommand {
   Seat actor;
@@ -288,6 +291,7 @@ enum class CommandStatus {
   cold_start_required,
   invalid_effect,
   exchange_gift_required,
+  init_order_required,
   battle_effects_required,
   invalid_compilation_pieces,
   module_unavailable,
@@ -367,6 +371,7 @@ struct StandardTurn {
   bool rolled_out = false;
   bool awaiting_licenses = false;
   std::optional<Effect> phase_offer;
+  std::vector<CardId> init_effects;
   bool operator==(const StandardTurn &) const = default;
 };
 
@@ -601,7 +606,7 @@ private:
     std::array<bool, 2> firewall{};
     bool brute_force = false;
     bool intrusion_prevention = false;
-    std::array<std::size_t, 2> suit_exploits{};
+    std::array<std::size_t, 2> extra_hits{};
   };
 
   struct PendingBattleEffects {
@@ -664,6 +669,7 @@ private:
   };
 
   struct GameState {
+    std::uint32_t record_version = 0;
     Seat active = Seat::one;
     std::array<std::vector<CardId>, 2> hands;
     std::vector<CardId> deck;
@@ -738,6 +744,7 @@ private:
   };
 
   struct Frame {
+    enum class MovementRule { normal, ignore_control, same_suit };
     GameState state;
     std::mt19937 random;
     std::optional<PlayedCommand> play;
@@ -821,7 +828,8 @@ private:
     bool place_virus_host(NodeId node);
     void lose_virus_host();
     void refill_deck();
-    CommandStatus move(Seat actor, const MoveProcesses &command);
+    CommandStatus move(Seat actor, const MoveProcesses &command,
+                       MovementRule rule = MovementRule::normal);
     CommandStatus open_link(Seat actor, const OpenLink &command);
     CommandStatus keep_starting_hand(Seat actor,
                                      const KeepStartingHand &command);
@@ -870,7 +878,8 @@ private:
     bool can_place_outside_hq(NodeId node) const;
     std::vector<NodeId> cold_start_nodes() const;
     bool can_start_battle(Seat actor, NodeId node) const;
-    CommandStatus validate_move(Seat actor, const MoveProcesses &command) const;
+    CommandStatus validate_move(Seat actor, const MoveProcesses &command,
+                                MovementRule rule = MovementRule::normal) const;
     IbmQueueView view_ibm_queue() const;
     CommandStatus submit_job(const SubmitIbmJob &command);
     CommandStatus run_job(const RunIbmJob &command);
@@ -882,6 +891,8 @@ private:
     CommandStatus begin_exchange(Seat actor, CardId card);
     CommandStatus exchange_gift(Seat actor, const ExchangeGift &gift);
     void resolve_backbone_telemetry();
+    void offer_init_effects();
+    CommandStatus select_init_effect(const SelectInitEffect &command);
     void draw_sync_cards(std::size_t draws);
     void abend();
   };

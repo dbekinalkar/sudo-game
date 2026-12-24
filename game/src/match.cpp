@@ -17,7 +17,8 @@ constexpr std::uint32_t license_record_version = 8;
 constexpr std::uint32_t casualty_record_version = 9;
 constexpr std::uint32_t ibm_record_version = 10;
 constexpr std::uint32_t persistent_record_version = 11;
-constexpr std::uint32_t record_version = 12;
+constexpr std::uint32_t timed_record_version = 12;
+constexpr std::uint32_t record_version = 13;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -143,20 +144,35 @@ void MatchSession::Frame::roll_battle(const BattlePrompt &prompt) {
   const auto first = bounded_draw(random, 4);
   const auto second = bounded_draw(random, 4);
   const auto [defense_roll, attack_roll] = std::minmax(first, second);
+  const std::array rolls{attack_roll, defense_roll};
+  if (state.persistent_battle_effects)
+    offer_battle_effects(prompt, rolls);
+  else
+    resolve_rolled_battle(prompt, rolls, {});
+}
+
+void MatchSession::Frame::resolve_rolled_battle(
+    const BattlePrompt &prompt, std::array<std::size_t, 2> rolls,
+    const BattleModifiers &modifiers) {
   auto &node = state.board[node_index(prompt.node)];
-  const auto attacker = node.processes[seat_index(prompt.attacker)];
-  const auto defender = node.processes[seat_index(opponent(prompt.attacker))];
+  const auto attacker_index = seat_index(prompt.attacker);
+  const auto defender_index = seat_index(opponent(prompt.attacker));
+  const auto attacker = node.processes[attacker_index];
+  const auto defender = node.processes[defender_index];
   const bool strike =
       state.ibm_queue && prompt.attacker == Seat::two &&
       state.standard->ibm->system_operator == IbmOperator::strike;
   const auto attack_hits =
-      std::min(attack_roll, attacker) + (defender == 0) + strike;
-  const auto defend_hits = std::min(defense_roll, defender);
+      (modifiers.firewall[defender_index] ? 0 : std::min(rolls[0], attacker)) +
+      (defender == 0) + strike + modifiers.brute_force;
+  const auto defend_hits =
+      (modifiers.firewall[attacker_index] ? 0 : std::min(rolls[1], defender)) +
+      modifiers.intrusion_prevention;
   if (state.manual_casualties) {
     std::array<std::size_t, 2> hits{};
     hits[seat_index(prompt.attacker)] = defend_hits;
     hits[seat_index(opponent(prompt.attacker))] = attack_hits;
-    begin_damage(prompt, std::array{attack_roll, defense_roll}, hits);
+    begin_damage(prompt, rolls, hits);
     return;
   }
   auto *tracks = state.faction_actions ? &*state.standard : nullptr;
@@ -168,9 +184,9 @@ void MatchSession::Frame::roll_battle(const BattlePrompt &prompt) {
                     .actor = prompt.attacker,
                     .card = {},
                     .battle_result = BattleResult{
-                        prompt.node, std::array{attack_roll, defense_roll},
-                        attacker_losses.processes, defender_losses.processes,
-                        attacker_losses.services, defender_losses.services}});
+                        prompt.node, rolls, attacker_losses.processes,
+                        defender_losses.processes, attacker_losses.services,
+                        defender_losses.services}});
   std::array<std::size_t, 2> points{};
   points[seat_index(prompt.attacker)] = defender_losses.services;
   points[seat_index(opponent(prompt.attacker))] = attacker_losses.services;
@@ -359,7 +375,9 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
   if (std::holds_alternative<EndTurn>(command) ||
       std::holds_alternative<BattleResponse>(command) ||
       std::holds_alternative<RestoreResponse>(command) ||
-      std::holds_alternative<ChooseCasualties>(command)) {
+      std::holds_alternative<ChooseCasualties>(command) ||
+      std::holds_alternative<OrderBattleEffects>(command) ||
+      std::holds_alternative<ChooseBattleEffects>(command)) {
     return CommandStatus::accepted;
   }
   const auto &turn = *state.turn;
@@ -519,9 +537,15 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     case Effect::data_synchronization:
     case Effect::process_migration:
     case Effect::cron_job:
-      if (state.timed_effects)
-        break;
-      [[fallthrough]];
+      if (!state.timed_effects)
+        return CommandStatus::invalid_effect;
+      break;
+    case Effect::brute_force:
+    case Effect::firewall:
+    case Effect::intrusion_prevention:
+      if (!state.persistent_battle_effects)
+        return CommandStatus::invalid_effect;
+      break;
     default:
       return CommandStatus::invalid_effect;
     }
@@ -725,7 +749,8 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     if (version >= ibm_record_version)
       initial.state.ibm_queue.emplace();
     initial.state.base_effects = version >= persistent_record_version;
-    initial.state.timed_effects = version >= record_version;
+    initial.state.timed_effects = version >= timed_record_version;
+    initial.state.persistent_battle_effects = version >= record_version;
   }
   for (const auto &card : two_player_base_deck()) {
     initial.state.deck.push_back(card.id);
@@ -759,6 +784,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.battle ? std::optional{state.battle->prompt} : std::nullopt,
       state.restore ? std::optional{state.restore->prompt} : std::nullopt,
       state.damage ? state.damage->prompt : std::nullopt,
+      state.after_roll ? std::optional{state.after_roll->prompt} : std::nullopt,
       state.scores,
       state.winner,
       state.module_market,
@@ -852,9 +878,18 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *response = std::get_if<BattleResponse>(&command);
   const auto *restore = std::get_if<RestoreResponse>(&command);
   const auto *casualties = std::get_if<ChooseCasualties>(&command);
+  const auto *effects = std::get_if<ChooseBattleEffects>(&command);
+  const auto *effect_order = std::get_if<OrderBattleEffects>(&command);
   if (waiting) {
     if (actor != *waiting)
       return CommandStatus::wrong_turn;
+  } else if (current.state.after_roll) {
+    const auto responder = current.state.after_roll->prompt.responder;
+    if (responder ? !effects || *responder != actor
+                  : !effect_order || current.state.active != actor)
+      return CommandStatus::battle_effects_required;
+  } else if (effects || effect_order) {
+    return CommandStatus::wrong_phase;
   } else if (current.state.damage) {
     if (!casualties || actor != current.state.damage->prompt->victim)
       return CommandStatus::choose_casualties;
@@ -898,6 +933,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     } else if (!state.standard->waiting) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
+  } else if (effects || effect_order) {
+    const auto status = effects ? next.choose_battle_effects(actor, *effects)
+                                : next.order_battle_effects(*effect_order);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (use_effect) {
     const auto status = next.use_effect(actor, *use_effect);
     if (status != CommandStatus::accepted)
@@ -1053,6 +1093,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != casualty_record_version &&
        record.version != ibm_record_version &&
        record.version != persistent_record_version &&
+       record.version != timed_record_version &&
        record.version != record_version) ||
       (record.mode != MatchMode::prototype &&
        (record.mode != MatchMode::standard ||

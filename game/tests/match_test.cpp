@@ -1090,3 +1090,65 @@ TEST_CASE("Data Synchronization offers both draws before Microsoft places Init "
         before.standard->licenses[node_index(NodeId::a2)] + 1);
   CHECK(after.turn->phase == Phase::init);
 }
+
+TEST_CASE("Public Firewall responses can be ordered and resubmitted after the "
+          "same seeded roll") {
+  MatchSession match(703, MatchMode::standard);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(submit(seat, command) == CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d2, NodeId::c2}}});
+  play(Seat::two, SetupCommand{IbmSetup{NodeId::a1, IbmOperator::compiler}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{9, {NodeId::d2}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, EndTurn{});
+  play(Seat::two, SubmitIbmJob{32, JobColumn::recruit});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, CompileModule{8, {NodeId::a1}});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, RunIbmJob{0, NodeId::a1, {}});
+  play(Seat::two, RunIbmJob{1, NodeId::a1, {}});
+  play(Seat::two, RunIbmJob{0, {}, MoveProcesses{NodeId::a1, NodeId::a2, 1}});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, EndTurn{});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, StartBattle{NodeId::a2});
+  play(Seat::two, BattleResponse{});
+
+  const auto rolled = match.view_for(Seat::one).battle_effects;
+  REQUIRE(rolled);
+  CHECK(rolled == match.view_for(Seat::two).battle_effects);
+  CHECK((rolled->rolls == std::array<std::size_t, 2>{3, 2}));
+  CHECK_FALSE(rolled->responder);
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  play(Seat::two, BattleResponse{});
+  CHECK(match.view_for(Seat::one).battle_effects == rolled);
+
+  play(Seat::one, OrderBattleEffects{Seat::two});
+  CHECK(submit(Seat::two, ChooseBattleEffects{{8, 8}}) ==
+        CommandStatus::invalid_effect);
+  play(Seat::two, ChooseBattleEffects{{8}});
+  CHECK(match.view_for(Seat::one).battle_effects->responder == Seat::one);
+  play(Seat::one, ChooseBattleEffects{});
+  play(Seat::one, RestoreResponse{});
+
+  const auto after = match.view_for(Seat::one);
+  CHECK_FALSE(after.battle_effects);
+  CHECK((after.board[node_index(NodeId::a2)].processes ==
+         std::array<std::size_t, 2>{0, 1}));
+  REQUIRE(after.play_areas[0].size() == 1);
+  CHECK(after.play_areas[0].front().id == 9);
+  CHECK(after.play_areas[1].empty());
+  CHECK(after.discard_size == 1);
+  const auto replay = MatchSession::replay(match.record());
+  REQUIRE(replay);
+  auto replayed_view = replay->view_for(Seat::one);
+  replayed_view.revision = after.revision;
+  CHECK(replayed_view == after);
+  CHECK(replay->log_for(Seat::two) == match.log_for(Seat::two));
+}

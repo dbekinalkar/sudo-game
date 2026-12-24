@@ -116,6 +116,22 @@ std::string render_view(const PlayerView &view) {
     if (view.viewer == Seat::one)
       out << "Enter pass or restore CARD_ID.\n";
   }
+  if (view.battle_effects) {
+    const auto &prompt = *view.battle_effects;
+    out << "After-roll effects at " << campus_node(prompt.node).name
+        << " | Rolls: " << prompt.rolls[0] << " / " << prompt.rolls[1] << '\n';
+    if (prompt.responder) {
+      out << "Waiting for seat " << seat_number(*prompt.responder) << ':';
+      for (const auto card : prompt.available[seat_index(*prompt.responder)])
+        out << ' ' << card << '=' << base_card(card).face.name;
+      out << '\n';
+      if (view.viewer == prompt.responder)
+        out << "Enter effects CARD_ID [CARD_ID ...] or pass.\n";
+    } else {
+      out << "The active seat chooses response order with effect-order 1 or "
+             "effect-order 2.\n";
+    }
+  }
   if (view.casualties) {
     const auto &prompt = *view.casualties;
     out << "Battle losses at " << campus_node(prompt.node).name << " | Seat "
@@ -626,6 +642,8 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_effect:
     return "That card effect is unavailable in the current state or timing "
            "window.";
+  case CommandStatus::battle_effects_required:
+    return "Finish the after-roll effects prompt before taking another action.";
   case CommandStatus::invalid_compilation_pieces:
     return "Choose one ready compilation service for each cost icon, on a node "
            "of the matching suit.";
@@ -802,10 +820,26 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     }
     status = match.submit(viewer, expected, StartBattle{*node});
   } else if (input == "pass") {
-    const Command response = match.view_for(viewer).restore
-                                 ? Command{RestoreResponse{}}
-                                 : Command{BattleResponse{}};
+    const auto view = match.view_for(viewer);
+    const Command response = view.battle_effects
+                                 ? Command{ChooseBattleEffects{}}
+                             : view.restore ? Command{RestoreResponse{}}
+                                            : Command{BattleResponse{}};
     status = match.submit(viewer, expected, response);
+  } else if (input.starts_with("effects ")) {
+    std::istringstream fields{std::string(input.substr(8))};
+    ChooseBattleEffects response{};
+    for (std::string id; fields >> id;) {
+      const auto card = parse_card_id(id);
+      if (!card)
+        return "Usage: effects CARD_ID [CARD_ID ...]\n";
+      response.cards.push_back(*card);
+    }
+    status = match.submit(viewer, expected, response);
+  } else if (input == "effect-order 1" || input == "effect-order 2") {
+    status = match.submit(
+        viewer, expected,
+        OrderBattleEffects{input.back() == '1' ? Seat::one : Seat::two});
   } else if (input.starts_with("restore ")) {
     const auto card = parse_card_id(input.substr(8));
     if (!card)

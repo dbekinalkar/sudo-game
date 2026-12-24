@@ -66,6 +66,8 @@ Persistent Base effects appear in the public play area after compilation. Use `u
 
 Data Synchronization, Cron Job, and Process Migration have phase-start prompts. Use `use CARD_ID` for Data Synchronization, `use CARD_ID NODE` for Cron Job, and `use CARD_ID FROM TO COUNT` for Process Migration. Enter `end` at the prompt to pass the effect before the phase continues.
 
+After the battle dice roll, use `effects CARD_ID [CARD_ID ...]` to activate the listed battle effects, or enter `pass`. If both seats qualify, the active seat first picks who responds using `effect-order 1` or `effect-order 2`.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

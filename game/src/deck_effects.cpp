@@ -6,6 +6,32 @@
 
 namespace sudo_game {
 
+void MatchSession::Frame::offer_init_effects() {
+  auto &turn = *state.turn;
+  if (turn.init_effects.size() == 1) {
+    select_init_effect({turn.init_effects.front()});
+  } else if (turn.init_effects.empty()) {
+    finish_init_start();
+  }
+}
+
+CommandStatus
+MatchSession::Frame::select_init_effect(const SelectInitEffect &command) {
+  auto &turn = *state.turn;
+  const auto found = std::ranges::find(turn.init_effects, command.card);
+  if (found == turn.init_effects.end())
+    return CommandStatus::init_order_required;
+  turn.init_effects.erase(found);
+  const auto effect = card_by_id(command.card).effect->effect;
+  if (effect == Effect::backbone_telemetry) {
+    resolve_backbone_telemetry();
+    offer_init_effects();
+  } else {
+    turn.phase_offer = effect;
+  }
+  return CommandStatus::accepted;
+}
+
 void MatchSession::Frame::resolve_backbone_telemetry() {
   auto &area = state.play_areas[seat_index(state.active)];
   const auto shown = std::ranges::find_if(area, [](CardId card) {

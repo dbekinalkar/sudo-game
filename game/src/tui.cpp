@@ -124,6 +124,13 @@ std::string command_panel(const PlayerView &view) {
       return "use CARD_ID FROM TO COUNT  |  end to pass";
     }
   }
+  if (!view.turn->init_effects.empty()) {
+    std::string commands = "init-order CARD_ID";
+    for (const auto card : view.turn->init_effects)
+      commands += "  |  " + std::to_string(card) + " " +
+                  std::string(card_by_id(card).face.name);
+    return commands;
+  }
   if (view.turn->awaiting_licenses)
     return "licenses NODE ...";
   if (view.viewer == Seat::two && view.gnu) {

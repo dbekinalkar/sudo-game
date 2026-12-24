@@ -66,6 +66,9 @@ enum class Effect {
   data_broker,
   backbone_telemetry,
   interrupt_handler,
+  remote_execution,
+  virtual_lan,
+  speculative_execution,
   pending,
 };
 

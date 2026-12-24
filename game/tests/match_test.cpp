@@ -2656,3 +2656,144 @@ TEST_CASE(
   CHECK(after.top_discard->name == "Backbone Telemetry");
   CHECK(after.play_areas[0].empty());
 }
+
+TEST_CASE(
+    "Remote Code Execution forces half the processes to move without rule") {
+  MatchSession match(18, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                            .deck = DeckKind::extensions});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{69, {NodeId::a1}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, EndTurn{});
+  for (int phase = 0; phase < 4; ++phase)
+    play(Seat::two, EndTurn{});
+
+  const auto before = match.view_for(Seat::one);
+  CHECK_FALSE(before.board[node_index(NodeId::c1)].ruler());
+  CHECK_FALSE(before.board[node_index(NodeId::d2)].ruler());
+  CHECK(match.submit(
+            Seat::one, match.revision(),
+            UseEffect{69, {}, MoveProcesses{NodeId::d3, NodeId::d2, 1}}) ==
+        CommandStatus::invalid_effect);
+  play(Seat::one, UseEffect{69, {}, MoveProcesses{NodeId::c1, NodeId::d2, 1}});
+  const auto after = match.view_for(Seat::one);
+  CHECK(after.board[node_index(NodeId::c1)].processes[1] == 0);
+  CHECK(after.board[node_index(NodeId::d2)].processes[1] == 2);
+  REQUIRE_FALSE(after.virus->log.empty());
+  CHECK(after.virus->log.back().face.name == "Remote Code Execution");
+  CHECK(after.play_areas[0].empty());
+}
+
+TEST_CASE("Virtual LAN returns to hand and moves across matching nodes without "
+          "links") {
+  MatchSession match(100, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                             .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  const auto end = [&](Seat seat, int count) {
+    for (int phase = 0; phase < count; ++phase)
+      play(seat, EndTurn{});
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::a1, VirusSuit::compute}});
+  end(Seat::one, 1);
+  play(Seat::one,
+       BuildService{ServiceType::build_server, NodeId::b3, {NodeId::c1}});
+  end(Seat::one, 2);
+  end(Seat::two, 4);
+  end(Seat::one, 1);
+  play(Seat::one, CompileModule{124, {NodeId::d3, NodeId::b3}});
+  end(Seat::one, 2);
+  end(Seat::two, 4);
+
+  REQUIRE(match.view_for(Seat::one).turn->phase_offer == Effect::virtual_lan);
+  CHECK_FALSE(match.board_map().link_is_open(NodeId::c1, NodeId::a2));
+  play(Seat::one, UseEffect{124, {}, MoveProcesses{NodeId::c1, NodeId::a2, 1}});
+  const auto after = match.view_for(Seat::one);
+  CHECK(after.hand.back().id == 124);
+  CHECK(after.play_areas[0].empty());
+  CHECK(after.board[node_index(NodeId::a2)].processes[0] == 2);
+  CHECK(after.turn->phase == Phase::init);
+}
+
+TEST_CASE(
+    "Speculative Execution reveals the same card when resubmitted after undo") {
+  MatchSession match(2, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                           .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::a1, VirusSuit::compute}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{147, {NodeId::d3}});
+  play(Seat::one, StartBattle{NodeId::b1});
+  play(Seat::two, BattleResponse{});
+  REQUIRE(match.view_for(Seat::one).battle_effects);
+  play(Seat::one, ChooseBattleEffects{{147}});
+
+  const auto after = match.view_for(Seat::two);
+  REQUIRE_FALSE(after.virus->log.empty());
+  CHECK(after.board[node_index(NodeId::b1)].processes[1] == 0);
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  play(Seat::one, ChooseBattleEffects{{147}});
+  CHECK(match.view_for(Seat::two).virus->log == after.virus->log);
+  CHECK(match.view_for(Seat::one).virus->log == after.virus->log);
+}
+
+TEST_CASE("The active seat orders simultaneous Init effects") {
+  MatchSession match(155, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                             .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  const auto next_init = [&] {
+    for (int phase = 0; phase < 2; ++phase)
+      play(Seat::one, EndTurn{});
+    for (int phase = 0; phase < 4; ++phase)
+      play(Seat::two, EndTurn{});
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::a1, VirusSuit::compute}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{140, {NodeId::d3}});
+  play(Seat::one,
+       BuildService{ServiceType::build_server, NodeId::b3, {NodeId::c1}});
+  next_init();
+  play(Seat::one, EndTurn{});  // Pass Data Broker.
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{124, {NodeId::d3, NodeId::b3}});
+  next_init();
+
+  REQUIRE(match.view_for(Seat::one).turn->init_effects ==
+          std::vector<CardId>{140, 124});
+  CHECK(match.submit(Seat::one, match.revision(), EndTurn{}) ==
+        CommandStatus::init_order_required);
+  play(Seat::one, SelectInitEffect{124});
+  CHECK(match.view_for(Seat::one).turn->phase_offer == Effect::virtual_lan);
+  play(Seat::one, UseEffect{124, {}, MoveProcesses{NodeId::c1, NodeId::a2, 1}});
+  CHECK(match.view_for(Seat::one).turn->phase_offer == Effect::data_broker);
+  play(Seat::one, ChooseEffectCards{140, {106}});
+  const auto after = match.view_for(Seat::one);
+  CHECK_FALSE(after.turn->phase_offer);
+  CHECK(after.turn->init_effects.empty());
+  CHECK(after.turn->phase == Phase::init);
+  auto restored = MatchSession::replay(match.record());
+  REQUIRE(restored);
+  CHECK(restored->view_for(Seat::one).hand == after.hand);
+  CHECK(restored->log_for(Seat::two) == match.log_for(Seat::two));
+}

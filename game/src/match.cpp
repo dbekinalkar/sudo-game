@@ -1166,6 +1166,8 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
 
 CommandStatus MatchSession::submit(Seat actor, Revision expected,
                                    Command command) {
+  if (seat_index(actor) >= 2)
+    return CommandStatus::wrong_turn;
   if (expected != revision_) {
     return CommandStatus::stale_revision;
   }
@@ -1543,7 +1545,7 @@ CommandStatus MatchSession::redo(Revision expected) {
 MatchRecord MatchSession::record() const {
   const auto [mode, map, outage, advanced, deck] = configuration_;
   MatchRecord result{version_, seed_,  {},       cursor_, mode,
-                     map,      outage, advanced, deck};
+                     map,      outage, advanced, deck,    revision_};
   for (std::size_t index = 1; index < frames_.size(); ++index) {
     result.commands.push_back(*frames_[index].play);
   }
@@ -1625,6 +1627,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
     }
   }
   session.cursor_ = record.cursor;
+  session.revision_ = std::max(session.revision_, record.revision);
   return session;
 }
 

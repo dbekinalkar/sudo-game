@@ -2,6 +2,7 @@
 #include "game.hpp"
 
 #ifdef SUDO_GAME_TERMINAL
+#include "storage.hpp"
 #include "tui.hpp"
 #endif
 
@@ -26,7 +27,7 @@ template <typename Number> Number parse_number(std::string_view text) {
 }
 
 void usage() {
-  std::cout << "Usage (optional --deck and --advanced; --map "
+  std::cout << "Usage (optional --record PATH, --deck, --advanced and --map "
                "campus|backbone|switchboard|firewall|partition|outage):\n"
             << "  sudo_game [local [SEED]]\n"
             << "  sudo_game standard [SEED]\n";
@@ -58,6 +59,7 @@ int main(int argc, char **argv) {
     sudo_game::OutageLayout outage{};
     bool advanced = false;
     auto deck = sudo_game::DeckKind::base;
+    std::string_view record_path;
     while (argc > 1) {
       const std::string_view option = argv[1];
       if (option == "--map") {
@@ -69,6 +71,12 @@ int main(int argc, char **argv) {
           throw std::invalid_argument(
               "Choose a supported map. Enter --help for names.");
         map = *selected;
+        argv += 2;
+        argc -= 2;
+      } else if (option == "--record") {
+        if (argc < 3)
+          throw std::invalid_argument("Usage: --record PATH");
+        record_path = argv[2];
         argv += 2;
         argc -= 2;
       } else if (option == "--deck") {
@@ -116,51 +124,72 @@ int main(int argc, char **argv) {
       scenario = sudo_game::MatchMode::microsoft_virus;
     const sudo_game::MatchConfiguration configuration{scenario, map, outage,
                                                       advanced, deck};
-#ifdef SUDO_GAME_TERMINAL
-    if ((mode == "tui" || mode == "tui-gnu" || mode == "tui-worm" ||
-         mode == "tui-virus") &&
-        argc <= 3) {
-      sudo_game::run_local_terminal(argc == 3
-                                        ? parse_number<std::uint32_t>(argv[2])
-                                        : std::random_device{}(),
-                                    configuration);
-      return 0;
-    }
-#endif
-    if ((mode == "local" || mode == "standard" || mode == "gnu" ||
-         mode == "worm" || mode == "virus") &&
-        argc <= 3) {
-      std::cout << sudo_game::title() << ' ' << sudo_game::map_name(map)
-                << (scenario != sudo_game::MatchMode::prototype
-                        ? (advanced ? " Advanced Setup\n" : " Standard Setup\n")
-                        : " prototype\n");
-      sudo_game::run_local(argc == 3 ? parse_number<std::uint32_t>(argv[2])
-                                     : std::random_device{}(),
-                           configuration);
-      return 0;
-    }
+    const bool terminal_mode = mode == "tui" || mode == "tui-gnu" ||
+                               mode == "tui-worm" || mode == "tui-virus";
+    const bool local_mode = mode == "local" || mode == "standard" ||
+                            mode == "gnu" || mode == "worm" ||
+                            mode == "virus" || terminal_mode;
+    const bool server_mode = mode == "serve" || mode == "serve-standard" ||
+                             mode == "serve-gnu" || mode == "serve-worm" ||
+                             mode == "serve-virus";
+    const bool client_mode = mode == "connect" || mode == "connect-tui";
 #ifdef SUDO_GAME_NETWORK
-    if ((mode == "serve" || mode == "serve-standard" || mode == "serve-gnu" ||
-         mode == "serve-worm" || mode == "serve-virus") &&
-        (argc == 3 || argc == 4)) {
-      sudo_game::run_server(parse_number<std::uint16_t>(argv[2]),
-                            argc == 4 ? parse_number<std::uint32_t>(argv[3])
-                                      : std::random_device{}(),
-                            configuration);
-      return 0;
-    }
-    if ((mode == "connect" || mode == "connect-tui") && argc == 3) {
+    if (client_mode && argc == 3 && record_path.empty()) {
       sudo_game::run_client(parse_number<std::uint16_t>(argv[2]),
                             mode == "connect-tui");
       return 0;
     }
 #else
-    if (mode == "serve" || mode == "serve-standard" || mode == "serve-gnu" ||
-        mode == "serve-worm" || mode == "serve-virus" || mode == "connect" ||
-        mode == "connect-tui") {
+    if (server_mode || client_mode)
       throw std::runtime_error("Use the native Conan build for network play.");
-    }
 #endif
+#ifndef SUDO_GAME_TERMINAL
+    if (terminal_mode || !record_path.empty())
+      throw std::runtime_error(
+          "Use a native build for the TUI or match records.");
+#endif
+    if ((local_mode && argc <= 3) ||
+        (server_mode && (argc == 3 || argc == 4))) {
+      const auto seed_argument = server_mode ? 3 : 2;
+      const auto seed = argc > seed_argument
+                            ? parse_number<std::uint32_t>(argv[seed_argument])
+                            : std::random_device{}();
+      sudo_game::SaveMatch save;
+#ifdef SUDO_GAME_TERMINAL
+      std::optional<sudo_game::MatchStorage> storage;
+      if (!record_path.empty()) {
+        storage.emplace(record_path);
+        save = [&](const sudo_game::MatchRecord &record) {
+          storage->save(record);
+        };
+      }
+      auto match = storage ? storage->load_or_create(seed, configuration)
+                           : sudo_game::MatchSession(seed, configuration);
+      if (terminal_mode) {
+        sudo_game::run_local_terminal(match, save);
+        return 0;
+      }
+#else
+      sudo_game::MatchSession match(seed, configuration);
+#endif
+#ifdef SUDO_GAME_NETWORK
+      if (server_mode) {
+        const auto codes =
+            storage ? std::optional{storage->seat_codes()} : std::nullopt;
+        sudo_game::run_server(parse_number<std::uint16_t>(argv[2]), match, save,
+                              codes);
+        return 0;
+      }
+#endif
+      const auto record = match.record();
+      std::cout << sudo_game::title() << ' ' << sudo_game::map_name(record.map)
+                << (record.mode == sudo_game::MatchMode::prototype
+                        ? " prototype\n"
+                    : record.advanced ? " Advanced Setup\n"
+                                      : " Standard Setup\n");
+      sudo_game::run_local(match, record.seed, save);
+      return 0;
+    }
     usage();
     return 1;
   } catch (const std::exception &error) {

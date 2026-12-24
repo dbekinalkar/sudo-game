@@ -1,13 +1,15 @@
 #pragma once
 
+#include "cli.hpp"
+
 #include <cstdint>
 
 namespace sudo_game {
 
-struct MatchConfiguration;
+using SeatCodes = std::array<std::string, 2>;
 
-void run_server(std::uint16_t port, std::uint32_t seed,
-                MatchConfiguration configuration);
+void run_server(std::uint16_t port, MatchSession &match, const SaveMatch &save,
+                const std::optional<SeatCodes> &codes = {});
 void run_client(std::uint16_t port, bool terminal);
 
 }  // namespace sudo_game

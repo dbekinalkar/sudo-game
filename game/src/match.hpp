@@ -481,6 +481,7 @@ struct MatchRecord {
   OutageLayout outage{};
   bool advanced = false;
   DeckKind deck = DeckKind::base;
+  Revision revision = 0;
 };
 
 struct MatchConfiguration {

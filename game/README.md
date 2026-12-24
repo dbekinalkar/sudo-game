@@ -114,7 +114,15 @@ Run this in each of two other terminals:
 ./build/native/build/Debug/sudo_game connect 7777
 ```
 
-The server listens on IPv4 loopback. The first two connections claim seats for the lifetime of the match. Each client receives only its own hand and log projection, and seat 1 has the history controls. Use `view` or `log` to refresh after the other seat acts. Restart the server for a new match or after a seat disconnects. Omitting the seed in either local or server mode chooses one automatically.
+The server listens on IPv4 loopback. The first two connections claim seats for the lifetime of the match. Each client receives only its own hand and log projection, and seat 1 has the history controls. Use `view` or `log` to refresh after the other seat acts. Restart the server for a new match or after a seat disconnects in this mode.
+
+### Saved matches and reconnecting
+
+Prefix a standalone or server command with `--record PATH`. Reuse the path to resume that match, including its seed, configuration, revision, and pending choices. Standalone matches keep undo and redo across restarts.
+
+A recorded server prints two private seat codes. Enter your code when `connect` or `connect-tui` prompts. Keep the codes file beside the match record to preserve the seats across server restarts. Recorded servers disable connected undo and redo so a player cannot rewind the match after seeing a private result. Servers started without `--record` keep the original first-connection seats and host-seat undo policy. The server listens on loopback in either mode.
+
+Run `python3 tests/persistent_match.py build/native/build/Debug/sudo_game` from `game/` to check local resume, reconnect, and server restart. Omitting the seed in either local or server mode chooses one automatically.
 
 ## Editor and formatting
 

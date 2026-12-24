@@ -3,7 +3,7 @@ project(SudoGame LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_library(sudo_game_core STATIC src/battle_effects.cpp src/campus.cpp src/cards.cpp src/casualties.cpp src/game.cpp src/gnu.cpp src/ibm.cpp src/match.cpp src/microsoft.cpp src/standard_setup.cpp src/virus.cpp src/worm.cpp)
+add_library(sudo_game_core STATIC src/battle_effects.cpp src/campus.cpp src/cards.cpp src/casualties.cpp src/game.cpp src/gnu.cpp src/ibm.cpp src/match.cpp src/microsoft.cpp src/record.cpp src/standard_setup.cpp src/virus.cpp src/worm.cpp)
 target_include_directories(sudo_game_core PUBLIC src)
 target_compile_features(sudo_game_core PUBLIC cxx_std_20)
 
@@ -13,7 +13,7 @@ target_link_libraries(sudo_game PRIVATE sudo_game_core)
 if(EMSCRIPTEN)
   set_target_properties(sudo_game PROPERTIES SUFFIX ".html")
 else()
-  target_sources(sudo_game PRIVATE src/tui.cpp)
+  target_sources(sudo_game PRIVATE src/tui.cpp src/storage.cpp)
   target_compile_definitions(sudo_game PRIVATE SUDO_GAME_TERMINAL)
   find_package(asio CONFIG QUIET)
   if(asio_FOUND)

@@ -975,8 +975,9 @@ std::string_view cli_help() {
          "...]\n";
 }
 
-std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
-                           bool controls_history, std::string_view input) {
+static std::string execute_request(MatchSession &match, Seat viewer,
+                                   Revision expected, bool controls_history,
+                                   std::string_view input) {
   const auto &map = match.board_map();
 #ifdef SUDO_GAME_TERMINAL
   if (input == "screen") {
@@ -1433,8 +1434,30 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
          render_view(match.view_for(viewer));
 }
 
-void run_local(std::uint32_t seed, MatchConfiguration configuration) {
-  MatchSession match(seed, configuration);
+std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
+                           bool controls_history, std::string_view input,
+                           const SaveMatch &save) {
+  if (!save || input == "view" || input == "screen" || input == "board" ||
+      input == "log" || input == "market" || input == "jobs" ||
+      input == "help" || input == "discard-pile")
+    return execute_request(match, viewer, expected, controls_history, input);
+
+  const auto previous = match.record();
+  auto response =
+      execute_request(match, viewer, expected, controls_history, input);
+  if (match.revision() != previous.revision) {
+    try {
+      save(match.record());
+    } catch (const std::exception &error) {
+      match = MatchSession::replay(previous).value();
+      return "Match record could not be saved. " + std::string(error.what()) +
+             '\n';
+    }
+  }
+  return response;
+}
+
+void run_local(MatchSession &match, std::uint32_t seed, const SaveMatch &save) {
   auto viewer = match.view_for(Seat::one).active;
   std::cout << "Local two-seat match | Seed: " << seed << '\n'
             << cli_help() << "Use seat 1 or seat 2 to switch the local view.\n"
@@ -1447,7 +1470,8 @@ void run_local(std::uint32_t seed, MatchConfiguration configuration) {
       viewer = input == "seat 1" ? Seat::one : Seat::two;
       std::cout << render_view(match.view_for(viewer));
     } else {
-      std::cout << handle_request(match, viewer, match.revision(), true, input);
+      std::cout << handle_request(match, viewer, match.revision(), true, input,
+                                  save);
     }
   }
 }

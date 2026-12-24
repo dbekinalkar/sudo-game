@@ -107,6 +107,68 @@ def check_local(executable, directory):
         assert "match" in competing.stderr.lower()
 
 
+def check_setup(executable, directory):
+    configured = directory / "configured.sudo"
+    command = [executable, "--record", str(configured), "setup"]
+    choices = (
+        "rules advanced\ndeck automation\nmap firewall\nopponent gnu\n"
+        "seed 4242\nlandmarks 1\n"
+    )
+    setup = subprocess.run(
+        command,
+        input="deck unknown\nlandmarks 1\nstart\n" + choices + "start\nquit\n",
+        text=True,
+        capture_output=True,
+        timeout=3,
+        check=True,
+    )
+    assert "Invalid setup choice" in setup.stdout
+    assert "Choose rules advanced or landmarks 0" in setup.stdout
+    assert "automation deck" in setup.stdout.lower()
+
+    flagged = directory / "flagged.sudo"
+    subprocess.run(
+        [
+            executable, "--record", str(flagged), "--landmarks", "1",
+            "--deck", "automation", "--map", "firewall", "gnu", "4242",
+        ],
+        input="quit\n",
+        text=True,
+        capture_output=True,
+        timeout=3,
+        check=True,
+    )
+    assert configured.read_bytes() == flagged.read_bytes()
+    resumed = subprocess.run(
+        command,
+        input="quit\n",
+        text=True,
+        capture_output=True,
+        timeout=3,
+        check=True,
+    )
+    assert "SUDO match setup" not in resumed.stdout
+    assert configured.read_bytes() == flagged.read_bytes()
+
+    hosted = directory / "hosted-setup.sudo"
+    with ExitStack() as stack:
+        server = Terminal(stack, executable, "--record", str(hosted), "serve-setup", "0")
+        assert "SUDO match setup" in server.read()
+        server.process.stdin.write(choices + "start\n")
+        server.process.stdin.flush()
+        for line in server.process.stdout:
+            if "Listening on " in line:
+                port = line.strip().rsplit(":", 1)[1]
+                break
+        else:
+            raise AssertionError("Configured server exited before listening.")
+        seat_code = server.process.stdout.readline().strip()
+        assert seat_code.startswith("Seat 1 code: ")
+        assert hosted.read_bytes() == flagged.read_bytes()
+        client = connect(stack, executable, port, 1, seat_code.rsplit(" ", 1)[1])
+        assert "landmark" in client.command("view").lower()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
@@ -115,4 +177,5 @@ if __name__ == "__main__":
         directory = Path(temp)
         check_local(executable, directory)
         check_server(executable, directory)
-    print("Local undo/redo and private connected seats survived a restart.")
+        check_setup(executable, directory)
+    print("Setup matched launch flags. Local history and private seats survived a restart.")

@@ -137,14 +137,9 @@ MatchStorage::~MatchStorage() {
 #endif
 }
 
-MatchSession
-MatchStorage::load_or_create(std::uint32_t seed,
-                             MatchConfiguration configuration) const {
-  if (!std::filesystem::exists(path_)) {
-    MatchSession session(seed, configuration);
-    save(session.record());
-    return session;
-  }
+std::optional<MatchSession> MatchStorage::load() const {
+  if (!std::filesystem::exists(path_))
+    return std::nullopt;
   if (!std::filesystem::is_regular_file(path_) ||
       std::filesystem::file_size(path_) > 32 * 1024 * 1024)
     file_error("Invalid match record", path_);
@@ -155,7 +150,7 @@ MatchStorage::load_or_create(std::uint32_t seed,
   auto session = MatchSession::replay(*record);
   if (!session)
     file_error("Cannot replay match record", path_);
-  return std::move(*session);
+  return session;
 }
 
 void MatchStorage::save(const MatchRecord &record) const {

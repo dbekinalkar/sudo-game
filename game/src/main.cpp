@@ -35,13 +35,15 @@ void usage() {
             << "  sudo_game worm [SEED]\n"
             << "  sudo_game virus [SEED]\n";
 #ifdef SUDO_GAME_TERMINAL
-  std::cout << "  sudo_game tui [SEED]\n"
+  std::cout << "  sudo_game setup [SEED]\n"
+            << "  sudo_game tui [SEED]\n"
             << "  sudo_game tui-gnu [SEED]\n"
             << "  sudo_game tui-worm [SEED]\n"
             << "  sudo_game tui-virus [SEED]\n";
 #endif
 #ifdef SUDO_GAME_NETWORK
-  std::cout << "  sudo_game serve PORT [SEED]\n"
+  std::cout << "  sudo_game serve-setup PORT [SEED]\n"
+            << "  sudo_game serve PORT [SEED]\n"
             << "  sudo_game serve-standard PORT [SEED]\n"
             << "  sudo_game serve-gnu PORT [SEED]\n"
             << "  sudo_game serve-worm PORT [SEED]\n"
@@ -124,7 +126,8 @@ int main(int argc, char **argv) {
     }
     auto scenario = advanced ? sudo_game::MatchMode::standard
                              : sudo_game::MatchMode::prototype;
-    if (mode == "standard" || mode == "serve-standard" || mode == "tui")
+    if (mode == "standard" || mode == "serve-standard" || mode == "tui" ||
+        mode == "setup" || mode == "serve-setup")
       scenario = sudo_game::MatchMode::standard;
     else if (mode == "gnu" || mode == "serve-gnu" || mode == "tui-gnu")
       scenario = sudo_game::MatchMode::microsoft_gnu;
@@ -132,16 +135,18 @@ int main(int argc, char **argv) {
       scenario = sudo_game::MatchMode::microsoft_worm;
     else if (mode == "virus" || mode == "serve-virus" || mode == "tui-virus")
       scenario = sudo_game::MatchMode::microsoft_virus;
-    const sudo_game::MatchConfiguration configuration{
-        scenario, map, outage, advanced, deck, landmarks};
-    const bool terminal_mode = mode == "tui" || mode == "tui-gnu" ||
-                               mode == "tui-worm" || mode == "tui-virus";
+    sudo_game::MatchConfiguration configuration{scenario, map,  outage,
+                                                advanced, deck, landmarks};
+    const bool interactive_setup = mode == "setup" || mode == "serve-setup";
+    const bool terminal_mode = mode == "setup" || mode == "tui" ||
+                               mode == "tui-gnu" || mode == "tui-worm" ||
+                               mode == "tui-virus";
     const bool local_mode = mode == "local" || mode == "standard" ||
                             mode == "gnu" || mode == "worm" ||
                             mode == "virus" || terminal_mode;
-    const bool server_mode = mode == "serve" || mode == "serve-standard" ||
-                             mode == "serve-gnu" || mode == "serve-worm" ||
-                             mode == "serve-virus";
+    const bool server_mode = mode == "serve-setup" || mode == "serve" ||
+                             mode == "serve-standard" || mode == "serve-gnu" ||
+                             mode == "serve-worm" || mode == "serve-virus";
     const bool client_mode = mode == "connect" || mode == "connect-tui";
 #ifdef SUDO_GAME_NETWORK
     if (client_mode && argc == 3 && record_path.empty()) {
@@ -161,9 +166,9 @@ int main(int argc, char **argv) {
     if ((local_mode && argc <= 3) ||
         (server_mode && (argc == 3 || argc == 4))) {
       const auto seed_argument = server_mode ? 3 : 2;
-      const auto seed = argc > seed_argument
-                            ? parse_number<std::uint32_t>(argv[seed_argument])
-                            : std::random_device{}();
+      std::optional<std::uint32_t> seed;
+      if (argc > seed_argument)
+        seed = parse_number<std::uint32_t>(argv[seed_argument]);
       sudo_game::SaveMatch save;
 #ifdef SUDO_GAME_TERMINAL
       std::optional<sudo_game::MatchStorage> storage;
@@ -173,14 +178,23 @@ int main(int argc, char **argv) {
           storage->save(record);
         };
       }
-      auto match = storage ? storage->load_or_create(seed, configuration)
-                           : sudo_game::MatchSession(seed, configuration);
+      auto existing = storage ? storage->load() : std::nullopt;
+      if (!existing && interactive_setup &&
+          !sudo_game::configure_terminal_match(configuration, seed))
+        return 0;
+      if (!existing) {
+        existing.emplace(seed ? *seed : std::random_device{}(), configuration);
+        if (storage)
+          storage->save(existing->record());
+      }
+      auto &match = *existing;
       if (terminal_mode) {
         sudo_game::run_local_terminal(match, save);
         return 0;
       }
 #else
-      sudo_game::MatchSession match(seed, configuration);
+      sudo_game::MatchSession match(seed ? *seed : std::random_device{}(),
+                                    configuration);
 #endif
 #ifdef SUDO_GAME_NETWORK
       if (server_mode) {

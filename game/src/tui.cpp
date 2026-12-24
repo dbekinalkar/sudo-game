@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -485,6 +486,115 @@ void run_local_terminal(MatchSession &match, const SaveMatch &save) {
                               save);
       },
       true);
+}
+
+bool configure_terminal_match(MatchConfiguration &configuration,
+                              std::optional<std::uint32_t> &seed) {
+  constexpr std::array matchups{
+      std::pair{"ibm", MatchMode::standard},
+      std::pair{"gnu", MatchMode::microsoft_gnu},
+      std::pair{"worm", MatchMode::microsoft_worm},
+      std::pair{"virus", MatchMode::microsoft_virus},
+  };
+  const auto help = [] {
+    std::cout << "deck base|extensions|automation\n"
+                 "map campus|backbone|switchboard|firewall|partition|outage\n"
+                 "opponent ibm|gnu|worm|virus\n"
+                 "rules standard|advanced  |  landmarks 0|1|2\n"
+                 "seed NUMBER|random  |  outage 10|11 6|8 12|13\n"
+                 "start  help  quit\n";
+  };
+  std::cout << "SUDO match setup\n";
+  help();
+  for (;;) {
+    const auto matchup = std::ranges::find_if(matchups, [&](const auto &item) {
+      return item.second == configuration.mode;
+    });
+    std::cout << "2 players | Microsoft vs. " << matchup->first << " | "
+              << (configuration.advanced ? "Advanced" : "Standard") << " | "
+              << map_name(configuration.map) << " | "
+              << deck_name(configuration.deck) << " deck | "
+              << configuration.landmarks << " landmarks | Seed "
+              << (seed ? std::to_string(*seed) : "random");
+    if (configuration.map == MapKind::outage)
+      std::cout << " | Outage " << configuration.outage.brown << ' '
+                << configuration.outage.dark_green << ' '
+                << configuration.outage.light_green;
+    std::cout << "\nsetup> ";
+
+    std::string input, command, value, extra;
+    if (!std::getline(std::cin, input))
+      return false;
+    std::istringstream fields{input};
+    if (!(fields >> command))
+      continue;
+    if (command == "quit" && !(fields >> extra))
+      return false;
+    if (command == "help" && !(fields >> extra)) {
+      help();
+      continue;
+    }
+    if (command == "start" && !(fields >> extra)) {
+      if (!configuration.landmarks || configuration.advanced)
+        return true;
+      std::cout << "Choose rules advanced or landmarks 0.\n";
+      continue;
+    }
+    if (command == "outage") {
+      OutageLayout layout;
+      if (configuration.map == MapKind::outage &&
+          fields >> layout.brown >> layout.dark_green >> layout.light_green &&
+          !(fields >> extra) && layout.valid()) {
+        configuration.outage = layout;
+      } else {
+        std::cout << "Choose map outage, then enter outage 10|11 6|8 12|13.\n";
+      }
+      continue;
+    }
+    if (!(fields >> value) || fields >> extra) {
+      std::cout << "Enter help for setup commands.\n";
+      continue;
+    }
+    if (command == "deck") {
+      if (const auto deck = parse_deck_kind(value)) {
+        configuration.deck = *deck;
+        continue;
+      }
+    } else if (command == "map") {
+      if (const auto map = parse_map_kind(value)) {
+        configuration.map = *map;
+        continue;
+      }
+    } else if (command == "opponent") {
+      const auto match = std::ranges::find_if(
+          matchups, [&](const auto &item) { return item.first == value; });
+      if (match != matchups.end()) {
+        configuration.mode = match->second;
+        continue;
+      }
+    } else if (command == "rules" &&
+               (value == "standard" || value == "advanced")) {
+      configuration.advanced = value == "advanced";
+      continue;
+    } else if (command == "landmarks" && value.size() == 1 && value[0] >= '0' &&
+               value[0] <= '2') {
+      configuration.landmarks = static_cast<std::size_t>(value[0] - '0');
+      continue;
+    } else if (command == "seed") {
+      if (value == "random") {
+        seed.reset();
+        continue;
+      }
+      std::uint32_t number{};
+      const auto end = value.data() + value.size();
+      const auto [parsed, error] = std::from_chars(value.data(), end, number);
+      if (error == std::errc{} && parsed == end) {
+        seed = number;
+        continue;
+      }
+    }
+    std::cout << "Invalid setup choice. Enter help for available choices.\n";
+  }
 }
 
 }  // namespace sudo_game

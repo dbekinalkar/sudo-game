@@ -15,8 +15,7 @@ public:
   MatchStorage(const MatchStorage &) = delete;
   MatchStorage &operator=(const MatchStorage &) = delete;
 
-  MatchSession load_or_create(std::uint32_t seed,
-                              MatchConfiguration configuration) const;
+  std::optional<MatchSession> load() const;
   void save(const MatchRecord &record) const;
   std::array<std::string, 2> seat_codes() const;
 

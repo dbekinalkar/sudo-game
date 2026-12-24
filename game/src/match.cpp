@@ -35,7 +35,8 @@ constexpr std::uint32_t fixed_maps_record_version = 23;
 constexpr std::uint32_t outage_record_version = 24;
 constexpr std::uint32_t advanced_record_version = 25;
 constexpr std::uint32_t deck_record_version = 26;
-constexpr std::uint32_t record_version = 27;
+constexpr std::uint32_t landmark_record_version = 27;
+constexpr std::uint32_t record_version = 28;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -433,10 +434,13 @@ void MatchSession::Frame::start_turn() {
                     .actor = state.active,
                     .card = {},
                     .phase = Phase::init});
-  if (state.timed_effects &&
-      has_effect(state.active, Effect::data_synchronization)) {
-    state.turn->phase_offer = Effect::data_synchronization;
-    return;
+  resolve_backbone_telemetry();
+  for (const auto effect :
+       {Effect::data_synchronization, Effect::zero_day, Effect::data_broker}) {
+    if (has_effect(state.active, effect)) {
+      state.turn->phase_offer = effect;
+      return;
+    }
   }
   finish_init_start();
 }
@@ -502,6 +506,7 @@ void MatchSession::Frame::finish_init_start() {
 CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
   if (state.turn->phase_offer)
     return std::holds_alternative<UseEffect>(command) ||
+                   std::holds_alternative<ChooseEffectCards>(command) ||
                    std::holds_alternative<EndTurn>(command)
                ? CommandStatus::accepted
                : CommandStatus::wrong_phase;
@@ -672,7 +677,12 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
 
 void MatchSession::Frame::close_phase_offer() {
   const auto phase = state.turn->phase;
+  const auto effect = state.turn->phase_offer;
   state.turn->phase_offer.reset();
+  if (effect == Effect::interrupt_handler) {
+    draw_sync_cards(std::exchange(state.sync_draws_offered, 0));
+    return;
+  }
   if (phase == Phase::init)
     finish_init_start();
   if (phase == Phase::sync &&
@@ -715,11 +725,16 @@ void MatchSession::Frame::finish_sync_start() {
         tracks[static_cast<std::size_t>(ServiceType::windows_update)];
     draws += (uncovered > 2) + (uncovered > 4);
   }
-  for (std::size_t draw_count = 0;
-       !state.winner && draw_count < draws && !state.deck.empty();
-       ++draw_count) {
-    draw(state.active);
+  if (!state.winner && !state.deck.empty() &&
+      has_effect(state.active, Effect::interrupt_handler) &&
+      std::ranges::any_of(state.discard, [](CardId card) {
+        return card_by_id(card).face.interrupt;
+      })) {
+    state.sync_draws_offered = draws;
+    state.turn->phase_offer = Effect::interrupt_handler;
+    return;
   }
+  draw_sync_cards(draws);
 }
 
 CommandStatus MatchSession::Frame::compile(Seat actor,
@@ -754,6 +769,14 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     case Effect::compute_exploit:
     case Effect::storage_exploit:
     case Effect::network_exploit:
+      break;
+    case Effect::zero_day:
+    case Effect::data_broker:
+    case Effect::peer_exchange:
+    case Effect::backbone_telemetry:
+    case Effect::interrupt_handler:
+      if (!state.additional_deck_effects)
+        return CommandStatus::invalid_effect;
       break;
     case Effect::data_synchronization:
     case Effect::process_migration:
@@ -924,6 +947,10 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     events.push_back({EventKind::private_card, actor, shown, viewer});
   };
   switch (effect) {
+  case Effect::peer_exchange:
+    if (command.node || command.move)
+      return CommandStatus::invalid_effect;
+    return begin_exchange(actor, *card);
   case Effect::data_synchronization:
     if (state.turn->phase_offer != effect || command.node || state.deck.empty())
       return CommandStatus::invalid_effect;
@@ -1079,6 +1106,7 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     initial.state.persistent_battle_effects =
         version >= battle_effect_record_version;
     initial.state.immediate_effects = version >= immediate_record_version;
+    initial.state.additional_deck_effects = version >= record_version;
   }
   for (const auto &card : two_player_deck(deck)) {
     initial.state.deck.push_back(card.id);
@@ -1122,6 +1150,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
                              : std::vector<RestorePrompt>{},
       state.damage ? state.damage->prompt : std::nullopt,
       state.after_roll ? std::optional{state.after_roll->prompt} : std::nullopt,
+      state.exchange_giver,
       state.scores,
       state.winner,
       state.module_market,
@@ -1152,8 +1181,9 @@ PlayerView MatchSession::view_for(Seat viewer) const {
   if (!state.discard.empty()) {
     view.top_discard = card_by_id(state.discard.back()).face;
   }
-  if (view.worm && view.worm->setup &&
-      view.worm->setup->profile == WormProfile::recycler) {
+  if ((view.worm && view.worm->setup &&
+       view.worm->setup->profile == WormProfile::recycler) ||
+      (view.turn && view.turn->phase_offer == Effect::interrupt_handler)) {
     for (const auto card : state.discard)
       view.public_discards.push_back(card_by_id(card));
   }
@@ -1230,6 +1260,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *cold_start = std::get_if<ColdStart>(&command);
   const auto *ibm_operator = std::get_if<ChooseIbmOperator>(&command);
   const auto *use_effect = std::get_if<UseEffect>(&command);
+  const auto *effect_cards = std::get_if<ChooseEffectCards>(&command);
+  const auto *gift = std::get_if<ExchangeGift>(&command);
   const auto *commit = std::get_if<CommitCode>(&command);
   const auto *distribute = std::get_if<Distribute>(&command);
   const auto *install = std::get_if<CleanInstall>(&command);
@@ -1283,7 +1315,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::wrong_phase;
   if (licenses && !current.state.turn)
     return CommandStatus::wrong_phase;
-  if (use_effect && (!current.state.turn || !current.state.base_effects))
+  if ((use_effect || effect_cards) &&
+      (!current.state.turn || !current.state.base_effects))
     return CommandStatus::invalid_effect;
   if ((submit_job || run_job || cold_start || ibm_operator) &&
       (!current.state.turn || !current.state.ibm_queue || actor != Seat::two))
@@ -1313,6 +1346,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (!worm_damage || actor != Seat::two)
       return CommandStatus::worm_damage_required;
   } else if (worm_damage) {
+    return CommandStatus::wrong_phase;
+  } else if (current.state.exchange_giver) {
+    if (!gift || actor != current.state.exchange_giver)
+      return CommandStatus::exchange_gift_required;
+  } else if (gift) {
     return CommandStatus::wrong_phase;
   } else if (current.state.storage_hub) {
     const auto responder = current.state.storage_hub->prompt.responder;
@@ -1371,8 +1409,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (actor != current.state.active) {
     return CommandStatus::wrong_turn;
   }
-  if (current.state.turn && !storage_hub && !storage_order && !copyleft &&
-      !trim_repo && !gnu_order && !worm_damage) {
+  if (current.state.turn && !gift && !storage_hub && !storage_order &&
+      !copyleft && !trim_repo && !gnu_order && !worm_damage) {
     const auto status = current.check_phase(command);
     if (status != CommandStatus::accepted)
       return status;
@@ -1461,8 +1499,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
                                 : next.order_battle_effects(*effect_order);
     if (status != CommandStatus::accepted)
       return status;
-  } else if (use_effect) {
-    const auto status = next.use_effect(actor, *use_effect);
+  } else if (use_effect || effect_cards || gift) {
+    const auto status = use_effect ? next.use_effect(actor, *use_effect)
+                        : effect_cards
+                            ? next.choose_effect_cards(actor, *effect_cards)
+                            : next.exchange_gift(actor, *gift);
     if (status != CommandStatus::accepted)
       return status;
   } else if (casualties) {
@@ -1645,6 +1686,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != outage_record_version &&
        record.version != advanced_record_version &&
        record.version != deck_record_version &&
+       record.version != landmark_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||
@@ -1673,7 +1715,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        (record.version < deck_record_version ||
         static_cast<std::size_t>(record.deck) >
             static_cast<std::size_t>(DeckKind::automation))) ||
-      (record.landmarks && (record.version < record_version ||
+      (record.landmarks && (record.version < landmark_record_version ||
                             !record.advanced || record.landmarks > 2)) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;

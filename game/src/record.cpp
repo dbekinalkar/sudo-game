@@ -85,6 +85,8 @@ FIELDS(PlaceLandmark, v.node)
 FIELDS(UseLandmark, v.kind, v.cards, v.target)
 FIELDS(ChooseStorageHub, v.place)
 FIELDS(OrderStorageHub, v.first)
+FIELDS(ChooseEffectCards, v.effect, v.cards)
+FIELDS(ExchangeGift, v.card)
 #undef FIELDS
 
 template <bool Reading> class RecordStream {

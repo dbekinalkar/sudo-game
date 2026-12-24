@@ -2143,3 +2143,110 @@ TEST_CASE(
   REQUIRE(replay);
   CHECK(replay->view_for(actor) == match.view_for(actor));
 }
+
+TEST_CASE("Firewall keeps its closed links as region boundaries and scores "
+          "opening links and controlling Relay") {
+  MatchSession match(42, MatchMode::standard, MapKind::firewall);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(submit(seat, command) == CommandStatus::accepted);
+  };
+  const auto map = match.board_map();
+  const auto n = [&](std::string_view name) { return *map.find_node(name); };
+  const auto first = n("1");
+  const auto enemy = n("3");
+  const auto eight = n("8");
+  const auto nine = n("9");
+  const auto relay = n("10");
+  const auto eleven = n("11");
+  CHECK(map.relay == relay);
+  CHECK_FALSE(map.link_is_open(eight, nine));
+  CHECK(map.adjacent(RegionId::f1, RegionId::f6));
+  play(Seat::one, SetupCommand{MicrosoftSetup{first, {eight, first, nine}}});
+  play(Seat::two, SetupCommand{IbmSetup{enemy, IbmOperator::compiler}});
+  play(Seat::one, EndTurn{});
+
+  const auto card = match.view_for(Seat::one).hand.front().id;
+  CHECK(submit(Seat::one, MoveProcesses{eight, nine, 1}) ==
+        CommandStatus::move_requires_link);
+  play(Seat::one, OpenLink{eight, nine, card});
+  CHECK(match.board_map().link_is_open(eight, nine));
+  CHECK(match.view_for(Seat::one).scores[0] == 1);
+  CHECK(submit(Seat::one, OpenLink{n("6"), eleven, card}) ==
+        CommandStatus::invalid_open_link);
+  play(Seat::one, MoveProcesses{eight, nine, 1});
+  CHECK(match.view_for(Seat::one).turn->actions_spent == 1);
+  play(Seat::one, EndTurn{});
+  play(Seat::one, EndTurn{});
+  CHECK(match.view_for(Seat::one).scores[0] == 2);
+  const auto replay = MatchSession::replay(match.record());
+  REQUIRE(replay);
+  CHECK(replay->view_for(Seat::one) == match.view_for(Seat::one));
+}
+
+TEST_CASE("Switchboard Shuttle carries the token beyond ordinary links and "
+          "draws privately once per turn") {
+  MatchSession match(42, MatchMode::prototype, MapKind::switchboard);
+  const auto start = match.view_for(Seat::one);
+  const auto from = *start.map.find_node("1");
+  const auto to = *start.map.find_node("11");
+  const auto next = *start.map.find_node("10");
+  CHECK(start.map.opposite_corner(from) == start.map.find_node("2"));
+  CHECK(start.map.adjacent(RegionId::f9, RegionId::f1));
+  CHECK_FALSE(start.map.link_is_open(from, to));
+  REQUIRE(match.submit(Seat::one, match.revision(),
+                       MoveProcesses{from, to, 1, true}) ==
+          CommandStatus::accepted);
+  const auto moved = match.view_for(Seat::one);
+  CHECK(moved.map.shuttle == to);
+  CHECK(moved.hand.size() == start.hand.size() + 1);
+  CHECK(match.log_for(Seat::one).back().card.has_value());
+  CHECK_FALSE(match.log_for(Seat::two).back().card);
+  CHECK(match.submit(Seat::one, match.revision(),
+                     MoveProcesses{to, next, 1, true}) ==
+        CommandStatus::move_requires_link);
+}
+
+TEST_CASE("Partition crossings are disjoint movement links") {
+  MatchSession match(42, MatchMode::prototype, MapKind::partition);
+  const auto map = match.board_map();
+  const auto n = [&](std::string_view name) { return *map.find_node(name); };
+  CHECK(map.link_is_open(n("6"), n("10")));
+  CHECK(map.link_is_open(n("7"), n("9")));
+  CHECK(map.link_is_open(n("11"), n("12")));
+  CHECK_FALSE(map.link_is_open(n("6"), n("11")));
+  CHECK_FALSE(map.find_node("X"));
+  CHECK_FALSE(
+      map.adjacent(RegionId::f2, static_cast<NodeId>(campus_node_count + 1)));
+}
+
+TEST_CASE("Outage routes through open overlay arms and preserves four hosts") {
+  const OutageLayout layout{11, 8, 13};
+  MatchSession match(42, MatchMode::prototype, MapKind::outage, layout);
+  const auto view = match.view_for(Seat::one);
+  const auto &map = view.map;
+  CHECK_FALSE(map.find_node("11"));
+  CHECK_FALSE(map.find_node("8"));
+  CHECK_FALSE(map.find_node("13"));
+  const auto n = [&](std::string_view name) { return *map.find_node(name); };
+  CHECK(map.link_is_open(n("1"), n("14")));
+  CHECK_FALSE(map.link_is_open(n("1"), n("15")));
+  CHECK(map.link_is_open(n("3"), n("9")));
+  CHECK(map.link_is_open(n("3"), n("12")));
+  CHECK(map.link_is_open(n("12"), n("14")));
+  CHECK(map.node(n("6")).abandoned_host);
+  CHECK(map.node(n("12")).abandoned_host);
+  CHECK(map.node(n("14")).abandoned_host);
+  CHECK(map.node(n("15")).abandoned_host);
+  CHECK(std::ranges::count(map.nodes, true, &CampusNode::abandoned_host) == 4);
+  CHECK(match.record().outage == layout);
+  const auto replay = MatchSession::replay(match.record());
+  REQUIRE(replay);
+  CHECK(replay->view_for(Seat::one) == view);
+
+  auto invalid = match.record();
+  invalid.outage.brown = 6;
+  CHECK_FALSE(MatchSession::replay(invalid));
+}

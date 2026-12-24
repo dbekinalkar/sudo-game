@@ -29,7 +29,9 @@ constexpr std::uint32_t worm_setup_record_version = 18;
 constexpr std::uint32_t worm_combat_record_version = 19;
 constexpr std::uint32_t worm_action_record_version = 20;
 constexpr std::uint32_t virus_record_version = 21;
-constexpr std::uint32_t record_version = 22;
+constexpr std::uint32_t backbone_record_version = 22;
+constexpr std::uint32_t fixed_maps_record_version = 23;
+constexpr std::uint32_t record_version = 24;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -79,7 +81,12 @@ void MatchSession::Frame::draw(Seat actor) {
 CommandStatus
 MatchSession::Frame::validate_move(Seat actor,
                                    const MoveProcesses &command) const {
-  if (!state.map.link_is_open(command.from, command.to)) {
+  const bool linked = command.shuttle
+                          ? !state.used_shuttle &&
+                                state.map.shuttle == command.from &&
+                                state.map.shuttle_can_reach(command.to)
+                          : state.map.link_is_open(command.from, command.to);
+  if (!linked) {
     return CommandStatus::move_requires_link;
   }
   const auto player = seat_index(actor);
@@ -106,6 +113,12 @@ CommandStatus MatchSession::Frame::move(Seat actor,
   origin.processes[player] -= command.count;
   destination.processes[player] += command.count;
   events.push_back({EventKind::moved, actor, {}, {}, command});
+  if (command.shuttle) {
+    state.map.shuttle = command.to;
+    state.used_shuttle = true;
+    if (!state.deck.empty())
+      draw(actor);
+  }
   if (state.gnu_copyleft && state.gnu && actor == Seat::one &&
       state.gnu->adopted[node_index(command.to)])
     queue_copyleft(command.to);
@@ -128,6 +141,38 @@ bool MatchSession::Frame::can_start_battle(Seat actor, NodeId node) const {
   return enemy_tokens || enemy_adoption ||
          (actor == Seat::one && worm_at(node)) ||
          state.board[index].occupied_by(opponent(actor));
+}
+
+CommandStatus MatchSession::Frame::open_link(Seat actor,
+                                             const OpenLink &command) {
+  if (state.opened_link_this_turn ||
+      !state.map.open_link(command.from, command.to))
+    return CommandStatus::invalid_open_link;
+  const auto present = [&](NodeId node) {
+    const auto index = node_index(node);
+    if (actor == Seat::one)
+      return microsoft_present(node);
+    return state.board[index].occupied_by(actor) || worm_at(node) ||
+           (state.gnu && state.gnu->adopted[index]);
+  };
+  if (!present(command.from) && !present(command.to))
+    return CommandStatus::invalid_open_link;
+  auto &hand = state.hands[seat_index(actor)];
+  const auto card = std::ranges::find(hand, command.card);
+  if (card == hand.end())
+    return CommandStatus::card_not_in_hand;
+  discard_card(*card);
+  events.push_back({.kind = EventKind::link_opened,
+                    .actor = actor,
+                    .card = *card,
+                    .move = MoveProcesses{command.from, command.to, 0}});
+  hand.erase(card);
+  refill_deck();
+  state.opened_link_this_turn = true;
+  std::array<std::size_t, 2> points{};
+  points[seat_index(actor)] = 1;
+  score(points);
+  return CommandStatus::accepted;
 }
 
 CommandStatus MatchSession::Frame::start_battle(Seat actor, NodeId node) {
@@ -325,6 +370,8 @@ void MatchSession::Frame::refresh_services(Seat actor) {
 }
 
 void MatchSession::Frame::start_turn() {
+  state.opened_link_this_turn = false;
+  state.used_shuttle = false;
   state.turn = StandardTurn{};
   state.used_effects[seat_index(state.active)].clear();
   refresh_services(state.active);
@@ -413,6 +460,9 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
     return CommandStatus::accepted;
   }
   const auto &turn = *state.turn;
+  if (std::holds_alternative<OpenLink>(command))
+    return turn.phase == Phase::run ? CommandStatus::accepted
+                                    : CommandStatus::wrong_phase;
   if (state.gnu && state.active == Seat::two)
     return check_gnu_phase(command);
   if (state.worm && state.active == Seat::two)
@@ -508,6 +558,19 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
     }
     if (state.hands[seat_index(state.active)].size() > hand_limit)
       return CommandStatus::hand_limit;
+    if (state.map.relay && state.board[node_index(*state.map.relay)].ruler(
+                               state.ibm_queue.has_value()) == state.active) {
+      std::array<std::size_t, 2> points{};
+      points[seat_index(state.active)] = 1;
+      events.push_back({.kind = EventKind::relay_scored,
+                        .actor = state.active,
+                        .card = {},
+                        .battle_node = state.map.relay,
+                        .amount = 1});
+      score(points);
+      if (state.winner)
+        return CommandStatus::accepted;
+    }
     state.active = opponent(state.active);
     start_turn();
     return CommandStatus::accepted;
@@ -842,16 +905,17 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
   }
 }
 
-MatchSession::MatchSession(std::uint32_t seed, MatchMode mode, MapKind map)
-    : MatchSession(seed, record_version, mode, map) {
+MatchSession::MatchSession(std::uint32_t seed, MatchMode mode, MapKind map,
+                           OutageLayout outage)
+    : MatchSession(seed, record_version, mode, map, outage) {
 }
 
 MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
-                           MatchMode mode, MapKind map)
-    : version_(version), seed_(seed), mode_(mode), map_(map) {
+                           MatchMode mode, MapKind map, OutageLayout outage)
+    : version_(version), seed_(seed), mode_(mode), map_(map), outage_(outage) {
   Frame initial{{}, std::mt19937{seed}, {}, {}};
   const bool with_services = version >= infrastructure_record_version;
-  initial.state.map = BoardMap(map, initial.random);
+  initial.state.map = BoardMap(map, initial.random, outage);
   initial.state.board = starting_board(initial.state.map, with_services,
                                        mode == MatchMode::prototype);
   if (with_services) {
@@ -1007,6 +1071,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::match_finished;
   }
   const auto *setup = std::get_if<SetupCommand>(&command);
+  const auto *open_link = std::get_if<OpenLink>(&command);
   const auto *admin = std::get_if<RunAsAdministrator>(&command);
   const auto *march = std::get_if<March>(&command);
   const auto *discard = std::get_if<DiscardCard>(&command);
@@ -1039,6 +1104,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       current.state.standard ? current.state.standard->waiting : std::nullopt;
   if (waiting && !setup)
     return CommandStatus::setup_required;
+  if (open_link && !current.state.turn)
+    return CommandStatus::wrong_phase;
   if (setup && !waiting)
     return CommandStatus::invalid_setup;
   if (setup && !std::holds_alternative<MicrosoftSetup>(*setup)) {
@@ -1170,6 +1237,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     } else if (!state.standard->waiting) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
+  } else if (open_link) {
+    const auto status = next.open_link(actor, *open_link);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (worm_action || virus_action) {
     const auto status = worm_action ? next.worm_action(*worm_action)
                                     : next.virus_action(*virus_action);
@@ -1312,6 +1383,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     }
     state.active = opponent(actor);
     state.drew_this_turn = false;
+    state.used_shuttle = false;
     next.refresh_services(state.active);
     next.events.push_back({EventKind::turn_started, state.active, {}});
   }
@@ -1352,7 +1424,7 @@ CommandStatus MatchSession::redo(Revision expected) {
 }
 
 MatchRecord MatchSession::record() const {
-  MatchRecord result{version_, seed_, {}, cursor_, mode_, map_};
+  MatchRecord result{version_, seed_, {}, cursor_, mode_, map_, outage_};
   for (std::size_t index = 1; index < frames_.size(); ++index) {
     result.commands.push_back(*frames_[index].play);
   }
@@ -1382,6 +1454,8 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != worm_combat_record_version &&
        record.version != worm_action_record_version &&
        record.version != virus_record_version &&
+       record.version != backbone_record_version &&
+       record.version != fixed_maps_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||
@@ -1396,12 +1470,19 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.mode != MatchMode::microsoft_gnu &&
        record.mode != MatchMode::microsoft_worm &&
        record.mode != MatchMode::microsoft_virus) ||
-      (record.map != MapKind::campus &&
-       (record.map != MapKind::backbone || record.version < record_version)) ||
+      (record.map == MapKind::backbone &&
+       record.version < backbone_record_version) ||
+      (record.map != MapKind::campus && record.map != MapKind::backbone &&
+       record.version < fixed_maps_record_version) ||
+      (record.map == MapKind::outage &&
+       (record.version < record_version || !record.outage.valid())) ||
+      static_cast<std::size_t>(record.map) >
+          static_cast<std::size_t>(MapKind::outage) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;
   }
-  MatchSession session{record.seed, record.version, record.mode, record.map};
+  MatchSession session{record.seed, record.version, record.mode, record.map,
+                       record.outage};
   for (const auto &play : record.commands) {
     if ((card_only && std::holds_alternative<MoveProcesses>(play.command)) ||
         (pre_battle &&

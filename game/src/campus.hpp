@@ -8,13 +8,28 @@
 #include <span>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace sudo_game {
 
 enum class NodeId { a1, a2, a3, b1, b2, b3, b4, c1, c2, d1, d2, d3, count };
 enum class RegionId { f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, count };
 using CampusLocation = std::variant<NodeId, RegionId>;
-enum class MapKind { campus, backbone };
+enum class MapKind {
+  campus,
+  backbone,
+  switchboard,
+  firewall,
+  partition,
+  outage
+};
+struct OutageLayout {
+  int brown = 10;
+  int dark_green = 6;
+  int light_green = 12;
+  bool valid() const;
+  bool operator==(const OutageLayout &) const = default;
+};
 
 constexpr std::size_t node_index(NodeId node) {
   return static_cast<std::size_t>(node);
@@ -67,23 +82,37 @@ struct CampusNode {
 struct CampusLink {
   NodeId first;
   NodeId second;
+  bool initially_closed = false;
+  bool operator==(const CampusLink &) const = default;
 };
 
 struct BoardMap {
   BoardMap();
-  BoardMap(MapKind kind, std::mt19937 &random);
+  BoardMap(MapKind kind, std::mt19937 &random, OutageLayout outage = {});
 
   MapKind kind = MapKind::campus;
   std::array<CampusNode, campus_node_count> nodes;
+  std::array<bool, 24> opened_links{};
+  std::optional<NodeId> relay;
+  std::optional<NodeId> shuttle;
+  std::vector<CampusLink> outage_links;
+  std::array<std::array<NodeId, 6>, 7> outage_regions{};
   const CampusNode &node(NodeId id) const;
   std::optional<NodeId> find_node(std::string_view name) const;
   std::optional<NodeId> opposite_corner(NodeId id) const;
   std::span<const CampusLink> links() const;
   bool link_is_open(NodeId from, NodeId to) const;
+  bool open_link(NodeId from, NodeId to);
+  bool shuttle_can_reach(NodeId to) const;
   std::optional<RegionId> find_region(std::string_view name) const;
   std::string_view location_name(CampusLocation location) const;
   bool adjacent(CampusLocation from, CampusLocation to) const;
   bool operator==(const BoardMap &) const = default;
+
+private:
+  void
+  setup_outage(OutageLayout outage,
+               const std::array<std::string_view, campus_node_count> &suits);
 };
 
 std::optional<MapKind> parse_map_kind(std::string_view name);

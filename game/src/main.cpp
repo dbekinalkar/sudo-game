@@ -26,10 +26,10 @@ template <typename Number> Number parse_number(std::string_view text) {
 }
 
 void usage() {
-  std::cout
-      << "Usage (prefix local or server modes with --map campus|backbone):\n"
-      << "  sudo_game [local [SEED]]\n"
-      << "  sudo_game standard [SEED]\n";
+  std::cout << "Usage (prefix local or server modes with --map "
+               "campus|backbone|switchboard|firewall|partition|outage):\n"
+            << "  sudo_game [local [SEED]]\n"
+            << "  sudo_game standard [SEED]\n";
   std::cout << "  sudo_game gnu [SEED]\n"
             << "  sudo_game worm [SEED]\n"
             << "  sudo_game virus [SEED]\n";
@@ -55,15 +55,34 @@ void usage() {
 int main(int argc, char **argv) {
   try {
     auto map = sudo_game::MapKind::campus;
-    if (argc > 1 && std::string_view(argv[1]) == "--map") {
-      if (argc < 3)
-        throw std::invalid_argument("Choose --map campus or --map backbone.");
-      const auto selected = sudo_game::parse_map_kind(argv[2]);
-      if (!selected)
-        throw std::invalid_argument("Choose --map campus or --map backbone.");
-      map = *selected;
-      argv += 2;
-      argc -= 2;
+    sudo_game::OutageLayout outage{};
+    while (argc > 1) {
+      const std::string_view option = argv[1];
+      if (option == "--map") {
+        if (argc < 3)
+          throw std::invalid_argument(
+              "Choose a supported map. Enter --help for names.");
+        const auto selected = sudo_game::parse_map_kind(argv[2]);
+        if (!selected)
+          throw std::invalid_argument(
+              "Choose a supported map. Enter --help for names.");
+        map = *selected;
+        argv += 2;
+        argc -= 2;
+      } else if (option == "--outage") {
+        if (argc < 5)
+          throw std::invalid_argument(
+              "Usage: --outage BROWN DARK_GREEN LIGHT_GREEN");
+        outage = {parse_number<int>(argv[2]), parse_number<int>(argv[3]),
+                  parse_number<int>(argv[4])};
+        if (!outage.valid())
+          throw std::invalid_argument(
+              "Choose Outage overlay sites 10|11 6|8 12|13.");
+        argv += 4;
+        argc -= 4;
+      } else {
+        break;
+      }
     }
     const std::string_view mode = argc > 1 ? argv[1] : "local";
     if (mode == "--help") {
@@ -86,7 +105,7 @@ int main(int argc, char **argv) {
       sudo_game::run_local_terminal(argc == 3
                                         ? parse_number<std::uint32_t>(argv[2])
                                         : std::random_device{}(),
-                                    scenario, map);
+                                    scenario, map, outage);
       return 0;
     }
 #endif
@@ -99,7 +118,7 @@ int main(int argc, char **argv) {
                         : " prototype\n");
       sudo_game::run_local(argc == 3 ? parse_number<std::uint32_t>(argv[2])
                                      : std::random_device{}(),
-                           scenario, map);
+                           scenario, map, outage);
       return 0;
     }
 #ifdef SUDO_GAME_NETWORK
@@ -109,7 +128,7 @@ int main(int argc, char **argv) {
       sudo_game::run_server(parse_number<std::uint16_t>(argv[2]),
                             argc == 4 ? parse_number<std::uint32_t>(argv[3])
                                       : std::random_device{}(),
-                            scenario, map);
+                            scenario, map, outage);
       return 0;
     }
     if ((mode == "connect" || mode == "connect-tui") && argc == 3) {

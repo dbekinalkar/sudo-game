@@ -291,6 +291,8 @@ std::string render_board(const PlayerView &view) {
     out << node.name << ' ' << node.suit << " | " << processes[0] << " / "
         << processes[1] << " |";
     for (const auto &link : view.map.links()) {
+      if (!view.map.link_is_open(link.first, link.second))
+        continue;
       if (link.first == node.id) {
         out << ' ' << view.map.node(link.second).name;
       } else if (link.second == node.id) {
@@ -327,6 +329,19 @@ std::string render_board(const PlayerView &view) {
           << (view.gnu->activated[node_index(node.id)] ? " (used)" : "");
     if (view.worm && view.worm->pawn == CampusLocation{node.id})
       out << " | Worm";
+    if (view.map.relay == node.id)
+      out << " | Relay Tower";
+    if (view.map.shuttle == node.id)
+      out << " | Shuttle";
+    out << '\n';
+  }
+  if (view.map.kind == MapKind::firewall) {
+    out << "Closed links:";
+    for (const auto &link : view.map.links()) {
+      if (!view.map.link_is_open(link.first, link.second))
+        out << ' ' << view.map.node(link.first).name << '-'
+            << view.map.node(link.second).name;
+    }
     out << '\n';
   }
   return out.str();
@@ -466,8 +481,11 @@ std::optional<RunIbmJob> parse_run_job(std::string_view input,
   std::getline(fields, args);
   if (const auto node = map.find_node(args))
     return RunIbmJob{ordinal - 1, node, {}};
-  std::istringstream movement{args};
-  const auto move = read_move(movement, map);
+  const bool shuttle = args.starts_with("shuttle ");
+  std::istringstream movement{shuttle ? args.substr(8) : args};
+  auto move = read_move(movement, map);
+  if (move)
+    move->shuttle = shuttle;
   if (!move || movement >> extra)
     return std::nullopt;
   return RunIbmJob{ordinal - 1, {}, move};
@@ -770,6 +788,16 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
       out << "Worm removed a Microsoft piece at "
           << map.node(*entry.battle_node).name;
       break;
+    case EventKind::link_opened:
+      out << "Seat " << seat_number(*entry.actor) << " opened "
+          << map.node(entry.move->from).name << '-'
+          << map.node(entry.move->to).name << " by spending ";
+      write_card(out, *entry.card);
+      break;
+    case EventKind::relay_scored:
+      out << "Seat " << seat_number(*entry.actor)
+          << " scored one point at the Relay Tower";
+      break;
     case EventKind::virus_targeted:
       out << "Virus targeted " << virus_suit_name(*entry.target)
           << (entry.amount ? " (Exposed)" : "");
@@ -875,6 +903,9 @@ std::string_view status_message(CommandStatus status) {
     return "Choose a valid Worm action, module and destination.";
   case CommandStatus::worm_damage_required:
     return "Worm must choose the requested number of undamaged modules.";
+  case CommandStatus::invalid_open_link:
+    return "Spend a card to open one closed link per Run where you have a "
+           "piece.";
   case CommandStatus::invalid_virus_action:
     return "Choose a legal Virus target, card, and Sample payment.";
   case CommandStatus::worm_trim_required:
@@ -979,6 +1010,25 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
              "CORNER OPERATOR or setup-gnu or setup-worm PROFILE REGION\n";
     }
     status = match.submit(viewer, expected, *setup);
+  } else if (input.starts_with("open-link ")) {
+    std::istringstream fields{std::string(input.substr(10))};
+    std::string first, second, id, extra;
+    if (!(fields >> first >> second >> id) || fields >> extra)
+      return "Usage: open-link FROM TO CARD_ID\n";
+    const auto from = map.find_node(first);
+    const auto to = map.find_node(second);
+    const auto card = parse_card_id(id);
+    if (!from || !to || !card)
+      return "Usage: open-link FROM TO CARD_ID\n";
+    status = match.submit(viewer, expected, OpenLink{*from, *to, *card});
+  } else if (input.starts_with("shuttle ")) {
+    std::istringstream fields{std::string(input.substr(8))};
+    auto move = read_move(fields, map);
+    std::string extra;
+    if (!move || fields >> extra)
+      return "Usage: shuttle FROM TO COUNT\n";
+    move->shuttle = true;
+    status = match.submit(viewer, expected, *move);
   } else if (input.starts_with("virus-score ") || input.starts_with("store ") ||
              input.starts_with("infect ") || input.starts_with("replicate ")) {
     const auto split = input.find(' ');
@@ -1352,8 +1402,9 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
          render_view(match.view_for(viewer));
 }
 
-void run_local(std::uint32_t seed, MatchMode mode, MapKind map) {
-  MatchSession match(seed, mode, map);
+void run_local(std::uint32_t seed, MatchMode mode, MapKind map,
+               OutageLayout outage) {
+  MatchSession match(seed, mode, map, outage);
   auto viewer = match.view_for(Seat::one).active;
   std::cout << "Local two-seat match | Seed: " << seed << '\n'
             << cli_help() << "Use seat 1 or seat 2 to switch the local view.\n"

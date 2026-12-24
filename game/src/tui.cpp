@@ -223,7 +223,13 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
                 : "  ");
   if (view.worm)
     row << (view.worm->pawn == CampusLocation{printed.id} ? "X " : "  ");
+  if (view.map.relay == printed.id)
+    row << " R";
+  if (view.map.shuttle == printed.id)
+    row << " S";
   for (const auto &link : view.map.links()) {
+    if (!view.map.link_is_open(link.first, link.second))
+      continue;
     if (link.first == printed.id)
       row << ' ' << view.map.node(link.second).name;
     else if (link.second == printed.id)
@@ -307,6 +313,13 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
       << "COMMANDS\n"
       << command_panel(view) << '\n'
       << "view  board  log  market  jobs  help  quit";
+  if (view.viewer == view.active && view.turn &&
+      view.turn->phase == Phase::run) {
+    if (view.map.kind == MapKind::firewall)
+      out << "  open-link";
+    if (view.map.shuttle)
+      out << "  shuttle";
+  }
   if (controls_history && view.can_undo)
     out << "  undo";
   if (controls_history && view.can_redo)
@@ -353,8 +366,9 @@ void run_terminal(const std::function<std::string(std::string_view)> &request,
   }
 }
 
-void run_local_terminal(std::uint32_t seed, MatchMode mode, MapKind map) {
-  MatchSession match(seed, mode, map);
+void run_local_terminal(std::uint32_t seed, MatchMode mode, MapKind map,
+                        OutageLayout outage) {
+  MatchSession match(seed, mode, map, outage);
   auto viewer = match.view_for(Seat::one).active;
   run_terminal(
       [&](std::string_view input) {

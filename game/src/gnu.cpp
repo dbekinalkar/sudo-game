@@ -75,7 +75,7 @@ void MatchSession::Frame::lose_distribution(NodeId node) {
   const auto suit = state.map.node(node).suit;
   gnu.maintainers /= 2;
   std::erase_if(gnu.repo, [&](CardId card) {
-    const auto face = base_card(card).face.suit;
+    const auto face = card_by_id(card).face.suit;
     if (face != "Root" && face != suit)
       return false;
     discard_card(card);
@@ -148,7 +148,7 @@ bool MatchSession::Frame::spend_sources(NodeId node,
     const auto found = std::ranges::find(repo, card);
     if (found == repo.end())
       return false;
-    const auto face = base_card(card).face.suit;
+    const auto face = card_by_id(card).face.suit;
     if (face != "Root" && face != suit)
       return false;
     repo.erase(found);
@@ -181,7 +181,7 @@ MatchSession::Frame::train_maintainer(const TrainMaintainer &command) {
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end())
     return CommandStatus::card_not_in_hand;
-  const auto suit = base_card(*card).face.suit;
+  const auto suit = card_by_id(*card).face.suit;
   if (std::ranges::none_of(state.map.nodes, [&](const CampusNode &printed) {
         return (suit == "Root" || suit == printed.suit) &&
                has_distribution(state.board[node_index(printed.id)]);
@@ -229,7 +229,7 @@ MatchSession::Frame::respond_to_copyleft(const CopyleftResponse &response) {
   auto &hand = state.hands[0];
   const auto suit = state.map.node(pending.node).suit;
   const auto matches = [suit](CardId card) {
-    const auto face = base_card(card).face.suit;
+    const auto face = card_by_id(card).face.suit;
     return face == "Root" || face == suit;
   };
   if (response.card) {
@@ -334,7 +334,7 @@ GnuView MatchSession::Frame::view_gnu(Seat viewer) const {
                gnu_responses()};
   if (viewer == Seat::two) {
     for (const auto card : gnu.repo)
-      view.sources.push_back(base_card(card));
+      view.sources.push_back(card_by_id(card));
   }
   return view;
 }

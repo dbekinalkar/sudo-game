@@ -480,6 +480,7 @@ struct MatchRecord {
   MapKind map = MapKind::campus;
   OutageLayout outage{};
   bool advanced = false;
+  DeckKind deck = DeckKind::base;
 };
 
 struct MatchConfiguration {
@@ -487,6 +488,7 @@ struct MatchConfiguration {
   MapKind map = MapKind::campus;
   OutageLayout outage{};
   bool advanced = false;
+  DeckKind deck = DeckKind::base;
 };
 
 class MatchSession {
@@ -545,6 +547,7 @@ private:
     std::array<bool, 2> firewall{};
     bool brute_force = false;
     bool intrusion_prevention = false;
+    std::array<std::size_t, 2> suit_exploits{};
   };
 
   struct PendingBattleEffects {
@@ -760,6 +763,7 @@ private:
     void finish_init_start();
     void finish_sync_start();
     bool has_effect(Seat actor, Effect effect) const;
+    bool compilation_piece_at(Seat actor, NodeId node) const;
     void close_phase_offer();
     CommandStatus end_phase(bool abended = false);
     CommandStatus check_phase(const Command &command) const;

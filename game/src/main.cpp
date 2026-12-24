@@ -26,7 +26,7 @@ template <typename Number> Number parse_number(std::string_view text) {
 }
 
 void usage() {
-  std::cout << "Usage (optional --advanced and --map "
+  std::cout << "Usage (optional --deck and --advanced; --map "
                "campus|backbone|switchboard|firewall|partition|outage):\n"
             << "  sudo_game [local [SEED]]\n"
             << "  sudo_game standard [SEED]\n";
@@ -57,6 +57,7 @@ int main(int argc, char **argv) {
     auto map = sudo_game::MapKind::campus;
     sudo_game::OutageLayout outage{};
     bool advanced = false;
+    auto deck = sudo_game::DeckKind::base;
     while (argc > 1) {
       const std::string_view option = argv[1];
       if (option == "--map") {
@@ -68,6 +69,15 @@ int main(int argc, char **argv) {
           throw std::invalid_argument(
               "Choose a supported map. Enter --help for names.");
         map = *selected;
+        argv += 2;
+        argc -= 2;
+      } else if (option == "--deck") {
+        const auto selected =
+            argc >= 3 ? sudo_game::parse_deck_kind(argv[2]) : std::nullopt;
+        if (!selected)
+          throw std::invalid_argument(
+              "Choose --deck base|extensions|automation.");
+        deck = *selected;
         argv += 2;
         argc -= 2;
       } else if (option == "--advanced") {
@@ -105,7 +115,7 @@ int main(int argc, char **argv) {
     else if (mode == "virus" || mode == "serve-virus" || mode == "tui-virus")
       scenario = sudo_game::MatchMode::microsoft_virus;
     const sudo_game::MatchConfiguration configuration{scenario, map, outage,
-                                                      advanced};
+                                                      advanced, deck};
 #ifdef SUDO_GAME_TERMINAL
     if ((mode == "tui" || mode == "tui-gnu" || mode == "tui-worm" ||
          mode == "tui-virus") &&

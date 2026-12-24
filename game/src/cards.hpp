@@ -9,6 +9,7 @@
 namespace sudo_game {
 
 using CardId = std::uint16_t;
+enum class DeckKind { base, extensions, automation };
 
 enum class Module {
   network_interface,
@@ -51,6 +52,16 @@ enum class Effect {
   sandbox,
   data_exfiltration,
   garbage_collection,
+  privilege_escalation,
+  free_trial,
+  optimizing_compiler,
+  package_registry,
+  vpn,
+  overlay_network,
+  compute_exploit,
+  storage_exploit,
+  network_exploit,
+  pending,
 };
 
 struct EffectRecipe {
@@ -76,7 +87,11 @@ struct Card {
 };
 
 std::span<const Card> two_player_base_deck();
+std::span<const Card> two_player_deck(DeckKind kind);
+std::optional<DeckKind> parse_deck_kind(std::string_view name);
+std::string_view deck_name(DeckKind kind);
 Card base_card(CardId id);
+Card card_by_id(CardId id);
 std::string_view module_name(Module module);
 ModuleCounts starting_module_market();
 

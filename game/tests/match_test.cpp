@@ -2308,3 +2308,45 @@ TEST_CASE("Advanced Setup keeps three cards privately and shuffles the return "
   REQUIRE(replayed);
   CHECK(replayed->view_for(Seat::two) == match.view_for(Seat::two));
 }
+
+TEST_CASE("Advanced deck choices are disjoint and preserve the two-seat pool") {
+  for (const auto kind :
+       {DeckKind::base, DeckKind::extensions, DeckKind::automation}) {
+    const auto deck = two_player_deck(kind);
+    REQUIRE(deck.size() == 50);
+    CHECK(std::ranges::count_if(
+              deck, [](const Card &card) { return card.face.interrupt; }) == 5);
+    for (const auto &card : deck)
+      CHECK(card_by_id(card.id) == card);
+  }
+  CHECK(two_player_deck(DeckKind::base).back().id <
+        two_player_deck(DeckKind::extensions).front().id);
+  CHECK(two_player_deck(DeckKind::extensions).back().id <
+        two_player_deck(DeckKind::automation).front().id);
+}
+
+TEST_CASE("Extensions Free Trial resolves before normal Sync draws") {
+  MatchSession match(6, MatchConfiguration{.mode = MatchMode::standard,
+                                           .deck = DeckKind::extensions});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{IbmSetup{NodeId::a1, IbmOperator::compiler}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{62, {NodeId::d3}});
+  play(Seat::one, EndTurn{});
+  const auto pending = match.view_for(Seat::one);
+  CHECK(pending.turn->phase_offer == Effect::free_trial);
+  play(Seat::one, UseEffect{62, {}});
+  const auto after = match.view_for(Seat::one);
+  CHECK_FALSE(after.turn->phase_offer);
+  CHECK(after.hand.size() == pending.hand.size() + 2);
+  CHECK(after.scores[1] == 1);
+  CHECK(match.record().deck == DeckKind::extensions);
+  const auto replay = MatchSession::replay(match.record());
+  REQUIRE(replay);
+  CHECK(replay->view_for(Seat::one) == after);
+}

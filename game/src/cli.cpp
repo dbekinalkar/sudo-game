@@ -224,7 +224,7 @@ std::string render_view(const PlayerView &view) {
     if (prompt.responder) {
       out << "Waiting for seat " << seat_number(*prompt.responder) << ':';
       for (const auto card : prompt.available[seat_index(*prompt.responder)])
-        out << ' ' << card << '=' << base_card(card).face.name;
+        out << ' ' << card << '=' << card_by_id(card).face.name;
       out << '\n';
       if (view.viewer == prompt.responder)
         out << "Enter effects CARD_ID [CARD_ID ...] or pass.\n";
@@ -276,7 +276,9 @@ std::string render_view(const PlayerView &view) {
           << " | Compile: " << card.recipe->cost << " x "
           << card.recipe->cost_suit;
     }
-    if (card.effect) {
+    if (card.effect && card.effect->effect == Effect::pending) {
+      out << " | Effect pending";
+    } else if (card.effect) {
       out << " | Compile:";
       for (const auto icon : card.effect->icons)
         if (!icon.empty())

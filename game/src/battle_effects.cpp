@@ -3,6 +3,22 @@
 #include <algorithm>
 
 namespace sudo_game {
+namespace {
+
+std::string_view exploit_suit(Effect effect) {
+  switch (effect) {
+  case Effect::compute_exploit:
+    return "Compute";
+  case Effect::storage_exploit:
+    return "Storage";
+  case Effect::network_exploit:
+    return "Network";
+  default:
+    return {};
+  }
+}
+
+}  // namespace
 
 void MatchSession::Frame::offer_battle_effects(
     const BattlePrompt &battle, std::array<std::size_t, 2> rolls) {
@@ -10,10 +26,11 @@ void MatchSession::Frame::offer_battle_effects(
   for (const auto seat : {Seat::one, Seat::two}) {
     const auto index = seat_index(seat);
     for (const auto card : state.play_areas[index]) {
-      const auto effect = base_card(card).effect->effect;
+      const auto effect = card_by_id(card).effect->effect;
       if (effect == Effect::firewall ||
           (effect == Effect::brute_force && seat == battle.attacker) ||
-          (effect == Effect::intrusion_prevention && seat != battle.attacker)) {
+          (effect == Effect::intrusion_prevention && seat != battle.attacker) ||
+          exploit_suit(effect) == state.map.node(battle.node).suit) {
         prompt.available[index].push_back(card);
       }
     }
@@ -51,7 +68,7 @@ MatchSession::Frame::choose_battle_effects(Seat actor,
   }
   auto &area = state.play_areas[index];
   for (const auto card : command.cards) {
-    const auto effect = base_card(card).effect->effect;
+    const auto effect = card_by_id(card).effect->effect;
     events.push_back(
         {.kind = EventKind::effect_used, .actor = actor, .card = card});
     switch (effect) {
@@ -68,10 +85,24 @@ MatchSession::Frame::choose_battle_effects(Seat actor,
     case Effect::intrusion_prevention:
       battle.modifiers.intrusion_prevention = true;
       break;
+    case Effect::compute_exploit:
+    case Effect::storage_exploit:
+    case Effect::network_exploit: {
+      ++battle.modifiers.suit_exploits[index];
+      std::erase_if(state.hands[index], [&](CardId discarded) {
+        if (card_by_id(discarded).face.suit == exploit_suit(effect))
+          return false;
+        discard_card(discarded);
+        events.push_back({EventKind::discarded, actor, discarded});
+        return true;
+      });
+      refill_deck();
+      break;
+    }
     default:
       return CommandStatus::invalid_effect;
     }
-    if (effect != Effect::brute_force) {
+    if (effect != Effect::brute_force && exploit_suit(effect).empty()) {
       area.erase(std::ranges::find(area, card));
       discard_card(card);
       refill_deck();

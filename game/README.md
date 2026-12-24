@@ -98,6 +98,8 @@ Campus is the default. Prefix the play or server mode with `--map backbone` to u
 
 Use `sudo_game --advanced tui 42` to draw five cards per seat and use the Standard faction placement procedure. After setup, each seat enters `keep CARD_ID CARD_ID CARD_ID`. The two returned cards stay private and are shuffled into the deck when both seats have chosen. This uses the Standard faction placement option from Advanced Setup. Faction drafting remains pending.
 
+Use `--deck extensions` or `--deck automation` before the mode to choose an alternate deck. Standard modules and Interrupts are playable. Extensions also supports Free Trial, Optimizing Compiler, Package Registry, VPN, Privilege Escalation, Overlay Network, and suit-specific Exploits. The hand marks cards whose effects are pending. They still work for suit payments.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

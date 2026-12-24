@@ -330,7 +330,7 @@ CommandStatus MatchSession::Frame::aid_worm(const WormAid &command) {
   if (!node || !microsoft_present(*node) || card == hand.end() ||
       command.payment >= view.modules.size())
     return CommandStatus::invalid_worm_action;
-  const auto suit = base_card(*card).face.suit;
+  const auto suit = card_by_id(*card).face.suit;
   auto &payment = view.modules[command.payment];
   if ((suit != "Root" && suit != state.map.node(*node).suit) ||
       !payment.ready || payment.damaged)
@@ -406,7 +406,7 @@ CommandStatus MatchSession::Frame::salvage_worm(const WormSalvage &command) {
   if (view.setup->profile != WormProfile::recycler || !node ||
       found == state.discard.end())
     return CommandStatus::invalid_worm_action;
-  const auto suit = base_card(*found).face.suit;
+  const auto suit = card_by_id(*found).face.suit;
   if ((suit != "Root" && suit != state.map.node(*node).suit) ||
       !exhaust_worm(M::scanner))
     return CommandStatus::invalid_worm_action;

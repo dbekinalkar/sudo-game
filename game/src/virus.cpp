@@ -237,9 +237,14 @@ CommandStatus MatchSession::Frame::virus_raid(const VirusRaid &command) {
       return CommandStatus::invalid_virus_action;
     target = command.move->to;
   }
-  if (command.battle &&
-      start_battle(Seat::two, target) != CommandStatus::accepted)
-    return CommandStatus::invalid_virus_action;
+  if (command.battle) {
+    if (!can_start_battle(Seat::two, target))
+      return CommandStatus::invalid_virus_action;
+    if (!state.movement_effects.empty())
+      state.movement_effects.back().continuation = StartBattle{target};
+    else
+      start_battle(Seat::two, target);
+  }
   virus.samples -= cost;
   return CommandStatus::accepted;
 }

@@ -51,7 +51,8 @@ constexpr std::uint32_t crash_dumps_record_version = 39;
 constexpr std::uint32_t orchestration_record_version = 40;
 constexpr std::uint32_t batch_record_version = 41;
 constexpr std::uint32_t retry_record_version = 42;
-constexpr std::uint32_t record_version = retry_record_version;
+constexpr std::uint32_t movement_follow_up_record_version = 43;
+constexpr std::uint32_t record_version = movement_follow_up_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -196,6 +197,7 @@ CommandStatus MatchSession::Frame::move(Seat actor,
   if (state.gnu_copyleft && state.gnu && actor == Seat::one &&
       state.gnu->adopted[node_index(command.to)])
     queue_copyleft(command.to);
+  queue_movement_effects(actor, command.to);
   return CommandStatus::accepted;
 }
 
@@ -955,6 +957,11 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       if (state.record_version < retry_record_version)
         return CommandStatus::invalid_effect;
       break;
+    case Effect::follow_up_execution:
+    case Effect::pipeline:
+      if (state.record_version < movement_follow_up_record_version)
+        return CommandStatus::invalid_effect;
+      break;
     case Effect::zero_day:
     case Effect::data_broker:
     case Effect::peer_exchange:
@@ -1164,7 +1171,9 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     move(actor, *command.move, MovementRule::same_suit);
     state.hands[seat].push_back(*card);
     play_area.erase(card);
-    if (state.copyleft)
+    if (!state.movement_effects.empty())
+      state.movement_effects.back().closes_phase_offer = true;
+    else if (state.copyleft)
       state.copyleft->closes_phase_offer = true;
     else
       close_phase_offer();
@@ -1404,6 +1413,10 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.exhausted_modules,
       state.crash_dump_processes,
       state.retry_attack,
+      !state.movement_effects.empty() && !state.retry_attack &&
+              !frames_[cursor_].battle_responses_pending()
+          ? std::optional{state.movement_effects.back().prompt}
+          : std::nullopt,
   };
   for (const auto &node : state.map.nodes)
     view.rulers[node_index(node.id)] = frames_[cursor_].ruler_at(node.id);
@@ -1498,6 +1511,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *orchestrate = std::get_if<OrchestrateBattle>(&command);
   const auto *batch = std::get_if<BatchMove>(&command);
   const auto *retry = std::get_if<ResolveRetryAttack>(&command);
+  const auto *movement_effect = std::get_if<ResolveMovementEffect>(&command);
   const auto *hijack = std::get_if<HijackProcess>(&command);
   const auto *worker = std::get_if<UseWorker>(&command);
   const auto *linking = std::get_if<UseDynamicLinking>(&command);
@@ -1672,13 +1686,20 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return CommandStatus::retry_attack_required;
   } else if (retry) {
     return CommandStatus::wrong_phase;
+  } else if (!current.state.movement_effects.empty()) {
+    if (!movement_effect ||
+        actor != current.state.movement_effects.back().prompt.actor)
+      return CommandStatus::movement_effect_required;
+  } else if (movement_effect) {
+    return CommandStatus::wrong_phase;
   } else if (actor != current.state.active) {
     return CommandStatus::wrong_turn;
   }
   if (current.state.turn && !gift && !storage_hub && !storage_order &&
       !copyleft && !trim_repo && !gnu_order && !worm_damage &&
       !before_response && !retry && !current.state.orchestrating &&
-      !current.state.batch_processing) {
+      !current.state.batch_processing &&
+      current.state.movement_effects.empty()) {
     const auto status = compile_choice ? current.check_phase(*compile)
                         : aggressive   ? current.check_phase(*effects)
                                        : current.check_phase(command);
@@ -1794,6 +1815,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     const auto status = next.resolve_retry_attack(actor, *retry);
     if (status != CommandStatus::accepted)
       return status;
+  } else if (movement_effect) {
+    const auto status = next.resolve_movement_effect(actor, *movement_effect);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (hijack) {
     const auto status = next.hijack_process(actor, *hijack);
     if (status != CommandStatus::accepted)
@@ -1877,7 +1902,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (march) {
     auto status = next.move(actor, march->first);
     if (status == CommandStatus::accepted && march->second) {
-      if (state.copyleft) {
+      if (!state.movement_effects.empty()) {
+        status = next.validate_move(actor, *march->second);
+        state.movement_effects.back().continuation = *march->second;
+      } else if (state.copyleft) {
         status = next.validate_move(actor, *march->second);
         state.copyleft->next_move = march->second;
       } else {
@@ -1931,6 +1959,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     next.advance_before_roll();
   if (state.retry_candidate)
     next.offer_retry_attack();
+  next.advance_movement_effects();
   if (state.orchestrating)
     next.finish_orchestration();
   if (state.batch_processing)
@@ -2023,6 +2052,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != crash_dumps_record_version &&
        record.version != orchestration_record_version &&
        record.version != batch_record_version &&
+       record.version != retry_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

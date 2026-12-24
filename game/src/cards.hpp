@@ -85,6 +85,8 @@ enum class Effect {
   remote_orchestration,
   batch_processing,
   retry_attack,
+  follow_up_execution,
+  pipeline,
   pending,
 };
 

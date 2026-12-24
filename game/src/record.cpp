@@ -101,6 +101,7 @@ FIELDS(UseDynamicLinking, v.effect, v.module, v.action)
 FIELDS(OrchestrateBattle, v.payment, v.node, v.attacker)
 FIELDS(BatchMove, v.move)
 FIELDS(ResolveRetryAttack, v.retry)
+FIELDS(ResolveMovementEffect, v.card, v.move)
 #undef FIELDS
 
 template <bool Reading> class RecordStream {

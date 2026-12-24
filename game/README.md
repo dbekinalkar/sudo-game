@@ -132,6 +132,8 @@ At the end of Init, Batch Processing uses `batch FROM TO COUNT`, `batch shuttle 
 
 When Retry Attack prompts after a battle, enter `retry-attack` to return the card to hand and battle again at the same node, or enter `pass`.
 
+After a move, enter `follow-up CARD_ID` to battle at the destination or `pipeline CARD_ID FROM TO COUNT` for an extra move to or from that destination. Worm uses `pipeline CARD_ID worm NODE`. Enter `pass` to skip the offered effects. The rest of a compound action resumes after the effects and their responses, provided the remaining action is still legal.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

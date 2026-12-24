@@ -427,7 +427,7 @@ constexpr std::array automation_definitions{
                    1,
                    false,
                    {},
-                   EffectRecipe{Effect::pending, {"Storage"}}},
+                   EffectRecipe{Effect::follow_up_execution, {"Storage"}}},
     CardDefinition{
         "Backbone Telemetry",
         "Network",
@@ -478,7 +478,7 @@ constexpr std::array automation_definitions{
                    1,
                    false,
                    {},
-                   EffectRecipe{Effect::pending, {"Compute"}}},
+                   EffectRecipe{Effect::pipeline, {"Compute"}}},
     CardDefinition{"Shellcode", "Storage", 1, false,
                    ModuleRecipe{Module::exploit, "Compute", 2, 2}},
     CardDefinition{"Rapid Deployment",

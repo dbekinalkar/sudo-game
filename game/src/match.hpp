@@ -272,6 +272,10 @@ struct BatchMove {
 struct ResolveRetryAttack {
   bool retry = false;
 };
+struct ResolveMovementEffect {
+  std::optional<CardId> card;
+  std::optional<std::variant<MoveProcesses, WormMove>> move;
+};
 
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
@@ -286,7 +290,7 @@ using Command = std::variant<
     ChooseEffectCards, ExchangeGift, SelectInitEffect, CompileWithChoice,
     HijackProcess, UseWorker, ChooseAggressiveExecution, SelectBeforeRoll,
     ResolveWatchdog, ResolveDeployment, PlayExceptionHandler, UseDynamicLinking,
-    OrchestrateBattle, BatchMove, ResolveRetryAttack>;
+    OrchestrateBattle, BatchMove, ResolveRetryAttack, ResolveMovementEffect>;
 
 struct PlayedCommand {
   Seat actor;
@@ -352,6 +356,7 @@ enum class CommandStatus {
   orchestration_required,
   batch_move_required,
   retry_attack_required,
+  movement_effect_required,
   battle_effects_required,
   invalid_compilation_pieces,
   module_unavailable,
@@ -419,6 +424,12 @@ struct RetryAttackPrompt {
   NodeId node;
   CardId card;
   bool operator==(const RetryAttackPrompt &) const = default;
+};
+struct MovementEffectPrompt {
+  Seat actor;
+  CampusLocation destination;
+  std::vector<CardId> cards;
+  bool operator==(const MovementEffectPrompt &) const = default;
 };
 
 struct RestorePrompt {
@@ -508,6 +519,7 @@ enum class EventKind {
   process_hijacked,
   hand_revealed,
   crash_dump_collected,
+  compound_action_skipped,
 };
 
 struct IbmJobView {
@@ -604,6 +616,7 @@ struct PlayerView {
   std::array<ModuleCounts, 2> exhausted_modules;
   ProcessCounts crash_dump_processes;
   std::optional<RetryAttackPrompt> retry_attack;
+  std::optional<MovementEffectPrompt> movement_effect;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -710,6 +723,16 @@ private:
     BattlePrompt battle;
     BeforeRollPrompt prompt;
   };
+  struct PendingMovementEffect {
+    MovementEffectPrompt prompt;
+    std::optional<CardAction> continuation;
+    bool closes_phase_offer = false;
+  };
+  struct SuspendedBeforeRoll {
+    std::size_t parent_depth;
+    PendingBeforeRoll window;
+    std::optional<RetryAttackPrompt> retry_candidate;
+  };
   struct PendingBatchProcessing {
     CardId card;
     std::optional<NodeId> destination;
@@ -789,6 +812,8 @@ private:
     std::optional<PendingBatchProcessing> batch_processing;
     std::optional<RetryAttackPrompt> retry_candidate;
     std::optional<RetryAttackPrompt> retry_attack;
+    std::vector<PendingMovementEffect> movement_effects;
+    std::vector<SuspendedBeforeRoll> suspended_before_roll;
     std::array<std::vector<CardId>, 2> play_areas;
     std::array<std::vector<CardId>, 2> used_effects;
     std::optional<StandardSetup> standard;
@@ -983,6 +1008,10 @@ private:
     bool battle_responses_pending() const;
     bool can_take_battle(Seat attacker, NodeId node) const;
     void offer_retry_attack();
+    void queue_movement_effects(Seat actor, CampusLocation destination);
+    void advance_movement_effects();
+    CommandStatus resolve_movement_effect(Seat actor,
+                                          const ResolveMovementEffect &command);
     CommandStatus resolve_retry_attack(Seat actor,
                                        const ResolveRetryAttack &command);
     bool can_batch_move() const;

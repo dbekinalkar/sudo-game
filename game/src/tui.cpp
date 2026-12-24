@@ -128,6 +128,20 @@ std::string command_panel(const PlayerView &view) {
   if (view.retry_attack)
     return only(view.retry_attack->attacker,
                 "Retry Attack | retry-attack | pass");
+  if (view.movement_effect) {
+    const auto &prompt = *view.movement_effect;
+    std::string commands;
+    for (const auto card : prompt.cards) {
+      if (card_by_id(card).effect->effect == Effect::follow_up_execution)
+        commands += "follow-up " + std::to_string(card) + "  |  ";
+      else
+        commands +=
+            "pipeline " + std::to_string(card) +
+            (view.viewer == Seat::two && view.worm ? " worm NODE  |  "
+                                                   : " FROM TO COUNT  |  ");
+    }
+    return only(prompt.actor, commands + "pass");
+  }
   if (view.viewer != view.active)
     return waiting_for(view.active);
   if (!view.turn)

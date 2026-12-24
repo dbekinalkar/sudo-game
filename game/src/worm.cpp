@@ -170,6 +170,7 @@ CommandStatus MatchSession::Frame::move_worm(const WormMove &command) {
                     .actor = Seat::two,
                     .card = {},
                     .location = command.to});
+  queue_movement_effects(Seat::two, command.to);
   return CommandStatus::accepted;
 }
 

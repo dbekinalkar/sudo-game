@@ -207,24 +207,35 @@ CommandStatus MatchSession::Frame::move(Seat actor,
 
 bool MatchSession::Frame::can_start_battle(Seat actor, NodeId node,
                                            std::optional<Seat> chosen) const {
-  const auto defender = chosen.value_or(opponent(actor));
+  return battle_defender(actor, node, chosen).has_value();
+}
+
+std::optional<Seat>
+MatchSession::Frame::battle_defender(Seat actor, NodeId node,
+                                     std::optional<Seat> chosen) const {
   const auto index = node_index(node);
-  if (defender == actor || seat_index(defender) >= state.turn_order.count ||
-      index >= state.board.size() ||
+  if (index >= state.board.size() ||
       (state.board[index].processes[seat_index(actor)] == 0 &&
-       !(actor == Seat::two && worm_at(node)))) {
-    return false;
+       !(state.faction_for(actor) == Faction::worm && worm_at(node))))
+    return std::nullopt;
+
+  std::optional<Seat> defender;
+  for (const auto seat : state.turn_order.participating()) {
+    if (seat == actor || (chosen && chosen != seat))
+      continue;
+    const auto faction = state.faction_for(seat);
+    const bool tokens_targetable =
+        (faction == Faction::microsoft && state.manual_casualties) ||
+        (faction == Faction::gnu && state.gnu_copyleft) ||
+        faction == Faction::worm;
+    if (!state.board[index].occupied_by(seat) &&
+        !(tokens_targetable && faction_present(seat, node)))
+      continue;
+    if (defender)
+      return std::nullopt;
+    defender = seat;
   }
-  const bool enemy_tokens = state.manual_casualties && defender == Seat::one &&
-                            (state.standard->licenses[index] != 0 ||
-                             (state.standard->microsoft->headquarters == node &&
-                              !state.standard->headquarters_destroyed));
-  const bool enemy_adoption = state.gnu_copyleft && state.gnu &&
-                              defender == Seat::two &&
-                              state.gnu->adopted[index];
-  return enemy_tokens || enemy_adoption ||
-         (defender == Seat::two && worm_at(node)) ||
-         state.board[index].occupied_by(defender);
+  return defender;
 }
 
 CommandStatus MatchSession::Frame::open_link(Seat actor,
@@ -261,16 +272,16 @@ CommandStatus MatchSession::Frame::open_link(Seat actor,
 
 CommandStatus MatchSession::Frame::start_battle(Seat actor, NodeId node,
                                                 std::optional<Seat> chosen) {
-  const auto defender = chosen.value_or(opponent(actor));
-  if (!can_start_battle(actor, node, defender)) {
+  const auto defender = battle_defender(actor, node, chosen);
+  if (!defender) {
     return CommandStatus::battle_requires_two_sides;
   }
   state.battle = PendingBattle{{.node = node,
                                 .attacker = actor,
                                 .window = BattleWindow::defender_interrupt,
                                 .exception_handler_available = has_effect(
-                                    defender, Effect::exception_handler),
-                                .defender = defender},
+                                    *defender, Effect::exception_handler),
+                                .defender = *defender},
                                {}};
   const auto &area = state.play_areas[seat_index(actor)];
   const auto retry = std::ranges::find_if(area, [](CardId card) {
@@ -290,10 +301,10 @@ void MatchSession::Frame::roll_battle(const BattlePrompt &prompt) {
   const auto first = bounded_draw(random, 4);
   const auto second = bounded_draw(random, 4);
   const auto [defense_roll, attack_roll] = std::minmax(first, second);
-  const auto rolls =
-      state.gnu_copyleft && state.gnu && prompt.attacker == Seat::one
-          ? std::array{defense_roll, attack_roll}
-          : std::array{attack_roll, defense_roll};
+  const auto rolls = state.gnu_copyleft && state.gnu &&
+                             state.faction_for(prompt.defender) == Faction::gnu
+                         ? std::array{defense_roll, attack_roll}
+                         : std::array{attack_roll, defense_roll};
   if (state.persistent_battle_effects)
     offer_battle_effects(prompt, rolls);
   else
@@ -307,9 +318,11 @@ void MatchSession::Frame::resolve_rolled_battle(
   const auto attacker_index = seat_index(prompt.attacker);
   const auto defender_index = seat_index(prompt.defender);
   const bool worm_attacker =
-      prompt.attacker == Seat::two && worm_at(prompt.node);
+      state.faction_for(prompt.attacker) == Faction::worm &&
+      worm_at(prompt.node);
   const bool worm_defender =
-      prompt.defender == Seat::two && worm_at(prompt.node);
+      state.faction_for(prompt.defender) == Faction::worm &&
+      worm_at(prompt.node);
   const auto attacker =
       worm_attacker ? worm_exploits() : node.processes[attacker_index];
   const auto defender =
@@ -361,10 +374,10 @@ void MatchSession::Frame::finish_interrupt(
   discard_card(continuation.interrupt);
   refill_deck();
   const auto &prompt = continuation.battle;
-  if (!state.winner &&
-      (state.board[node_index(prompt.node)]
-               .processes[seat_index(prompt.attacker)] != 0 ||
-       (prompt.attacker == Seat::two && worm_at(prompt.node)))) {
+  if (!state.winner && (state.board[node_index(prompt.node)]
+                                .processes[seat_index(prompt.attacker)] != 0 ||
+                        (state.faction_for(prompt.attacker) == Faction::worm &&
+                         worm_at(prompt.node)))) {
     offer_before_roll(prompt);
   }
 }
@@ -1687,7 +1700,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if ((*current.state.starting_hands)[seat_index(actor)])
       return CommandStatus::invalid_starting_hand;
   } else if (current.state.worm && current.state.worm->view.damage_required) {
-    if (!worm_damage || actor != Seat::two)
+    if (!worm_damage || current.state.faction_for(actor) != Faction::worm)
       return CommandStatus::worm_damage_required;
   } else if (worm_damage) {
     return CommandStatus::wrong_phase;
@@ -1743,7 +1756,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (casualties) {
     return CommandStatus::wrong_phase;
   } else if (current.state.restore) {
-    if (!restore || actor != Seat::one)
+    if (!restore || current.state.faction_for(actor) != Faction::microsoft)
       return CommandStatus::restore_response_required;
   } else if (current.state.immediate_effect) {
     if (!restore_node || actor != current.state.active)
@@ -1958,7 +1971,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return status;
     }
   } else if (battle || targeted) {
-    if (state.worm && actor == Seat::two && !next.exhaust_worm(Module::exploit))
+    if (state.worm && state.faction_for(actor) == Faction::worm &&
+        !next.exhaust_worm(Module::exploit))
       return CommandStatus::invalid_worm_action;
     const auto status =
         targeted ? next.start_battle(actor, targeted->node, targeted->defender)

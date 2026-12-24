@@ -42,7 +42,7 @@ MatchSession::Frame::check_gnu_phase(const Command &command) const {
                    ? CommandStatus::accepted
                    : CommandStatus::action_limit;
     } else if (std::holds_alternative<DiscardCard>(command) &&
-               state.hands[1].size() > 5) {
+               state.hands[seat_index(state.active)].size() > 5) {
       return CommandStatus::accepted;
     }
     break;
@@ -55,23 +55,26 @@ std::size_t MatchSession::Frame::gnu_distributions_on_board() const {
 }
 
 std::size_t MatchSession::Frame::gnu_reserve() const {
+  const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
   constexpr std::size_t gnu_supply = 10;
-  auto reserve =
-      gnu_supply - state.gnu->maintainers - state.crash_dump_processes[1];
+  auto reserve = gnu_supply - state.gnu->maintainers -
+                 state.crash_dump_processes[seat_index(gnu_seat)];
   for (const auto &node : state.board)
-    reserve -= node.processes[1];
+    reserve -= node.processes[seat_index(gnu_seat)];
   return reserve;
 }
 
 void MatchSession::Frame::add_maintainer() {
+  const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
   if (gnu_reserve() == 0)
     return;
   ++state.gnu->maintainers;
   events.push_back(
-      {.kind = EventKind::maintainer_trained, .actor = Seat::two, .card = {}});
+      {.kind = EventKind::maintainer_trained, .actor = gnu_seat, .card = {}});
 }
 
 void MatchSession::Frame::lose_distribution(NodeId node) {
+  const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
   auto &gnu = *state.gnu;
   gnu.maintainers /= 2;
   std::erase_if(gnu.repo, [&](CardId card) {
@@ -79,40 +82,43 @@ void MatchSession::Frame::lose_distribution(NodeId node) {
     if (face != "Root" && !state.map.matches(node, face))
       return false;
     discard_card(card);
-    events.push_back({EventKind::discarded, Seat::two, card});
+    events.push_back({EventKind::discarded, gnu_seat, card});
     return true;
   });
   refill_deck();
 }
 
 void MatchSession::Frame::draw_source() {
+  const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
   if (state.deck.empty())
     return;
   const auto card = state.deck.back();
   state.deck.pop_back();
-  add_source(card, Seat::two);
+  add_source(card, gnu_seat);
   refill_deck();
 }
 
 void MatchSession::Frame::add_source(CardId card, Seat actor) {
+  const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
   auto &repo = state.gnu->repo;
   if (repo.size() >= 5 && gnu_distributions_on_board() == 0) {
     discard_card(card);
-    events.push_back({EventKind::discarded, Seat::two, card});
+    events.push_back({EventKind::discarded, gnu_seat, card});
   } else {
     repo.push_back(card);
-    events.push_back({EventKind::source_added, actor, card, Seat::two});
+    events.push_back({EventKind::source_added, actor, card, gnu_seat});
   }
   refill_deck();
 }
 
 CommandStatus MatchSession::Frame::commit_code(const CommitCode &command) {
-  auto &hand = state.hands[seat_index(Seat::two)];
+  const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
+  auto &hand = state.hands[seat_index(gnu_seat)];
   const auto found = std::ranges::find(hand, command.card);
   if (found == hand.end())
     return CommandStatus::card_not_in_hand;
   hand.erase(found);
-  add_source(command.card, Seat::two);
+  add_source(command.card, gnu_seat);
   return CommandStatus::accepted;
 }
 
@@ -131,7 +137,11 @@ CommandStatus MatchSession::Frame::distribute(const Distribute &command) {
       }))
     return CommandStatus::invalid_adoption;
 
-  const auto surcharge = state.board[node].processes[0] >= 3 ? 1 : 0;
+  const auto surcharge =
+      std::ranges::any_of(state.turn_order.participating(), [&](Seat seat) {
+        return state.faction_for(seat) != Faction::gnu &&
+               state.board[node].processes[seat_index(seat)] >= 3;
+      });
   if (command.sources.size() != costs[placed] + surcharge ||
       !spend_sources(command.node, command.sources))
     return CommandStatus::invalid_source;
@@ -142,17 +152,18 @@ CommandStatus MatchSession::Frame::distribute(const Distribute &command) {
 
 bool MatchSession::Frame::spend_sources(NodeId node,
                                         const std::vector<CardId> &sources) {
+  const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
   auto &repo = state.gnu->repo;
   for (const auto card : sources) {
     const auto found = std::ranges::find(repo, card);
     if (found == repo.end())
       return false;
-    const auto face = action_suit(Seat::two, card);
+    const auto face = action_suit(gnu_seat, card);
     if (face != "Root" && !state.map.matches(node, face))
       return false;
     repo.erase(found);
     discard_card(card);
-    events.push_back({EventKind::discarded, Seat::two, card});
+    events.push_back({EventKind::discarded, gnu_seat, card});
   }
   refill_deck();
 
@@ -160,34 +171,38 @@ bool MatchSession::Frame::spend_sources(NodeId node,
 }
 
 void MatchSession::Frame::place_adoption(NodeId node) {
+  const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
   auto &adopted = state.gnu->adopted;
   const auto placed =
       static_cast<std::size_t>(std::ranges::count(adopted, true));
   adopted[node_index(node)] = true;
   events.push_back({.kind = EventKind::adoption_placed,
-                    .actor = Seat::two,
+                    .actor = gnu_seat,
                     .card = {},
                     .battle_node = node,
                     .amount = adoption_points[placed]});
-  score({0, adoption_points[placed]});
+  SeatCounts points{};
+  points[seat_index(gnu_seat)] = adoption_points[placed];
+  score(points);
 }
 
 CommandStatus
 MatchSession::Frame::train_maintainer(const TrainMaintainer &command) {
+  const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
   if (gnu_reserve() == 0)
     return CommandStatus::invalid_distribution;
-  auto &hand = state.hands[1];
+  auto &hand = state.hands[seat_index(gnu_seat)];
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end())
     return CommandStatus::card_not_in_hand;
-  const auto suit = action_suit(Seat::two, *card);
+  const auto suit = action_suit(gnu_seat, *card);
   if (std::ranges::none_of(state.map.nodes, [&](const CampusNode &printed) {
         return (suit == "Root" || suit == printed.suit) &&
                has_distribution(state.board[node_index(printed.id)]);
       }))
     return CommandStatus::invalid_distribution;
   discard_card(*card);
-  events.push_back({EventKind::discarded, Seat::two, *card});
+  events.push_back({EventKind::discarded, gnu_seat, *card});
   hand.erase(card);
   refill_deck();
   add_maintainer();
@@ -196,6 +211,7 @@ MatchSession::Frame::train_maintainer(const TrainMaintainer &command) {
 
 CommandStatus
 MatchSession::Frame::gnu_sync_action(const GnuSyncAction &command) {
+  const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
   const auto index = node_index(command.node);
   if (index >= state.board.size())
     return CommandStatus::invalid_distribution;
@@ -203,17 +219,17 @@ MatchSession::Frame::gnu_sync_action(const GnuSyncAction &command) {
   if (command.kind == GnuSyncKind::recruit) {
     if (!has_distribution(node) || gnu_reserve() == 0)
       return CommandStatus::invalid_distribution;
-    ++node.processes[1];
+    ++node.processes[seat_index(gnu_seat)];
     events.push_back({.kind = EventKind::processes_recruited,
-                      .actor = Seat::two,
+                      .actor = gnu_seat,
                       .card = {},
                       .battle_node = command.node,
                       .amount = 1});
   } else if (command.kind == GnuSyncKind::organize) {
-    if (!node.processes[1] || state.gnu->adopted[index] ||
+    if (!node.processes[seat_index(gnu_seat)] || state.gnu->adopted[index] ||
         std::ranges::count(state.gnu->adopted, true) >= adoption_points.size())
       return CommandStatus::invalid_adoption;
-    --node.processes[1];
+    --node.processes[seat_index(gnu_seat)];
     place_adoption(command.node);
   } else {
     return CommandStatus::invalid_distribution;
@@ -225,7 +241,9 @@ MatchSession::Frame::gnu_sync_action(const GnuSyncAction &command) {
 CommandStatus
 MatchSession::Frame::respond_to_copyleft(const CopyleftResponse &response) {
   auto pending = *state.copyleft;
-  auto &hand = state.hands[0];
+  const auto actor = pending.actor;
+  const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
+  auto &hand = state.hands[seat_index(actor)];
   const auto matches = [&](CardId card) {
     const auto face = card_by_id(card).face.suit;
     return face == "Root" || state.map.matches(pending.node, face);
@@ -235,12 +253,12 @@ MatchSession::Frame::respond_to_copyleft(const CopyleftResponse &response) {
     if (found == hand.end() || !matches(*found))
       return CommandStatus::invalid_copyleft;
     hand.erase(found);
-    add_source(*response.card, Seat::one);
+    add_source(*response.card, actor);
   } else {
     if (std::ranges::any_of(hand, matches))
       return CommandStatus::invalid_copyleft;
     for (const auto card : hand)
-      events.push_back({EventKind::private_card, Seat::one, card, Seat::two});
+      events.push_back({EventKind::private_card, actor, card, gnu_seat});
     draw_source();
   }
   if (!pending.remaining.empty()) {
@@ -251,19 +269,18 @@ MatchSession::Frame::respond_to_copyleft(const CopyleftResponse &response) {
   }
   state.copyleft.reset();
   if (pending.next_move)
-    return continue_card_action(Seat::one, *pending.next_move,
-                                pending.sudo_node);
+    return continue_card_action(actor, *pending.next_move, pending.sudo_node);
   if (pending.closes_phase_offer)
     close_phase_offer();
   resume_gnu_interrupt();
   return CommandStatus::accepted;
 }
 
-void MatchSession::Frame::queue_copyleft(NodeId node) {
+void MatchSession::Frame::queue_copyleft(Seat actor, NodeId node) {
   if (state.copyleft)
     state.copyleft->remaining.push_back(node);
   else
-    state.copyleft = PendingCopyleft{node, {}, false, {}};
+    state.copyleft = PendingCopyleft{actor, node, {}, false, {}};
 }
 
 std::size_t MatchSession::Frame::repo_trim_count() const {
@@ -289,6 +306,7 @@ std::vector<GnuResponse> MatchSession::Frame::gnu_responses() const {
 }
 
 CommandStatus MatchSession::Frame::trim_repo(const TrimRepo &command) {
+  const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
   if (command.cards.size() != repo_trim_count())
     return CommandStatus::trim_repo_required;
   auto &repo = state.gnu->repo;
@@ -298,7 +316,7 @@ CommandStatus MatchSession::Frame::trim_repo(const TrimRepo &command) {
       return CommandStatus::invalid_source;
     repo.erase(found);
     discard_card(card);
-    events.push_back({EventKind::discarded, Seat::two, card});
+    events.push_back({EventKind::discarded, gnu_seat, card});
   }
   refill_deck();
   resume_gnu_interrupt();
@@ -318,20 +336,23 @@ void MatchSession::Frame::resume_gnu_interrupt() {
 }
 
 GnuView MatchSession::Frame::view_gnu(Seat viewer) const {
+  const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
   const auto &gnu = *state.gnu;
-  GnuView view{gnu.repo.size(),
-               {},
-               gnu.adopted,
-               gnu.activated,
-               gnu.maintainers,
-               gnu_reserve(),
-               gnu.sync_drew,
-               state.copyleft && !state.winner
-                   ? std::optional{state.copyleft->node}
-                   : std::nullopt,
-               repo_trim_count(),
-               gnu_responses()};
-  if (viewer == Seat::two) {
+  GnuView view{
+      gnu.repo.size(),
+      {},
+      gnu.adopted,
+      gnu.activated,
+      gnu.maintainers,
+      gnu_reserve(),
+      gnu.sync_drew,
+      state.copyleft && !state.winner ? std::optional{state.copyleft->node}
+                                      : std::nullopt,
+      repo_trim_count(),
+      gnu_responses(),
+      state.copyleft && !state.winner ? std::optional{state.copyleft->actor}
+                                      : std::nullopt};
+  if (viewer == gnu_seat) {
     for (const auto card : gnu.repo)
       view.sources.push_back(card_by_id(card));
   }

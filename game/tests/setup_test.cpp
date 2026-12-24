@@ -254,3 +254,108 @@ TEST_CASE(
   REQUIRE(replayed);
   CHECK(replayed->view_for(Seat::three) == match.view_for(Seat::three));
 }
+
+TEST_CASE("Advanced matches draft in reverse order and keep hands privately") {
+  const auto count = GENERATE(3U, 4U);
+  std::vector<Faction> eligible{Faction::microsoft, Faction::ibm, Faction::gnu,
+                                Faction::worm, Faction::virus};
+  if (count == 3)
+    eligible.pop_back();
+  MatchSession match(
+      73, MatchConfiguration{.mode = MatchMode::standard,
+                             .advanced = true,
+                             .landmarks = count == 4 ? 2U : 0U,
+                             .draft = AdvancedSeats{count, eligible}});
+  const auto order = match.view_for(Seat::one).turn_order;
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  if (count == 4) {
+    for (const auto seat : {order.seats[3], order.seats[2]}) {
+      const auto view = match.view_for(seat);
+      REQUIRE(view.landmark_setup);
+      CHECK(view.landmark_setup->first == seat);
+      REQUIRE(std::ranges::any_of(view.map.nodes, [&](const auto &node) {
+        return match.submit(seat, match.revision(), PlaceLandmark{node.id}) ==
+               CommandStatus::accepted;
+      }));
+    }
+  }
+
+  constexpr std::array choices{Faction::ibm, Faction::microsoft, Faction::worm,
+                               Faction::virus};
+  for (std::size_t index = 0; index < count; ++index) {
+    const auto seat = order.seats[count - index - 1];
+    const auto faction = choices[index];
+    const auto before = match.view_for(seat);
+    REQUIRE(before.draft);
+    CHECK(before.draft->seat == seat);
+    CHECK(before.draft->pool.size() == count + 1 - index);
+    CHECK(before.hand.size() == 5);
+    play(seat, DraftFaction{faction});
+    const auto picked = match.view_for(seat);
+    REQUIRE(picked.draft->pending_placement);
+    CHECK(picked.draft->pending_placement->faction == faction);
+    CHECK(match.submit(seat, match.revision(), DraftFaction{Faction::gnu}) ==
+          CommandStatus::wrong_phase);
+    switch (faction) {
+    case Faction::ibm:
+      play(seat, SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}});
+      break;
+    case Faction::microsoft:
+      play(seat, SetupCommand{MicrosoftSetup{
+                     NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+      break;
+    case Faction::worm: {
+      const auto profile = picked.draft->pending_placement->worm_profile;
+      REQUIRE(profile);
+      const auto wrong = *profile == WormProfile::ranger ? WormProfile::thief
+                                                         : WormProfile::ranger;
+      CHECK(match.submit(seat, match.revision(),
+                         SetupCommand{WormSetup{wrong, RegionId::f1}}) ==
+            CommandStatus::invalid_setup);
+      play(seat, SetupCommand{WormSetup{*profile, RegionId::f1}});
+      break;
+    }
+    case Faction::virus:
+      REQUIRE(std::ranges::any_of(picked.map.nodes, [&](const auto &node) {
+        return match.submit(
+                   seat, match.revision(),
+                   SetupCommand{VirusSetup{node.id, VirusSuit::network}}) ==
+               CommandStatus::accepted;
+      }));
+      CHECK(match.view_for(seat).virus->samples == 2);
+      break;
+    case Faction::gnu:
+      FAIL("The fixture does not pick GNU");
+    }
+  }
+
+  for (const auto seat : order.participating()) {
+    const auto dealt = match.view_for(seat);
+    CHECK_FALSE(dealt.draft);
+    REQUIRE(dealt.starting_hands_ready);
+    REQUIRE(dealt.hand.size() == 5);
+    play(seat, KeepStartingHand{
+                   {dealt.hand[0].id, dealt.hand[1].id, dealt.hand[2].id}});
+    const auto observer = match.view_for(order.next(seat));
+    if (observer.starting_hands_ready)
+      CHECK((*observer.starting_hands_ready)[seat_index(seat)]);
+    for (const auto &entry : match.log_for(order.next(seat))) {
+      if (entry.kind == EventKind::starting_hand_kept)
+        CHECK_FALSE(entry.card);
+    }
+  }
+  CHECK(match.view_for(order.seats.front()).turn);
+  std::stringstream stream;
+  REQUIRE(write_match_record(stream, match.record()));
+  const auto record = read_match_record(stream);
+  REQUIRE(record);
+  const auto replayed = MatchSession::replay(*record);
+  REQUIRE(replayed);
+  for (const auto seat : order.participating()) {
+    CHECK(replayed->view_for(seat) == match.view_for(seat));
+    CHECK(replayed->log_for(seat) == match.log_for(seat));
+  }
+}

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "decks/cards.hpp"
-#include "factions/standard_setup.hpp"
+#include "factions/advanced_setup.hpp"
 #include "maps/campus.hpp"
 
 #include <array>
@@ -292,6 +292,9 @@ struct ClaimMonopoly {
   CardId card;
   bool activate = false;
 };
+struct DraftFaction {
+  Faction faction;
+};
 
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
@@ -307,7 +310,8 @@ using Command = std::variant<
     HijackProcess, UseWorker, ChooseAggressiveExecution, SelectBeforeRoll,
     ResolveWatchdog, ResolveDeployment, PlayExceptionHandler, UseDynamicLinking,
     OrchestrateBattle, BatchMove, ResolveRetryAttack, ResolveMovementEffect,
-    StartTargetedBattle, TakeMonopoly, ActivateMonopoly, ClaimMonopoly>;
+    StartTargetedBattle, TakeMonopoly, ActivateMonopoly, ClaimMonopoly,
+    DraftFaction>;
 
 enum class ActionSuit { compute, storage, network, root };
 constexpr std::array<std::string_view, 4> action_suits{"Compute", "Storage",
@@ -402,6 +406,7 @@ enum class CommandStatus {
   no_undo,
   no_redo,
   invalid_monopoly,
+  draft_pick_required,
 };
 
 enum class BattleWindow { defender_interrupt, attacker_counter };
@@ -560,6 +565,7 @@ enum class EventKind {
   compound_action_skipped,
   monopoly_taken,
   monopoly_activated,
+  faction_drafted,
 };
 
 struct IbmJobView {
@@ -600,6 +606,7 @@ struct LogEntry {
   std::optional<VirusSuit> target;
   std::optional<LandmarkKind> landmark;
   std::optional<Seat> battle_defender;
+  std::optional<Faction> drafted_faction;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -623,6 +630,13 @@ struct ActiveMonopoly {
   bool score_retained;
   std::optional<Seat> coalition_partner;
   bool operator==(const ActiveMonopoly &) const = default;
+};
+
+struct DraftView {
+  Seat seat;
+  std::vector<DraftCard> pool;
+  std::optional<DraftCard> pending_placement;
+  bool operator==(const DraftView &) const = default;
 };
 
 struct PlayerView {
@@ -671,6 +685,7 @@ struct PlayerView {
   std::vector<Card> available_monopolies;
   SeatArray<std::optional<ActiveMonopoly>> active_monopolies;
   std::optional<Seat> coalition_winner;
+  std::optional<DraftView> draft;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -689,6 +704,7 @@ struct MatchRecord {
   Revision revision = 0;
   std::size_t landmarks = 0;
   std::optional<FactionRoster> factions;
+  std::optional<AdvancedSeats> draft;
 };
 
 struct MatchConfiguration {
@@ -699,6 +715,7 @@ struct MatchConfiguration {
   DeckKind deck = DeckKind::base;
   std::size_t landmarks = 0;
   std::optional<FactionRoster> factions;
+  std::optional<AdvancedSeats> draft;
 };
 
 class MatchSession {
@@ -884,6 +901,8 @@ private:
     SeatArray<std::vector<CardId>> used_effects;
     SeatArray<bool> used_abstraction{};
     std::optional<StandardSetup> standard;
+    std::optional<AdvancedSeats> draft_configuration;
+    std::optional<AdvancedDraft> draft;
     std::optional<SeatArray<std::optional<std::vector<CardId>>>> starting_hands;
     std::optional<StandardTurn> turn;
     std::optional<IbmQueue> ibm_queue;
@@ -945,6 +964,7 @@ private:
     std::optional<LandmarkKind> landmark = std::nullopt;
     std::optional<std::string_view> shown_suit = std::nullopt;
     std::optional<Seat> battle_defender = std::nullopt;
+    std::optional<Faction> drafted_faction = std::nullopt;
   };
 
   struct Frame {
@@ -961,6 +981,9 @@ private:
 
     void draw(Seat actor);
     void deal_starting_cards(std::size_t count);
+    void begin_faction_draft();
+    void initialize_faction(Faction faction);
+    CommandStatus draft_faction(Seat actor, const DraftFaction &command);
     void draft_landmarks(std::size_t count);
     CommandStatus place_landmark(const PlaceLandmark &command);
     CommandStatus use_landmark(Seat actor, const UseLandmark &command);

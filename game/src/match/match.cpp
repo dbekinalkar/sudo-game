@@ -56,7 +56,8 @@ constexpr std::uint32_t action_modifiers_record_version = 44;
 constexpr std::uint32_t targeted_battle_record_version = 45;
 constexpr std::uint32_t roster_record_version = 46;
 constexpr std::uint32_t monopoly_record_version = 47;
-constexpr std::uint32_t record_version = monopoly_record_version;
+constexpr std::uint32_t draft_record_version = 48;
+constexpr std::uint32_t record_version = draft_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -74,6 +75,14 @@ std::size_t roster_size(const FactionRoster &roster) {
     ++count;
   }
   return count;
+}
+
+bool valid_draft(const AdvancedSeats &draft) {
+  SeatOrder order;
+  order.count = draft.players;
+  std::mt19937 validation_random{};
+  return AdvancedDraft::deal(order, draft.eligible, validation_random)
+      .has_value();
 }
 
 struct Losses {
@@ -1400,12 +1409,14 @@ MatchSession::MatchSession(std::uint32_t seed, MatchConfiguration configuration)
 MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
                            MatchConfiguration configuration)
     : version_(version), seed_(seed), configuration_(configuration) {
-  const auto &[mode, map, outage, advanced, deck, landmarks, factions] =
+  const auto &[mode, map, outage, advanced, deck, landmarks, factions, draft] =
       configuration;
-  if (factions &&
-      (mode != MatchMode::standard || advanced || roster_size(*factions) < 2))
+  if (factions && (mode != MatchMode::standard || roster_size(*factions) < 2))
     throw std::invalid_argument(
         "Choose two to four distinct Standard factions.");
+  if (draft && (factions || !advanced || mode != MatchMode::standard ||
+                !valid_draft(*draft)))
+    throw std::invalid_argument("Choose an eligible Advanced draft pool.");
   if (landmarks > 2 || (landmarks && !advanced))
     throw std::invalid_argument(
         "Choose one or two landmarks in Advanced Setup.");
@@ -1420,9 +1431,9 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
   if (with_services) {
     initial.state.module_market = starting_module_market();
   }
-  if (factions) {
+  if (factions || draft) {
     auto &order = initial.state.turn_order;
-    order.count = roster_size(*factions);
+    order.count = draft ? draft->players : roster_size(*factions);
     auto seats = std::span{order.seats}.first(order.count);
     shuffle(seats, initial.random);
     initial.state.active = seats.front();
@@ -1432,29 +1443,24 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
   }
   if (advanced)
     initial.state.starting_hands.emplace();
+  initial.state.draft_configuration = draft;
   if (landmarks)
     initial.draft_landmarks(landmarks);
   if (mode != MatchMode::prototype) {
     initial.state.standard.emplace().waiting = initial.state.active;
-    initial.state.standard->factions = factions.value_or(legacy_roster(mode));
-    const auto &setup = *initial.state.standard;
+    if (!draft) {
+      initial.state.standard->factions = factions.value_or(legacy_roster(mode));
+      for (const auto faction : initial.state.standard->factions) {
+        if (faction)
+          initial.initialize_faction(*faction);
+      }
+    }
     initial.state.faction_actions = version >= microsoft_record_version;
     initial.state.interactive_licenses = version >= license_record_version;
     initial.state.manual_casualties = version >= casualty_record_version;
-    if (setup.seat_for(Faction::ibm) && version >= ibm_record_version)
-      initial.state.ibm_queue.emplace();
-    if (setup.seat_for(Faction::gnu))
-      initial.state.gnu.emplace();
     initial.state.gnu_distributions =
         version >= gnu_distribution_record_version;
     initial.state.gnu_copyleft = version >= gnu_copyleft_record_version;
-    if (setup.seat_for(Faction::worm)) {
-      initial.state.worm.emplace();
-      initial.state.worm_battles = version >= worm_combat_record_version;
-      initial.state.worm_actions = version >= worm_action_record_version;
-    }
-    if (setup.seat_for(Faction::virus))
-      initial.state.virus.emplace();
     initial.state.base_effects = version >= persistent_record_version;
     initial.state.timed_effects = version >= timed_record_version;
     initial.state.persistent_battle_effects =
@@ -1468,13 +1474,59 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     initial.state.deck.push_back(card.id);
   }
   shuffle(initial.state.deck, initial.random);
-  if (!landmarks)
+  if (!landmarks) {
     initial.deal_starting_cards(advanced ? 5 : starting_hand);
+    initial.begin_faction_draft();
+  }
   if (mode == MatchMode::prototype) {
     initial.events.push_back(
         {EventKind::turn_started, initial.state.active, {}});
   }
   frames_.push_back(std::move(initial));
+}
+
+void MatchSession::Frame::initialize_faction(Faction faction) {
+  switch (faction) {
+  case Faction::microsoft:
+    break;
+  case Faction::ibm:
+    if (state.record_version >= ibm_record_version)
+      state.ibm_queue.emplace();
+    break;
+  case Faction::gnu:
+    state.gnu.emplace();
+    break;
+  case Faction::worm:
+    state.worm.emplace();
+    state.worm_battles = state.record_version >= worm_combat_record_version;
+    state.worm_actions = state.record_version >= worm_action_record_version;
+    break;
+  case Faction::virus:
+    state.virus.emplace();
+    break;
+  }
+}
+
+void MatchSession::Frame::begin_faction_draft() {
+  if (!state.draft_configuration)
+    return;
+  state.draft = AdvancedDraft::deal(
+      state.turn_order, state.draft_configuration->eligible, random);
+  state.standard->waiting = state.draft->next_seat();
+  state.draft_configuration.reset();
+}
+
+CommandStatus MatchSession::Frame::draft_faction(Seat actor,
+                                                 const DraftFaction &command) {
+  if (!state.draft->pick(actor, command.faction))
+    return CommandStatus::invalid_setup;
+  state.standard->factions = state.draft->assignments();
+  initialize_faction(command.faction);
+  events.push_back({.kind = EventKind::faction_drafted,
+                    .actor = actor,
+                    .card = {},
+                    .drafted_faction = command.faction});
+  return CommandStatus::accepted;
 }
 
 const BoardMap &MatchSession::board_map() const {
@@ -1553,7 +1605,14 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       {},
       state.active_monopolies,
       {},
+      {},
   };
+  if (state.draft && state.draft->next_seat()) {
+    const auto pool = state.draft->pool();
+    view.draft = DraftView{*state.draft->next_seat(),
+                           {pool.begin(), pool.end()},
+                           state.draft->pending_placement()};
+  }
   for (const auto card : state.available_monopolies)
     view.available_monopolies.push_back(card_by_id(card));
   if (state.winner) {
@@ -1611,7 +1670,8 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
                      event.subroutine,
                      event.target,
                      event.landmark,
-                     event.battle_defender};
+                     event.battle_defender,
+                     event.drafted_faction};
       if (event.card && (!event.card_viewer || event.card_viewer == viewer)) {
         entry.card = card_by_id(*event.card).face;
         if (event.shown_suit)
@@ -1646,6 +1706,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   if (targeted && version_ < targeted_battle_record_version)
     return CommandStatus::wrong_phase;
   const auto *setup = std::get_if<SetupCommand>(&command);
+  const auto *pick = std::get_if<DraftFaction>(&command);
   const auto *keep = std::get_if<KeepStartingHand>(&command);
   const auto *open_link = std::get_if<OpenLink>(&command);
   const auto *landmark = std::get_if<PlaceLandmark>(&command);
@@ -1703,7 +1764,13 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::landmark_setup_required;
   if (landmark && !current.state.landmark_setup)
     return CommandStatus::wrong_phase;
-  if (waiting && !setup && !landmark)
+  const bool choosing_faction = current.state.draft && waiting &&
+                                !current.state.draft->pending_placement();
+  if (choosing_faction && !pick)
+    return CommandStatus::draft_pick_required;
+  if (pick && !choosing_faction)
+    return CommandStatus::wrong_phase;
+  if (waiting && !setup && !landmark && !pick)
     return CommandStatus::setup_required;
   const bool choosing_hands = current.state.starting_hands && !waiting;
   if (choosing_hands && !keep)
@@ -1714,7 +1781,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::wrong_phase;
   if (setup && !waiting)
     return CommandStatus::invalid_setup;
-  if (setup && !configuration_.factions &&
+  if (setup && !configuration_.factions && !configuration_.draft &&
       !std::holds_alternative<MicrosoftSetup>(*setup)) {
     const bool correct_faction =
         current.state.gnu     ? std::holds_alternative<GnuSetup>(*setup)
@@ -1892,9 +1959,24 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
                                  : next.use_landmark(actor, *use_landmark);
     if (status != CommandStatus::accepted)
       return status;
+  } else if (pick) {
+    const auto status = next.draft_faction(actor, *pick);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (setup) {
-    if (!state.standard->apply(actor, *setup, state.board, state.map,
-                               state.turn_order, !configuration_.factions)) {
+    if (state.draft) {
+      const auto pending = state.draft->pending_placement();
+      if (const auto *worm_setup = std::get_if<WormSetup>(setup);
+          worm_setup && pending->worm_profile != worm_setup->profile)
+        return CommandStatus::invalid_setup;
+      if (!state.standard->apply_advanced(actor, *setup, state.board, state.map,
+                                          state.turn_order))
+        return CommandStatus::invalid_setup;
+      state.draft->finish_placement(actor);
+      state.standard->waiting = state.draft->next_seat();
+    } else if (!state.standard->apply(actor, *setup, state.board, state.map,
+                                      state.turn_order,
+                                      !configuration_.factions)) {
       return CommandStatus::invalid_setup;
     }
     if (state.ibm_queue && std::holds_alternative<IbmSetup>(*setup)) {
@@ -1906,8 +1988,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
                            .setup = *setup});
     if (const auto *profile = std::get_if<WormSetup>(setup))
       next.setup_worm(*profile);
-    if (const auto *infection = std::get_if<VirusSetup>(setup))
+    if (const auto *infection = std::get_if<VirusSetup>(setup)) {
       state.virus->target = infection->target;
+      if (state.draft)
+        state.virus->samples = 2;
+    }
     if (std::holds_alternative<GnuSetup>(*setup)) {
       for (int source = 0; source < 3; ++source)
         next.draw_source();
@@ -2203,10 +2288,11 @@ CommandStatus MatchSession::redo(Revision expected) {
 }
 
 MatchRecord MatchSession::record() const {
-  const auto &[mode, map, outage, advanced, deck, landmarks, factions] =
+  const auto &[mode, map, outage, advanced, deck, landmarks, factions, draft] =
       configuration_;
-  MatchRecord result{version_, seed_,    {},   cursor_,   mode,      map,
-                     outage,   advanced, deck, revision_, landmarks, factions};
+  MatchRecord result{version_,  seed_,    {},       cursor_, mode,
+                     map,       outage,   advanced, deck,    revision_,
+                     landmarks, factions, draft};
   for (std::size_t index = 1; index < frames_.size(); ++index) {
     result.commands.push_back(*frames_[index].play);
   }
@@ -2261,11 +2347,14 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != action_modifiers_record_version &&
        record.version != targeted_battle_record_version &&
        record.version != roster_record_version &&
+       record.version != monopoly_record_version &&
        record.version != record_version) ||
-      (record.factions &&
-       (record.version < roster_record_version ||
-        record.mode != MatchMode::standard || record.advanced ||
-        roster_size(*record.factions) < 2)) ||
+      (record.factions && (record.version < roster_record_version ||
+                           record.mode != MatchMode::standard ||
+                           roster_size(*record.factions) < 2)) ||
+      (record.draft && (record.version < draft_record_version ||
+                        record.factions || record.mode != MatchMode::standard ||
+                        !record.advanced || !valid_draft(*record.draft))) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||
       (record.mode == MatchMode::microsoft_gnu &&
@@ -2302,7 +2391,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
                        MatchConfiguration{record.mode, record.map,
                                           record.outage, record.advanced,
                                           record.deck, record.landmarks,
-                                          record.factions}};
+                                          record.factions, record.draft}};
   for (const auto &play : record.commands) {
     if ((card_only && std::holds_alternative<MoveProcesses>(play.command)) ||
         (pre_battle &&

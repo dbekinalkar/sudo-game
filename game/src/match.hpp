@@ -73,6 +73,12 @@ struct UseEffect {
   std::optional<NodeId> node;
   std::optional<MoveProcesses> move = std::nullopt;
 };
+struct OrderBattleEffects {
+  Seat first;
+};
+struct ChooseBattleEffects {
+  std::vector<CardId> cards;
+};
 struct EndTurn {};
 struct StartBattle {
   NodeId node;
@@ -85,11 +91,13 @@ struct CompileModule {
   std::vector<NodeId> nodes;
 };
 
-using Command = std::variant<
-    DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
-    CompileModule, SetupCommand, March, RunAsAdministrator, BuildService,
-    IssueLicense, RollOut, RestoreResponse, PlaceInitLicenses, ChooseCasualties,
-    SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator, UseEffect>;
+using Command =
+    std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle,
+                 BattleResponse, CompileModule, SetupCommand, March,
+                 RunAsAdministrator, BuildService, IssueLicense, RollOut,
+                 RestoreResponse, PlaceInitLicenses, ChooseCasualties,
+                 SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator,
+                 UseEffect, OrderBattleEffects, ChooseBattleEffects>;
 
 struct PlayedCommand {
   Seat actor;
@@ -129,6 +137,7 @@ enum class CommandStatus {
   operator_required,
   cold_start_required,
   invalid_effect,
+  battle_effects_required,
   invalid_compilation_pieces,
   module_unavailable,
   match_finished,
@@ -169,6 +178,13 @@ struct CasualtyPrompt {
   std::size_t count;
   std::vector<Casualty> options;
   bool operator==(const CasualtyPrompt &) const = default;
+};
+struct BattleEffectsPrompt {
+  NodeId node;
+  std::array<std::size_t, 2> rolls;
+  std::optional<Seat> responder;
+  std::array<std::vector<CardId>, 2> available;
+  bool operator==(const BattleEffectsPrompt &) const = default;
 };
 
 struct RestorePrompt {
@@ -269,6 +285,7 @@ struct PlayerView {
   std::optional<BattlePrompt> battle;
   std::optional<RestorePrompt> restore;
   std::optional<CasualtyPrompt> casualties;
+  std::optional<BattleEffectsPrompt> battle_effects;
   std::array<std::size_t, 2> scores;
   std::optional<Seat> winner;
   ModuleCounts module_market;
@@ -335,6 +352,18 @@ private:
     std::optional<CasualtyPrompt> prompt;
   };
 
+  struct BattleModifiers {
+    std::array<bool, 2> firewall{};
+    bool brute_force = false;
+    bool intrusion_prevention = false;
+  };
+
+  struct PendingBattleEffects {
+    BattlePrompt battle;
+    BattleEffectsPrompt prompt;
+    BattleModifiers modifiers;
+  };
+
   struct IbmJob {
     std::optional<CardId> card;
     bool ran = false;
@@ -368,12 +397,14 @@ private:
     std::optional<PendingBattle> battle;
     std::optional<PendingRestore> restore;
     std::optional<PendingDamage> damage;
+    std::optional<PendingBattleEffects> after_roll;
     bool drew_this_turn = false;
     bool faction_actions = false;
     bool interactive_licenses = false;
     bool manual_casualties = false;
     bool base_effects = false;
     bool timed_effects = false;
+    bool persistent_battle_effects = false;
   };
 
   struct Event {
@@ -405,6 +436,14 @@ private:
     CommandStatus start_battle(Seat actor, NodeId node);
     CommandStatus respond_to_battle(Seat actor, const BattleResponse &response);
     void roll_battle(const BattlePrompt &prompt);
+    void resolve_rolled_battle(const BattlePrompt &prompt,
+                               std::array<std::size_t, 2> rolls,
+                               const BattleModifiers &modifiers);
+    void offer_battle_effects(const BattlePrompt &battle,
+                              std::array<std::size_t, 2> rolls);
+    CommandStatus order_battle_effects(const OrderBattleEffects &command);
+    CommandStatus choose_battle_effects(Seat actor,
+                                        const ChooseBattleEffects &command);
     CommandStatus compile(Seat actor, const CompileModule &command);
     void score(std::array<std::size_t, 2> points);
     void refresh_services(Seat actor);

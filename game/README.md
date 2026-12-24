@@ -128,6 +128,8 @@ At a Remote Orchestration prompt, use `orchestrate PAYMENT_ID NODE 1|2` to choos
 
 At the end of Init, Batch Processing uses `batch FROM TO COUNT`, `batch shuttle FROM TO COUNT`, or `batch worm NODE`. The battle at the destination resolves before Run. Batch Processing discards if either action is unavailable.
 
+When Retry Attack prompts after a battle, enter `retry-attack` to return the card to hand and battle again at the same node, or enter `pass`.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

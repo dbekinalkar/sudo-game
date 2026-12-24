@@ -3474,3 +3474,45 @@ TEST_CASE("Batch Processing uses an Init move then battles or discards") {
   REQUIRE(continued);
   CHECK(continued->view_for(Seat::one) == after);
 }
+
+TEST_CASE("Retry Attack returns its card and opens a fresh defender window") {
+  MatchSession match(124, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                             .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::a1, VirusSuit::compute}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{143, {NodeId::d3}});
+  play(Seat::one, StartBattle{NodeId::b1});
+  CHECK_FALSE(match.view_for(Seat::one).retry_attack);
+  play(Seat::two, BattleResponse{});
+
+  const auto offered = match.view_for(Seat::one);
+  REQUIRE(offered.retry_attack ==
+          RetryAttackPrompt{Seat::one, NodeId::b1, 143});
+  CHECK(match.submit(Seat::two, match.revision(), ResolveRetryAttack{true}) ==
+        CommandStatus::retry_attack_required);
+  play(Seat::one, ResolveRetryAttack{});
+  CHECK_FALSE(match.view_for(Seat::one).retry_attack);
+  REQUIRE_FALSE(match.view_for(Seat::one).play_areas[0].empty());
+
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  play(Seat::one, ResolveRetryAttack{true});
+  const auto reopened = match.view_for(Seat::two);
+  REQUIRE(reopened.battle);
+  CHECK(reopened.battle->window == BattleWindow::defender_interrupt);
+  CHECK(reopened.battle->node == NodeId::b1);
+  CHECK(reopened.play_areas[0].empty());
+  CHECK(match.view_for(Seat::one).hand.back().id == 143);
+  CHECK(reopened.turn->actions_spent == offered.turn->actions_spent);
+  play(Seat::two, BattleResponse{});
+  CHECK_FALSE(match.view_for(Seat::one).retry_attack);
+  const auto replay = MatchSession::replay(match.record());
+  REQUIRE(replay);
+  CHECK(replay->view_for(Seat::two) == match.view_for(Seat::two));
+  CHECK(replay->log_for(Seat::two) == match.log_for(Seat::two));
+}

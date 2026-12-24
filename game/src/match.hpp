@@ -269,6 +269,9 @@ struct UseDynamicLinking {
 struct BatchMove {
   std::variant<MoveProcesses, WormMove> move;
 };
+struct ResolveRetryAttack {
+  bool retry = false;
+};
 
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
@@ -283,7 +286,7 @@ using Command = std::variant<
     ChooseEffectCards, ExchangeGift, SelectInitEffect, CompileWithChoice,
     HijackProcess, UseWorker, ChooseAggressiveExecution, SelectBeforeRoll,
     ResolveWatchdog, ResolveDeployment, PlayExceptionHandler, UseDynamicLinking,
-    OrchestrateBattle, BatchMove>;
+    OrchestrateBattle, BatchMove, ResolveRetryAttack>;
 
 struct PlayedCommand {
   Seat actor;
@@ -348,6 +351,7 @@ enum class CommandStatus {
   before_roll_required,
   orchestration_required,
   batch_move_required,
+  retry_attack_required,
   battle_effects_required,
   invalid_compilation_pieces,
   module_unavailable,
@@ -409,6 +413,12 @@ struct BeforeRollPrompt {
   std::vector<BeforeRollEffect> pending;
   std::optional<BeforeRollEffect> selected;
   bool operator==(const BeforeRollPrompt &) const = default;
+};
+struct RetryAttackPrompt {
+  Seat attacker;
+  NodeId node;
+  CardId card;
+  bool operator==(const RetryAttackPrompt &) const = default;
 };
 
 struct RestorePrompt {
@@ -593,6 +603,7 @@ struct PlayerView {
   std::optional<BeforeRollPrompt> before_roll;
   std::array<ModuleCounts, 2> exhausted_modules;
   ProcessCounts crash_dump_processes;
+  std::optional<RetryAttackPrompt> retry_attack;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -776,6 +787,8 @@ private:
     ProcessCounts crash_dump_processes{};
     std::optional<CardId> orchestrating;
     std::optional<PendingBatchProcessing> batch_processing;
+    std::optional<RetryAttackPrompt> retry_candidate;
+    std::optional<RetryAttackPrompt> retry_attack;
     std::array<std::vector<CardId>, 2> play_areas;
     std::array<std::vector<CardId>, 2> used_effects;
     std::optional<StandardSetup> standard;
@@ -967,6 +980,11 @@ private:
                                      const OrchestrateBattle &command);
     void finish_orchestration();
     bool battle_pending() const;
+    bool battle_responses_pending() const;
+    bool can_take_battle(Seat attacker, NodeId node) const;
+    void offer_retry_attack();
+    CommandStatus resolve_retry_attack(Seat actor,
+                                       const ResolveRetryAttack &command);
     bool can_batch_move() const;
     CommandStatus batch_move(const BatchMove &command);
     bool offer_batch_processing();

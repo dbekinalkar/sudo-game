@@ -50,7 +50,8 @@ constexpr std::uint32_t privilege_claim_record_version = 38;
 constexpr std::uint32_t crash_dumps_record_version = 39;
 constexpr std::uint32_t orchestration_record_version = 40;
 constexpr std::uint32_t batch_record_version = 41;
-constexpr std::uint32_t record_version = batch_record_version;
+constexpr std::uint32_t retry_record_version = 42;
+constexpr std::uint32_t record_version = retry_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -259,6 +260,12 @@ CommandStatus MatchSession::Frame::start_battle(Seat actor, NodeId node) {
                      .exception_handler_available = has_effect(
                          opponent(actor), Effect::exception_handler)},
                     {}};
+  const auto &area = state.play_areas[seat_index(actor)];
+  const auto retry = std::ranges::find_if(area, [](CardId card) {
+    return card_by_id(card).effect->effect == Effect::retry_attack;
+  });
+  if (retry != area.end())
+    state.retry_candidate = RetryAttackPrompt{actor, node, *retry};
   events.push_back({.kind = EventKind::battle_started,
                     .actor = actor,
                     .card = {},
@@ -944,6 +951,10 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       if (state.record_version < batch_record_version)
         return CommandStatus::invalid_effect;
       break;
+    case Effect::retry_attack:
+      if (state.record_version < retry_record_version)
+        return CommandStatus::invalid_effect;
+      break;
     case Effect::zero_day:
     case Effect::data_broker:
     case Effect::peer_exchange:
@@ -1392,6 +1403,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
                         : std::nullopt,
       state.exhausted_modules,
       state.crash_dump_processes,
+      state.retry_attack,
   };
   for (const auto &node : state.map.nodes)
     view.rulers[node_index(node.id)] = frames_[cursor_].ruler_at(node.id);
@@ -1485,6 +1497,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *init_order = std::get_if<SelectInitEffect>(&command);
   const auto *orchestrate = std::get_if<OrchestrateBattle>(&command);
   const auto *batch = std::get_if<BatchMove>(&command);
+  const auto *retry = std::get_if<ResolveRetryAttack>(&command);
   const auto *hijack = std::get_if<HijackProcess>(&command);
   const auto *worker = std::get_if<UseWorker>(&command);
   const auto *linking = std::get_if<UseDynamicLinking>(&command);
@@ -1654,12 +1667,17 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     }
   } else if (response || handler) {
     return CommandStatus::no_battle_response;
+  } else if (current.state.retry_attack) {
+    if (!retry || actor != current.state.retry_attack->attacker)
+      return CommandStatus::retry_attack_required;
+  } else if (retry) {
+    return CommandStatus::wrong_phase;
   } else if (actor != current.state.active) {
     return CommandStatus::wrong_turn;
   }
   if (current.state.turn && !gift && !storage_hub && !storage_order &&
       !copyleft && !trim_repo && !gnu_order && !worm_damage &&
-      !before_response && !current.state.orchestrating &&
+      !before_response && !retry && !current.state.orchestrating &&
       !current.state.batch_processing) {
     const auto status = compile_choice ? current.check_phase(*compile)
                         : aggressive   ? current.check_phase(*effects)
@@ -1770,6 +1788,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return status;
   } else if (batch) {
     const auto status = next.batch_move(*batch);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (retry) {
+    const auto status = next.resolve_retry_attack(actor, *retry);
     if (status != CommandStatus::accepted)
       return status;
   } else if (hijack) {
@@ -1907,6 +1929,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
 
   if (state.before_roll)
     next.advance_before_roll();
+  if (state.retry_candidate)
+    next.offer_retry_attack();
   if (state.orchestrating)
     next.finish_orchestration();
   if (state.batch_processing)
@@ -1998,6 +2022,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != privilege_claim_record_version &&
        record.version != crash_dumps_record_version &&
        record.version != orchestration_record_version &&
+       record.version != batch_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

@@ -3516,3 +3516,120 @@ TEST_CASE("Retry Attack returns its card and opens a fresh defender window") {
   CHECK(replay->view_for(Seat::two) == match.view_for(Seat::two));
   CHECK(replay->log_for(Seat::two) == match.log_for(Seat::two));
 }
+
+TEST_CASE(
+    "Follow-up Execution finishes its battle before the second March move") {
+  MatchSession match(24, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                            .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a1, NodeId::a2, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{132, {NodeId::a2}});
+  const auto held = match.view_for(Seat::one).board[node_index(NodeId::a2)];
+  play(Seat::one, March{{NodeId::d1, NodeId::d2, 1},
+                        MoveProcesses{NodeId::a1, NodeId::a2, 1}});
+  const auto after_move = match.view_for(Seat::one);
+  REQUIRE(after_move.movement_effect);
+  CHECK(after_move.movement_effect->cards == std::vector<CardId>{132});
+  CHECK(after_move.board[node_index(NodeId::a2)] == held);
+  play(Seat::one, ResolveMovementEffect{132, {}});
+  REQUIRE(match.view_for(Seat::two).battle);
+  CHECK(match.view_for(Seat::two).battle->node == NodeId::d2);
+  play(Seat::two, BattleResponse{});
+  const auto after_battle = match.view_for(Seat::one);
+  REQUIRE(after_battle.restore);
+  CHECK(after_battle.board[node_index(NodeId::a2)] == held);
+  play(Seat::one, RestoreResponse{});
+  const auto completed = match.view_for(Seat::one);
+  CHECK(completed.board[node_index(NodeId::a2)].processes[0] ==
+        held.processes[0] + 1);
+  CHECK(completed.turn->actions_spent == 1);
+  CHECK(completed.hand.back().id == 132);
+  CHECK_FALSE(completed.movement_effect);
+  const auto replay = MatchSession::replay(match.record());
+  REQUIRE(replay);
+  CHECK(replay->view_for(Seat::one) == completed);
+}
+
+TEST_CASE("Pipeline inserts a move at the first March destination") {
+  MatchSession match(69, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                            .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{144, {NodeId::a1}});
+  const auto original = match.view_for(Seat::one);
+  play(Seat::one, March{{NodeId::a1, NodeId::a2, 1},
+                        MoveProcesses{NodeId::b2, NodeId::b3, 1}});
+  const auto offered = match.view_for(Seat::one);
+  REQUIRE(offered.movement_effect);
+  CHECK(offered.movement_effect->destination == CampusLocation{NodeId::a2});
+  CHECK(match.submit(Seat::one, match.revision(),
+                     ResolveMovementEffect{
+                         144, MoveProcesses{NodeId::b2, NodeId::b1, 1}}) ==
+        CommandStatus::invalid_effect);
+  const ResolveMovementEffect pipeline{
+      144, MoveProcesses{NodeId::a2, NodeId::a3, 1}};
+  play(Seat::one, pipeline);
+  const auto completed = match.view_for(Seat::one);
+  CHECK_FALSE(completed.movement_effect);
+  for (const auto node : {NodeId::a3, NodeId::b3})
+    CHECK(completed.board[node_index(node)].processes[0] ==
+          original.board[node_index(node)].processes[0] + 1);
+  CHECK(completed.turn->actions_spent == 1);
+  CHECK(completed.hand.back().id == 144);
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  play(Seat::one, pipeline);
+  CHECK(match.view_for(Seat::one).board == completed.board);
+}
+
+TEST_CASE("Follow-up Execution can suspend a battle during Rapid Deployment") {
+  MatchSession match(837, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                             .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a1, NodeId::a2, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{132, {NodeId::a2}});
+  play(Seat::one,
+       BuildService{ServiceType::build_server, NodeId::b3, {NodeId::a1}});
+  for (int phase = 0; phase < 2; ++phase)
+    play(Seat::one, EndTurn{});
+  for (int phase = 0; phase < 4; ++phase)
+    play(Seat::two, EndTurn{});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{146, {NodeId::a2, NodeId::b3}});
+  play(Seat::one, StartBattle{NodeId::d2});
+  play(Seat::two, BattleResponse{});
+  REQUIRE(match.view_for(Seat::one).before_roll);
+  play(Seat::one, ResolveDeployment{MoveProcesses{NodeId::d1, NodeId::d2, 1}});
+  REQUIRE(match.view_for(Seat::one).movement_effect);
+  CHECK_FALSE(match.view_for(Seat::one).before_roll);
+  play(Seat::one, ResolveMovementEffect{132, {}});
+  REQUIRE(match.view_for(Seat::two).battle);
+  play(Seat::two, BattleResponse{});
+  const auto after = match.view_for(Seat::one);
+  CHECK_FALSE(after.battle);
+  CHECK_FALSE(after.before_roll);
+  CHECK_FALSE(after.movement_effect);
+  const auto log = match.log_for(Seat::one);
+  CHECK(std::ranges::count(log, EventKind::battle_result, &LogEntry::kind) ==
+        2);
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  play(Seat::two, BattleResponse{});
+  CHECK(match.log_for(Seat::one) == log);
+}

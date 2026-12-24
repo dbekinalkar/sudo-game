@@ -156,6 +156,7 @@ MatchSession::Frame::respond_deployment(Seat actor,
   const auto card = prompt.selected->card;
   if (card_by_id(card).effect->effect != Effect::rapid_deployment)
     return CommandStatus::before_roll_required;
+  const auto depth = state.movement_effects.size();
   if (command.move) {
     if (command.move->to != prompt.node)
       return CommandStatus::invalid_effect;
@@ -165,6 +166,12 @@ MatchSession::Frame::respond_deployment(Seat actor,
     settle_battle_card(actor, card, std::nullopt, prompt.node);
   }
   prompt.selected.reset();
+  if (state.movement_effects.size() > depth) {
+    state.suspended_before_roll.push_back(
+        {depth, std::move(*state.before_roll), state.retry_candidate});
+    state.before_roll.reset();
+    state.retry_candidate.reset();
+  }
   return CommandStatus::accepted;
 }
 

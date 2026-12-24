@@ -276,6 +276,17 @@ std::string render_view(const PlayerView &view) {
     if (view.viewer == prompt.attacker)
       out << "Enter retry-attack or pass.\n";
   }
+  if (view.movement_effect) {
+    const auto &prompt = *view.movement_effect;
+    out << "After moving to " << view.map.location_name(prompt.destination)
+        << " | Seat " << seat_number(prompt.actor) << " may use:";
+    for (const auto card : prompt.cards)
+      out << ' ' << card << '=' << card_by_id(card).face.name;
+    out << '\n';
+    if (view.viewer == prompt.actor)
+      out << "Enter follow-up CARD_ID, pipeline CARD_ID FROM TO COUNT, or "
+             "pass.\n";
+  }
   if (view.exchange_giver)
     out << "Seat " << seat_number(*view.exchange_giver)
         << " must finish the exchange with gift CARD_ID.\n";
@@ -974,6 +985,11 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
       out << "Crash Dumps held " << entry.amount << " process(es) from seat "
           << seat_number(*entry.actor);
       break;
+    case EventKind::compound_action_skipped:
+      out << "Seat " << seat_number(*entry.actor)
+          << " could no longer complete the next action at "
+          << map.node(*entry.battle_node).name;
+      break;
     case EventKind::interrupt_recovered:
       out << "Seat " << seat_number(*entry.actor) << " recovered ";
       write_card(out, *entry.card);
@@ -1145,6 +1161,8 @@ std::string_view status_message(CommandStatus status) {
     return "Batch Processing requires a move before Run.";
   case CommandStatus::retry_attack_required:
     return "Wait for the attacker to enter retry-attack or pass.";
+  case CommandStatus::movement_effect_required:
+    return "Resolve the after-move effect or pass.";
   case CommandStatus::invalid_effect:
     return "That card effect is unavailable in the current state or timing "
            "window.";
@@ -1734,15 +1752,54 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     status = match.submit(viewer, expected, ChooseStorageHub{true});
   } else if (input == "retry-attack") {
     status = match.submit(viewer, expected, ResolveRetryAttack{true});
+  } else if (input.starts_with("follow-up ")) {
+    const auto card = parse_card_id(input.substr(10));
+    if (!card)
+      return "Usage: follow-up CARD_ID\n";
+    status = match.submit(viewer, expected, ResolveMovementEffect{card, {}});
+  } else if (input.starts_with("pipeline ")) {
+    std::istringstream fields{std::string(input.substr(9))};
+    std::string id, first, extra;
+    constexpr auto usage = "Usage: pipeline CARD_ID [shuttle] FROM TO COUNT | "
+                           "pipeline CARD_ID worm NODE\n";
+    if (!(fields >> id >> first))
+      return usage;
+    const auto card = parse_card_id(id);
+    if (!card)
+      return usage;
+    if (first == "worm") {
+      if (!(fields >> first) || fields >> extra)
+        return usage;
+      const auto node = map.find_node(first);
+      if (!node)
+        return usage;
+      status =
+          match.submit(viewer, expected,
+                       ResolveMovementEffect{card, WormMove{*node, false}});
+    } else {
+      const bool shuttle = first == "shuttle";
+      if (!shuttle) {
+        std::string arguments;
+        std::getline(fields, arguments);
+        fields = std::istringstream{first + arguments};
+      }
+      auto move = read_move(fields, map);
+      if (!move || fields >> extra)
+        return usage;
+      move->shuttle = shuttle;
+      status =
+          match.submit(viewer, expected, ResolveMovementEffect{card, *move});
+    }
   } else if (input == "pass") {
     const auto view = match.view_for(viewer);
-    const Command response = view.storage_hub ? Command{ChooseStorageHub{false}}
-                             : view.battle_effects
-                                 ? Command{ChooseBattleEffects{}}
-                             : view.restore      ? Command{RestoreResponse{}}
-                             : view.before_roll  ? Command{ResolveDeployment{}}
-                             : view.retry_attack ? Command{ResolveRetryAttack{}}
-                                                 : Command{BattleResponse{}};
+    const Command response =
+        view.storage_hub       ? Command{ChooseStorageHub{false}}
+        : view.battle_effects  ? Command{ChooseBattleEffects{}}
+        : view.restore         ? Command{RestoreResponse{}}
+        : view.before_roll     ? Command{ResolveDeployment{}}
+        : view.retry_attack    ? Command{ResolveRetryAttack{}}
+        : view.movement_effect ? Command{ResolveMovementEffect{}}
+                               : Command{BattleResponse{}};
     status = match.submit(viewer, expected, response);
   } else if (input.starts_with("pre-roll ")) {
     const auto card = parse_card_id(input.substr(9));

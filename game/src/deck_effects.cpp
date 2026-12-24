@@ -324,7 +324,8 @@ void MatchSession::Frame::finish_orchestration() {
 }
 
 bool MatchSession::Frame::battle_pending() const {
-  return state.retry_attack || battle_responses_pending();
+  return state.retry_attack || !state.movement_effects.empty() ||
+         !state.suspended_before_roll.empty() || battle_responses_pending();
 }
 
 bool MatchSession::Frame::battle_responses_pending() const {
@@ -362,6 +363,115 @@ MatchSession::Frame::resolve_retry_attack(Seat actor,
     return CommandStatus::accepted;
   settle_battle_card(actor, prompt.card, std::nullopt, prompt.node);
   return take_card_action(actor, StartBattle{prompt.node});
+}
+
+void MatchSession::Frame::queue_movement_effects(Seat actor,
+                                                 CampusLocation destination) {
+  if (actor != state.active)
+    return;
+  MovementEffectPrompt prompt{actor, destination, {}};
+  for (const auto card : state.play_areas[seat_index(actor)]) {
+    const auto effect = card_by_id(card).effect->effect;
+    if (effect == Effect::pipeline ||
+        (effect == Effect::follow_up_execution &&
+         std::holds_alternative<NodeId>(destination)))
+      prompt.cards.push_back(card);
+  }
+  if (!prompt.cards.empty())
+    state.movement_effects.push_back({std::move(prompt), {}});
+}
+
+void MatchSession::Frame::advance_movement_effects() {
+  if (state.winner) {
+    state.movement_effects.clear();
+    state.suspended_before_roll.clear();
+    return;
+  }
+  while (!state.retry_attack && !battle_responses_pending()) {
+    if (!state.suspended_before_roll.empty() &&
+        state.movement_effects.size() ==
+            state.suspended_before_roll.back().parent_depth) {
+      auto suspended = std::move(state.suspended_before_roll.back());
+      state.suspended_before_roll.pop_back();
+      state.before_roll = std::move(suspended.window);
+      state.retry_candidate = suspended.retry_candidate;
+      advance_before_roll();
+      if (state.retry_candidate)
+        offer_retry_attack();
+      continue;
+    }
+    if (state.movement_effects.empty())
+      return;
+    auto &pending = state.movement_effects.back();
+    const auto actor = pending.prompt.actor;
+    const auto &area = state.play_areas[seat_index(actor)];
+    std::erase_if(pending.prompt.cards, [&](CardId card) {
+      if (std::ranges::find(area, card) == area.end())
+        return true;
+      const auto effect = card_by_id(card).effect->effect;
+      return effect == Effect::follow_up_execution &&
+             !can_take_battle(actor,
+                              std::get<NodeId>(pending.prompt.destination));
+    });
+    if (!pending.prompt.cards.empty())
+      return;
+    const auto completed = std::move(pending);
+    state.movement_effects.pop_back();
+    if (completed.continuation &&
+        take_card_action(actor, *completed.continuation) !=
+            CommandStatus::accepted) {
+      const auto *move = std::get_if<MoveProcesses>(&*completed.continuation);
+      events.push_back(
+          {.kind = EventKind::compound_action_skipped,
+           .actor = actor,
+           .card = {},
+           .battle_node =
+               move ? move->to
+                    : std::get<StartBattle>(*completed.continuation).node});
+    }
+    if (completed.closes_phase_offer)
+      close_phase_offer();
+  }
+}
+
+CommandStatus MatchSession::Frame::resolve_movement_effect(
+    Seat actor, const ResolveMovementEffect &command) {
+  auto &prompt = state.movement_effects.back().prompt;
+  if (!command.card) {
+    if (command.move)
+      return CommandStatus::invalid_effect;
+    prompt.cards.clear();
+    return CommandStatus::accepted;
+  }
+  const auto card = *command.card;
+  const auto selected = std::ranges::find(prompt.cards, card);
+  if (selected == prompt.cards.end())
+    return CommandStatus::invalid_effect;
+  const auto effect = card_by_id(card).effect->effect;
+  if ((effect == Effect::pipeline) != command.move.has_value())
+    return CommandStatus::invalid_effect;
+
+  const auto destination = prompt.destination;
+  prompt.cards.erase(selected);
+  std::erase(state.play_areas[seat_index(actor)], card);
+  state.hands[seat_index(actor)].push_back(card);
+  events.push_back(
+      {.kind = EventKind::effect_used, .actor = actor, .card = card});
+  if (!command.move)
+    return take_card_action(actor, StartBattle{std::get<NodeId>(destination)});
+  if (const auto *move = std::get_if<MoveProcesses>(&*command.move)) {
+    if (destination != CampusLocation{move->from} &&
+        destination != CampusLocation{move->to})
+      return CommandStatus::invalid_effect;
+    return move_for_effect(actor, *move);
+  }
+  const auto &move = std::get<WormMove>(*command.move);
+  if (actor != Seat::two || !state.worm || move.hop ||
+      !std::holds_alternative<NodeId>(move.to) ||
+      (destination != state.worm->view.pawn && destination != move.to) ||
+      node_index(std::get<NodeId>(move.to)) >= state.board.size())
+    return CommandStatus::invalid_effect;
+  return move_worm(move);
 }
 
 bool MatchSession::Frame::can_batch_move() const {

@@ -1550,3 +1550,74 @@ TEST_CASE("GNU setup and Commit Code put private Source cards into the Repo") {
     CHECK(replayed->view_for(Seat::two) == match.view_for(Seat::two));
   }
 }
+
+TEST_CASE("GNU Clean Install, Maintainers and Sync actions share the process "
+          "reserve") {
+  MatchSession match(42, MatchMode::microsoft_gnu);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(submit(seat, command) == CommandStatus::accepted);
+  };
+  const auto finish = [&](Seat seat, int count) {
+    for (int step = 0; step < count; ++step)
+      play(seat, EndTurn{});
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{GnuSetup{}});
+  finish(Seat::one, 3);
+
+  SECTION("Adoption provides a reusable, once-per-turn compilation piece") {
+    play(Seat::two, Distribute{NodeId::a1, {36}});
+    finish(Seat::two, 1);
+    play(Seat::two, CompileModule{8, {NodeId::a1}});
+    const auto gnu = match.view_for(Seat::two);
+    CHECK(gnu.gnu->activated[node_index(NodeId::a1)]);
+    CHECK(gnu.play_areas[1].front().id == 8);
+  }
+
+  SECTION("Clean Install waits for System Restore before any further action") {
+    play(Seat::two, Distribute{NodeId::b1, {1}});
+    CHECK(submit(Seat::two, CleanInstall{NodeId::b1, {22, 36}}) ==
+          CommandStatus::wrong_phase);
+    finish(Seat::two, 4);
+    finish(Seat::one, 3);
+    REQUIRE(submit(Seat::two, CleanInstall{NodeId::b1, {22, 22}}) ==
+            CommandStatus::invalid_source);
+    play(Seat::two, CleanInstall{NodeId::b1, {22, 36}});
+    const auto installed = match.view_for(Seat::two);
+    const auto &node = installed.board[node_index(NodeId::b1)];
+    CHECK((node.processes == ProcessCounts{0, 1}));
+    CHECK(std::get<Service>(node.slots[0]).type == ServiceType::distribution);
+    CHECK(installed.gnu->repo_size == 0);
+    CHECK(installed.gnu->maintainers == 1);
+    CHECK(installed.gnu->reserve == 8);
+    CHECK(installed.scores[1] == 1);
+    CHECK(installed.restore == RestorePrompt{NodeId::b1, 1});
+    CHECK(submit(Seat::two, EndTurn{}) ==
+          CommandStatus::restore_response_required);
+    play(Seat::one, RestoreResponse{});
+    finish(Seat::two, 1);
+    play(Seat::two, TrainMaintainer{6});
+    finish(Seat::two, 1);
+    const auto before_draw = match.view_for(Seat::two);
+    CHECK(before_draw.gnu->maintainers == 2);
+    CHECK_FALSE(before_draw.gnu->sync_drew);
+    play(Seat::two, MoveProcesses{NodeId::b1, NodeId::d1, 1});
+    play(Seat::two, GnuSyncAction{NodeId::d1, GnuSyncKind::organize});
+    CHECK(submit(Seat::two, GnuSyncAction{NodeId::b1, GnuSyncKind::recruit}) ==
+          CommandStatus::action_limit);
+    finish(Seat::two, 1);
+    const auto after_draw = match.view_for(Seat::two);
+    CHECK(after_draw.gnu->adopted[node_index(NodeId::d1)]);
+    CHECK(after_draw.gnu->reserve == 8);
+    CHECK(after_draw.scores[1] == 2);
+    CHECK(after_draw.gnu->sync_drew);
+    CHECK(after_draw.hand.size() == before_draw.hand.size() + 2);
+    const auto replayed = MatchSession::replay(match.record());
+    REQUIRE(replayed);
+    CHECK(replayed->view_for(Seat::two) == after_draw);
+  }
+}

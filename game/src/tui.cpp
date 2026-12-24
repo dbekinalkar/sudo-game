@@ -84,13 +84,26 @@ std::string command_panel(const PlayerView &view) {
   }
   if (view.turn->awaiting_licenses)
     return "licenses NODE ...";
+  if (view.viewer == Seat::two && view.gnu) {
+    switch (view.turn->phase) {
+    case Phase::init:
+      return "clean-install NODE SOURCE_ID SOURCE_ID  |  use CARD_ID\n"
+             "distribute NODE SOURCE_ID ...  |  end";
+    case Phase::run:
+      return "compile CARD_ID NODE ...  |  commit CARD_ID  |  train CARD_ID\n"
+             "use CARD_ID [NODE]  |  end";
+    case Phase::sync:
+      if (!view.gnu->sync_drew) {
+        if (view.turn->actions_spent >= view.gnu->maintainers)
+          return "end to draw";
+        return "move FROM TO COUNT  |  battle NODE\n"
+               "recruit NODE  |  organize NODE  |  end to draw";
+      }
+      break;
+    }
+  }
   if (view.turn->phase == Phase::sync)
     return view.hand.size() > 5 ? "discard CARD_ID (down to five)" : "end";
-  if (view.viewer == Seat::two && view.gnu) {
-    return view.turn->phase == Phase::init
-               ? "distribute NODE SOURCE_ID ...  |  use CARD_ID  |  end"
-               : "commit CARD_ID  |  use CARD_ID [NODE]  |  end";
-  }
   if (view.viewer == Seat::two && view.ibm_queue) {
     const auto &queue = *view.ibm_queue;
     if (queue.choosing_operator)
@@ -124,7 +137,7 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
   std::ostringstream row;
   row << printed.name << ' ' << printed.suit.front() << ' ' << node.processes[0]
       << '/' << node.processes[1] << "  ";
-  constexpr std::array types{"B", "M", "L", "W"};
+  constexpr std::array types{"B", "M", "L", "W", "D"};
   for (std::size_t slot = 0; slot < printed.expansion_slots; ++slot) {
     if (const auto *service = std::get_if<Service>(&node.slots[slot]))
       row << types[static_cast<std::size_t>(service->type)]
@@ -151,7 +164,9 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
     row << "      ";
   }
   if (view.gnu)
-    row << (view.gnu->adopted[index] ? "A " : "  ");
+    row << (view.gnu->adopted[index]
+                ? (view.gnu->activated[index] ? "A*" : "A ")
+                : "  ");
   for (const auto &link : campus_links()) {
     if (link.first == printed.id)
       row << ' ' << campus_node(link.second).name;
@@ -217,8 +232,10 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
       out << ' ' << entries[entry];
     out << '\n';
   }
-  out << "B Build  M Mainframe  L License  W Update  H Host  * Used\n"
-      << "HAND (" << view.hand.size() << ")\n";
+  out << "B Build  M Mainframe  L License  W Update  H Host  * Used";
+  if (view.gnu)
+    out << "  D Dist.  A Adopted";
+  out << "\nHAND (" << view.hand.size() << ")\n";
   for (const auto &card : view.hand)
     out << card.id << ' ' << card.face.name << "  |  ";
   if (view.gnu)

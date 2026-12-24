@@ -59,6 +59,18 @@ struct Distribute {
   NodeId node;
   std::vector<CardId> sources;
 };
+struct CleanInstall {
+  NodeId node;
+  std::vector<CardId> sources;
+};
+struct TrainMaintainer {
+  CardId card;
+};
+enum class GnuSyncKind { recruit, organize };
+struct GnuSyncAction {
+  NodeId node;
+  GnuSyncKind kind;
+};
 enum class Casualty { slot_one, slot_two, slot_three, license, headquarters };
 struct ChooseCasualties {
   std::vector<Casualty> pieces;
@@ -101,14 +113,13 @@ struct CompileModule {
   std::vector<NodeId> nodes;
 };
 
-using Command =
-    std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle,
-                 BattleResponse, CompileModule, SetupCommand, March,
-                 RunAsAdministrator, BuildService, IssueLicense, RollOut,
-                 RestoreResponse, PlaceInitLicenses, ChooseCasualties,
-                 SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator,
-                 UseEffect, OrderBattleEffects, ChooseBattleEffects,
-                 ChooseRestoreNode, CommitCode, Distribute>;
+using Command = std::variant<
+    DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
+    CompileModule, SetupCommand, March, RunAsAdministrator, BuildService,
+    IssueLicense, RollOut, RestoreResponse, PlaceInitLicenses, ChooseCasualties,
+    SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator, UseEffect,
+    OrderBattleEffects, ChooseBattleEffects, ChooseRestoreNode, CommitCode,
+    Distribute, CleanInstall, TrainMaintainer, GnuSyncAction>;
 
 struct PlayedCommand {
   Seat actor;
@@ -144,6 +155,7 @@ enum class CommandStatus {
   restore_order_required,
   invalid_source,
   invalid_adoption,
+  invalid_distribution,
   choose_casualties,
   invalid_job,
   submit_job_required,
@@ -251,6 +263,7 @@ enum class EventKind {
   pieces_removed,
   source_added,
   adoption_placed,
+  maintainer_trained,
   private_card,
 };
 
@@ -293,6 +306,10 @@ struct GnuView {
   std::size_t repo_size;
   std::vector<Card> sources;
   std::array<bool, campus_node_count> adopted;
+  std::array<bool, campus_node_count> activated;
+  std::size_t maintainers;
+  std::size_t reserve;
+  bool sync_drew;
   bool operator==(const GnuView &) const = default;
 };
 
@@ -413,6 +430,10 @@ private:
   struct GnuState {
     std::vector<CardId> repo;
     std::array<bool, campus_node_count> adopted{};
+    std::array<bool, campus_node_count> activated{};
+    std::size_t maintainers = 0;
+    bool sync_drew = false;
+    bool distributed_this_init = false;
   };
 
   struct GameState {
@@ -444,6 +465,7 @@ private:
     bool timed_effects = false;
     bool persistent_battle_effects = false;
     bool immediate_effects = false;
+    bool gnu_distributions = false;
   };
 
   struct Event {
@@ -474,6 +496,16 @@ private:
     void add_source(CardId card, Seat actor);
     CommandStatus commit_code(const CommitCode &command);
     CommandStatus distribute(const Distribute &command);
+    CommandStatus clean_install(const CleanInstall &command);
+    CommandStatus train_maintainer(const TrainMaintainer &command);
+    CommandStatus gnu_sync_action(const GnuSyncAction &command);
+    CommandStatus check_gnu_phase(const Command &command) const;
+    bool spend_sources(NodeId node, const std::vector<CardId> &sources);
+    void place_adoption(NodeId node);
+    void add_maintainer();
+    void lose_distribution(NodeId node);
+    std::size_t gnu_distributions_on_board() const;
+    std::size_t gnu_reserve() const;
     GnuView view_gnu(Seat viewer) const;
     void refill_deck();
     CommandStatus move(Seat actor, const MoveProcesses &command);

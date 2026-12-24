@@ -90,8 +90,7 @@ CommandStatus MatchSession::Frame::use_landmark(Seat actor,
   } else {
     if (command.cards.size() != 1 || !command.target ||
         !state.map.link_is_open(*site, *command.target) ||
-        state.board[node_index(*site)].ruler(state.ibm_queue.has_value()) !=
-            actor ||
+        ruler_at(*site) != actor ||
         (actor == Seat::two && !can_place_outside_hq(*command.target)))
       return CommandStatus::invalid_landmark;
   }

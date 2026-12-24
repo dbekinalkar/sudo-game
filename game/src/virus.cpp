@@ -194,7 +194,8 @@ CommandStatus MatchSession::Frame::virus_run(const VirusRun &command) {
       return CommandStatus::invalid_virus_action;
     auto &node = state.board[node_index(*command.node)];
     if (command.kind == VirusRunKind::infect) {
-      if (node.ruler() != Seat::two || !place_virus_host(*command.node))
+      if (ruler_at(*command.node) != Seat::two ||
+          !place_virus_host(*command.node))
         return CommandStatus::invalid_virus_action;
     } else if (command.kind == VirusRunKind::replicate &&
                virus_reserve() != 0) {

@@ -8,26 +8,6 @@ namespace {
 
 constexpr std::array<std::size_t, 6> build_costs{0, 1, 2, 3, 3, 4};
 
-std::array<bool, campus_node_count> ruled_network(const CampusBoard &board,
-                                                  NodeId origin, Seat actor,
-                                                  const BoardMap &map) {
-  std::array<bool, campus_node_count> reachable{};
-  std::vector<NodeId> frontier{origin};
-  reachable[node_index(origin)] = true;
-  for (std::size_t index = 0; index < frontier.size(); ++index) {
-    const auto current = frontier[index];
-    for (const auto &node : map.nodes) {
-      if (!reachable[node_index(node.id)] &&
-          board[node_index(node.id)].ruler() == actor &&
-          map.link_is_open(current, node.id)) {
-        reachable[node_index(node.id)] = true;
-        frontier.push_back(node.id);
-      }
-    }
-  }
-  return reachable;
-}
-
 std::size_t count_service(const NodeState &node, ServiceType type) {
   return std::ranges::count_if(node.slots, [type](const auto &slot) {
     const auto *service = std::get_if<Service>(&slot);
@@ -59,6 +39,25 @@ placement_plan(const CampusBoard &board, ServiceType service,
 
 }  // namespace
 
+std::array<bool, campus_node_count>
+MatchSession::Frame::ruled_network(NodeId origin, Seat actor) const {
+  std::array<bool, campus_node_count> reachable{};
+  std::vector<NodeId> frontier{origin};
+  reachable[node_index(origin)] = true;
+  for (std::size_t index = 0; index < frontier.size(); ++index) {
+    const auto current = frontier[index];
+    for (const auto &node : state.map.nodes) {
+      if (!reachable[node_index(node.id)] &&
+          state.map.link_is_open(current, node.id) &&
+          ruler_at(node.id) == actor) {
+        reachable[node_index(node.id)] = true;
+        frontier.push_back(node.id);
+      }
+    }
+  }
+  return reachable;
+}
+
 CommandStatus MatchSession::Frame::build(Seat actor,
                                          const BuildService &command) {
   constexpr std::array<std::array<std::size_t, 6>, 4> points{{
@@ -76,7 +75,7 @@ CommandStatus MatchSession::Frame::build(Seat actor,
   auto &node = state.board[index];
   auto &standard = *state.standard;
   auto &pieces = standard.service_tracks[type];
-  if (pieces == 0 || node.ruler() != actor)
+  if (pieces == 0 || ruler_at(command.node) != actor)
     return CommandStatus::invalid_build;
 
   const auto slots =
@@ -89,8 +88,7 @@ CommandStatus MatchSession::Frame::build(Seat actor,
       command.payments.size() != build_costs[track_index])
     return CommandStatus::invalid_build;
 
-  const auto reachable =
-      ruled_network(state.board, command.node, actor, state.map);
+  const auto reachable = ruled_network(command.node, actor);
   auto licenses = standard.licenses;
   for (const auto payment : command.payments) {
     const auto node_index_value = node_index(payment);

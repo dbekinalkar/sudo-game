@@ -370,7 +370,7 @@ std::string render_board(const PlayerView &view) {
         out << "open";
       }
     }
-    if (const auto ruler = state.ruler(view.ibm_queue.has_value())) {
+    if (const auto ruler = view.rulers[node_index(node.id)]) {
       out << " | Ruled by seat " << seat_number(*ruler);
     }
     if (view.standard && view.standard->microsoft &&
@@ -892,6 +892,12 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
     case EventKind::package_gifted:
       out << "Seat " << seat_number(*entry.actor) << " gave a card to seat "
           << seat_number(opponent(*entry.actor)) << " with Package Theft";
+      break;
+    case EventKind::process_hijacked:
+      out << "Seat " << seat_number(*entry.actor)
+          << " replaced an enemy process at "
+          << map.node(*entry.battle_node).name << " by spending ";
+      write_card(out, *entry.card);
       break;
     case EventKind::interrupt_recovered:
       out << "Seat " << seat_number(*entry.actor) << " recovered ";
@@ -1456,6 +1462,19 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     if (!card)
       return "Usage: init-order CARD_ID\n";
     status = match.submit(viewer, expected, SelectInitEffect{*card});
+  } else if (input.starts_with("hijack ")) {
+    std::istringstream fields{std::string(input.substr(7))};
+    std::string card, payment, name, extra;
+    constexpr auto usage = "Usage: hijack EFFECT_ID PAYMENT_ID NODE\n";
+    if (!(fields >> card >> payment >> name) || fields >> extra)
+      return usage;
+    const auto effect = parse_card_id(card);
+    const auto cost = parse_card_id(payment);
+    const auto node = map.find_node(name);
+    if (!effect || !cost || !node)
+      return usage;
+    status =
+        match.submit(viewer, expected, HijackProcess{*effect, *cost, *node});
   } else if (input.starts_with("effect-cards ")) {
     std::istringstream fields{std::string(input.substr(13))};
     std::string id;

@@ -144,14 +144,22 @@ std::string command_panel(const PlayerView &view) {
       compile += "\ncompile " + std::to_string(card.id) +
                  " NODE trade GIFT_ID TAKE_ID";
   }
+  std::string hijack;
+  if (view.turn->phase == Phase::run) {
+    for (const auto &card : view.play_areas[seat_index(view.viewer)]) {
+      if (card.effect->effect == Effect::process_hijacking)
+        hijack = "hijack " + std::to_string(card.id) + " PAYMENT_ID NODE\n";
+    }
+  }
   if (view.viewer == Seat::two && view.gnu) {
     switch (view.turn->phase) {
     case Phase::init:
       return "clean-install NODE SOURCE_ID SOURCE_ID  |  use CARD_ID\n"
              "distribute NODE SOURCE_ID ...  |  end";
     case Phase::run:
-      return compile + "  |  commit CARD_ID  |  train CARD_ID\n"
-                       "use CARD_ID [NODE]  |  end";
+      return hijack + compile +
+             "  |  commit CARD_ID  |  train CARD_ID\n"
+             "use CARD_ID [NODE]  |  end";
     case Phase::sync:
       if (!view.gnu->sync_drew) {
         if (view.turn->actions_spent >= view.gnu->maintainers)
@@ -189,8 +197,8 @@ std::string command_panel(const PlayerView &view) {
       return "raid NODE  |  raid FROM TO COUNT [battle]  |  convert NODE\n"
              "replace NODE SLOT  |  end";
     case Phase::run:
-      return "infect CARD_ID NODE  |  replicate CARD_ID NODE\n"
-             "virus-score CARD_ID  |  store CARD_ID  |  end";
+      return hijack + "infect CARD_ID NODE  |  replicate CARD_ID NODE\n"
+                      "virus-score CARD_ID  |  store CARD_ID  |  end";
     case Phase::sync:
       if (!view.virus->sync_drew)
         return compile + "  |  end to draw";
@@ -210,21 +218,23 @@ std::string command_panel(const PlayerView &view) {
       return "submit CARD_ID recruit|move|battle|build  |  use CARD_ID  |  end";
     }
     if (queue.running)
-      return queue.next_column
-                 ? "job INDEX [NODE | FROM TO COUNT] (current column in jobs)"
-                 : "end";
-    return compile + "  |  use CARD_ID [NODE]  |  end to start "
-                     "jobs";
+      return hijack +
+             (queue.next_column
+                  ? "job INDEX [NODE | FROM TO COUNT] (current column in jobs)"
+                  : "end");
+    return hijack + compile +
+           "  |  use CARD_ID [NODE]  |  end to start "
+           "jobs";
   }
   if (view.turn->phase == Phase::init)
     return "use CARD_ID  |  end";
   if (view.turn->actions_spent >= view.turn->action_limit)
-    return "admin CARD_ID  |  use CARD_ID [NODE]  |  end";
+    return hijack + "admin CARD_ID  |  use CARD_ID [NODE]  |  end";
   const auto start =
       view.turn->actions_spent == 0 && view.turn->action_limit == 3
           ? compile + "  |  "
           : std::string{};
-  return start +
+  return hijack + start +
          "use CARD_ID [NODE]  |  admin CARD_ID\n"
          "march FROM TO COUNT [FROM TO COUNT]  |  battle NODE\n"
          "build TYPE NODE [PAYMENT ...]  |  issue CARD_ID NODE  |  roll-out  | "
@@ -273,6 +283,8 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
     row << " R";
   if (view.map.shuttle == printed.id)
     row << " S";
+  if (const auto ruler = view.rulers[index])
+    row << " R" << seat_number(*ruler);
   for (const auto &link : view.map.links()) {
     if (!view.map.link_is_open(link.first, link.second))
       continue;
@@ -345,7 +357,8 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
       out << ' ' << entries[entry];
     out << '\n';
   }
-  out << "B Build  M Mainframe  L License  W Update  H Host  * Used";
+  out << "B Build  M Mainframe  L License  W Update  H Host  * Used  R1/R2 "
+         "Rule";
   if (view.gnu)
     out << "  D Dist.  A Adopted";
   if (view.virus)

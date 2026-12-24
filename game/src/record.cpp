@@ -90,6 +90,7 @@ FIELDS(ExchangeGift, v.card)
 FIELDS(SelectInitEffect, v.card)
 FIELDS(CompiledCardTrade, v.gift, v.take)
 FIELDS(CompileWithChoice, v.compile, v.choice)
+FIELDS(HijackProcess, v.effect, v.payment, v.node)
 #undef FIELDS
 
 template <bool Reading> class RecordStream {

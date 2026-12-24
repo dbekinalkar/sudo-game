@@ -75,7 +75,8 @@ using ExpansionSlot = std::variant<std::monostate, AbandonedHost, Service>;
 struct NodeState {
   ProcessCounts processes{};
   std::array<ExpansionSlot, 3> slots{};
-  std::optional<Seat> ruler(bool mainframe_priority = false) const;
+  std::optional<Seat> ruler(bool mainframe_priority = false,
+                            ProcessCounts token_strength = {}) const;
   bool occupied_by(Seat seat) const;
   bool operator==(const NodeState &) const = default;
 };

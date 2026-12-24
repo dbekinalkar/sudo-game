@@ -718,8 +718,11 @@ std::string_view campus_location_name(CampusLocation location) {
   return BoardMap{}.location_name(location);
 }
 
-std::optional<Seat> NodeState::ruler(bool mainframe_priority) const {
+std::optional<Seat> NodeState::ruler(bool mainframe_priority,
+                                     ProcessCounts token_strength) const {
   auto counts = processes;
+  for (std::size_t seat = 0; seat < counts.size(); ++seat)
+    counts[seat] += token_strength[seat];
   for (const auto &slot : slots) {
     if (const auto *service = std::get_if<Service>(&slot)) {
       if (service->type == ServiceType::infected_host)

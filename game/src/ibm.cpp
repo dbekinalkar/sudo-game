@@ -168,7 +168,7 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
       return can_start_battle(Seat::two, id);
     case JobColumn::build:
       return mainframes > 0 && can_place_outside_hq(id) &&
-             node.ruler(true) == Seat::two && !has_mainframe(node) &&
+             ruler_at(id) == Seat::two && !has_mainframe(node) &&
              std::ranges::any_of(
                  usable_slots(node, id, state.map), [](const auto &slot) {
                    return std::holds_alternative<std::monostate>(slot);

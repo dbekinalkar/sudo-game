@@ -75,6 +75,22 @@ std::string command_panel(const PlayerView &view) {
   }
   if (view.worm && view.worm->damage_required)
     return only(Seat::two, "worm-damage INDEX ... (module indices in view)");
+  if (view.before_roll) {
+    const auto &prompt = *view.before_roll;
+    if (prompt.selected) {
+      const auto [card, owner] = *prompt.selected;
+      const auto effect = card_by_id(card).effect->effect;
+      return only(owner,
+                  effect == Effect::watchdog
+                      ? "Watchdog | watchdog return|PAYMENT_ID"
+                      : "Rapid Deployment | deploy FROM TO COUNT | pass");
+    }
+    std::string commands = "pre-roll CARD_ID";
+    for (const auto &option : prompt.pending)
+      commands += "  |  " + std::to_string(option.card) + " " +
+                  std::string(card_by_id(option.card).face.name);
+    return only(view.active, commands);
+  }
   if (view.battle_effects) {
     const auto &prompt = *view.battle_effects;
     std::ostringstream choices;

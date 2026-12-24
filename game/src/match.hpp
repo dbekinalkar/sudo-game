@@ -218,6 +218,15 @@ struct ChooseAggressiveExecution {
   std::optional<CardId> payment;
   ChooseBattleEffects effects;
 };
+struct SelectBeforeRoll {
+  CardId card;
+};
+struct ResolveWatchdog {
+  std::optional<CardId> payment;
+};
+struct ResolveDeployment {
+  std::optional<MoveProcesses> move;
+};
 struct EndTurn {};
 struct StartBattle {
   NodeId node;
@@ -256,7 +265,8 @@ using Command = std::variant<
     ChooseWormDamage, WormAction, VirusAction, OpenLink, KeepStartingHand,
     PlaceLandmark, UseLandmark, ChooseStorageHub, OrderStorageHub,
     ChooseEffectCards, ExchangeGift, SelectInitEffect, CompileWithChoice,
-    HijackProcess, UseWorker, ChooseAggressiveExecution>;
+    HijackProcess, UseWorker, ChooseAggressiveExecution, SelectBeforeRoll,
+    ResolveWatchdog, ResolveDeployment>;
 
 struct PlayedCommand {
   Seat actor;
@@ -318,6 +328,7 @@ enum class CommandStatus {
   exchange_gift_required,
   init_order_required,
   compile_required,
+  before_roll_required,
   battle_effects_required,
   invalid_compilation_pieces,
   module_unavailable,
@@ -367,6 +378,17 @@ struct BattleEffectsPrompt {
   std::array<std::vector<CardId>, 2> available;
   std::optional<Seat> aggressive;
   bool operator==(const BattleEffectsPrompt &) const = default;
+};
+struct BeforeRollEffect {
+  CardId card;
+  Seat owner;
+  bool operator==(const BeforeRollEffect &) const = default;
+};
+struct BeforeRollPrompt {
+  NodeId node;
+  std::vector<BeforeRollEffect> pending;
+  std::optional<BeforeRollEffect> selected;
+  bool operator==(const BeforeRollPrompt &) const = default;
 };
 
 struct RestorePrompt {
@@ -547,6 +569,7 @@ struct PlayerView {
   bool can_undo;
   bool can_redo;
   std::array<std::optional<Seat>, campus_node_count> rulers;
+  std::optional<BeforeRollPrompt> before_roll;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -646,6 +669,10 @@ private:
     BattleEffectsPrompt prompt;
     BattleModifiers modifiers;
   };
+  struct PendingBeforeRoll {
+    BattlePrompt battle;
+    BeforeRollPrompt prompt;
+  };
 
   struct IbmJob {
     std::optional<CardId> card;
@@ -734,6 +761,7 @@ private:
     std::optional<PendingImmediateEffect> immediate_effect;
     std::optional<PendingDamage> damage;
     std::optional<PendingBattleEffects> after_roll;
+    std::optional<PendingBeforeRoll> before_roll;
     std::optional<Seat> exchange_giver;
     std::size_t sync_draws_offered = 0;
     bool drew_this_turn = false;
@@ -865,12 +893,22 @@ private:
     void refill_deck();
     CommandStatus move(Seat actor, const MoveProcesses &command,
                        MovementRule rule = MovementRule::normal);
+    CommandStatus move_for_effect(Seat actor, const MoveProcesses &command);
     CommandStatus open_link(Seat actor, const OpenLink &command);
     CommandStatus keep_starting_hand(Seat actor,
                                      const KeepStartingHand &command);
     CommandStatus start_battle(Seat actor, NodeId node);
     CommandStatus respond_to_battle(Seat actor, const BattleResponse &response);
     void roll_battle(const BattlePrompt &prompt);
+    void offer_before_roll(const BattlePrompt &battle);
+    void advance_before_roll();
+    CommandStatus select_before_roll(const SelectBeforeRoll &command);
+    CommandStatus respond_watchdog(Seat actor, const ResolveWatchdog &command);
+    CommandStatus respond_deployment(Seat actor,
+                                     const ResolveDeployment &command);
+    CommandStatus settle_battle_card(Seat actor, CardId effect,
+                                     std::optional<CardId> payment,
+                                     NodeId node);
     void resolve_rolled_battle(const BattlePrompt &prompt,
                                std::array<std::size_t, 2> rolls,
                                const BattleModifiers &modifiers);

@@ -114,6 +114,8 @@ At a Build Automation prompt, use `compile CARD_ID` without compilation nodes. F
 
 When Aggressive Execution prompts after a roll, use `aggressive return` or `aggressive PAYMENT_ID`. Append any other after-roll effect IDs to resolve them too.
 
+If several effects trigger before the roll, the active seat enters `pre-roll CARD_ID`. Resolve Watchdog with `watchdog return` or `watchdog PAYMENT_ID`. Resolve Rapid Deployment with `deploy FROM TO COUNT` into the battle node, or enter `pass`.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

@@ -24,7 +24,7 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Add phase-start windows and public after-roll battle effect windows.
   - [x] Resolve the three immediate Base effects and order System Restore after simultaneous losses.
   - [ ] Verify the remaining persistent Base effects.
-  - [ ] Play a seeded Standard match to victory in the standalone and connected CLIs.
+  - [x] Play a seeded Standard match to victory in the standalone and connected CLIs.
 
 ## 3. Native terminal interface
 

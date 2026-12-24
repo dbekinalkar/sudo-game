@@ -3416,3 +3416,61 @@ TEST_CASE("Remote Orchestration completes the forced battle before returning "
   REQUIRE(replay);
   CHECK(replay->view_for(Seat::one) == after);
 }
+
+TEST_CASE("Batch Processing uses an Init move then battles or discards") {
+  const bool battle = GENERATE(true, false);
+  MatchSession match(49, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                            .deck = DeckKind::extensions});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  const auto next_init = [&] {
+    for (int phase = 0; phase < 2; ++phase)
+      play(Seat::one, EndTurn{});
+    for (int phase = 0; phase < 4; ++phase)
+      play(Seat::two, EndTurn{});
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one,
+       BuildService{ServiceType::build_server, NodeId::b3, {NodeId::a2}});
+  next_init();
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{67, {NodeId::a1, NodeId::b3}});
+  next_init();
+
+  play(Seat::one, EndTurn{});
+  REQUIRE(match.view_for(Seat::one).turn->phase_offer ==
+          Effect::batch_processing);
+  CHECK(match.submit(Seat::one, match.revision(), EndTurn{}) ==
+        CommandStatus::batch_move_required);
+  const auto move = battle ? MoveProcesses{NodeId::d1, NodeId::d2, 1}
+                           : MoveProcesses{NodeId::a1, NodeId::a2, 1};
+  play(Seat::one, BatchMove{move});
+  if (battle) {
+    const auto awaiting = match.view_for(Seat::two);
+    REQUIRE(awaiting.battle);
+    CHECK(awaiting.battle->node == NodeId::d2);
+    CHECK(awaiting.turn->phase == Phase::init);
+    play(Seat::two, BattleResponse{});
+    REQUIRE(match.view_for(Seat::one).restore);
+    play(Seat::one, RestoreResponse{});
+    REQUIRE_FALSE(match.view_for(Seat::one).play_areas[0].empty());
+    CHECK(match.view_for(Seat::one).play_areas[0].front().id == 67);
+  } else {
+    const auto after = match.view_for(Seat::two);
+    CHECK_FALSE(after.battle);
+    CHECK(after.play_areas[0].empty());
+    REQUIRE_FALSE(after.virus->log.empty());
+    CHECK(after.virus->log.back().id == 67);
+  }
+  const auto after = match.view_for(Seat::one);
+  CHECK(after.turn->phase == Phase::run);
+  CHECK(after.turn->actions_spent == 0);
+  const auto continued = MatchSession::replay(match.record());
+  REQUIRE(continued);
+  CHECK(continued->view_for(Seat::one) == after);
+}

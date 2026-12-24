@@ -83,6 +83,7 @@ enum class Effect {
   privilege_claim,
   crash_dumps,
   remote_orchestration,
+  batch_processing,
   pending,
 };
 

@@ -126,6 +126,8 @@ Crash Dumps holds removed processes from either seat that would otherwise return
 
 At a Remote Orchestration prompt, use `orchestrate PAYMENT_ID NODE 1|2` to choose the attacker. The card returns to hand after the battle and its responses finish.
 
+At the end of Init, Batch Processing uses `batch FROM TO COUNT`, `batch shuttle FROM TO COUNT`, or `batch worm NODE`. The battle at the destination resolves before Run. Batch Processing discards if either action is unavailable.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

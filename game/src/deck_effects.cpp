@@ -317,9 +317,7 @@ MatchSession::Frame::orchestrate_battle(Seat actor,
 }
 
 void MatchSession::Frame::finish_orchestration() {
-  if (!state.winner &&
-      (state.battle || state.before_roll || state.after_roll || state.damage ||
-       state.storage_hub || state.restore || !gnu_responses().empty()))
+  if (!state.winner && battle_pending())
     return;
   const auto actor = seat_index(state.active);
   const auto card = *state.orchestrating;
@@ -330,6 +328,105 @@ void MatchSession::Frame::finish_orchestration() {
     state.turn->init_effects.clear();
   else
     offer_init_effects();
+}
+
+bool MatchSession::Frame::battle_pending() const {
+  return state.battle || state.before_roll || state.after_roll ||
+         state.damage || state.storage_hub || state.restore ||
+         !gnu_responses().empty();
+}
+
+bool MatchSession::Frame::can_batch_move() const {
+  if (state.worm && state.active == Seat::two) {
+    return std::ranges::any_of(state.map.nodes, [&](const CampusNode &node) {
+      Frame probe{state, random, {}, {}};
+      return probe.move_worm({node.id, false}) == CommandStatus::accepted;
+    });
+  }
+  return std::ranges::any_of(state.map.nodes, [&](const CampusNode &origin) {
+    return std::ranges::any_of(state.map.nodes, [&](const CampusNode &target) {
+      return validate_move(state.active, {origin.id, target.id, 1}) ==
+                 CommandStatus::accepted ||
+             (state.map.shuttle == origin.id &&
+              validate_move(state.active, {origin.id, target.id, 1, true}) ==
+                  CommandStatus::accepted);
+    });
+  });
+}
+
+bool MatchSession::Frame::offer_batch_processing() {
+  const auto &area = state.play_areas[seat_index(state.active)];
+  const auto card = std::ranges::find_if(area, [](CardId id) {
+    return card_by_id(id).effect->effect == Effect::batch_processing;
+  });
+  if (card == area.end())
+    return false;
+  if (!can_batch_move()) {
+    discard_batch_processing(*card);
+    return false;
+  }
+  state.turn->phase_offer = Effect::batch_processing;
+  return true;
+}
+
+CommandStatus MatchSession::Frame::batch_move(const BatchMove &command) {
+  if (state.turn->phase_offer != Effect::batch_processing)
+    return CommandStatus::wrong_phase;
+  const auto actor = state.active;
+  const auto &area = state.play_areas[seat_index(actor)];
+  const auto effect = std::ranges::find_if(area, [](CardId id) {
+    return card_by_id(id).effect->effect == Effect::batch_processing;
+  });
+  events.push_back(
+      {.kind = EventKind::effect_used, .actor = actor, .card = *effect});
+  NodeId destination{};
+  CommandStatus status{};
+  if (const auto *ordinary = std::get_if<MoveProcesses>(&command.move)) {
+    destination = ordinary->to;
+    status = move_for_effect(actor, *ordinary);
+  } else {
+    const auto &worm_move = std::get<WormMove>(command.move);
+    const auto *node = std::get_if<NodeId>(&worm_move.to);
+    if (!state.worm || actor != Seat::two || worm_move.hop || !node ||
+        node_index(*node) >= state.board.size())
+      return CommandStatus::invalid_worm_action;
+    destination = *node;
+    status = move_worm(worm_move);
+  }
+  if (status != CommandStatus::accepted)
+    return status;
+  state.turn->phase_offer.reset();
+  state.batch_processing = PendingBatchProcessing{*effect, destination};
+  return CommandStatus::accepted;
+}
+
+void MatchSession::Frame::discard_batch_processing(CardId card) {
+  std::erase(state.play_areas[seat_index(state.active)], card);
+  discard_card(card);
+  events.push_back(
+      {.kind = EventKind::discarded, .actor = state.active, .card = card});
+  refill_deck();
+}
+
+void MatchSession::Frame::advance_batch_processing() {
+  auto &batch = *state.batch_processing;
+  if (state.winner) {
+    state.batch_processing.reset();
+    return;
+  }
+  if (battle_pending())
+    return;
+  if (batch.destination) {
+    const auto node = *batch.destination;
+    batch.destination.reset();
+    if (can_start_battle(state.active, node) &&
+        take_card_action(state.active, StartBattle{node}) ==
+            CommandStatus::accepted)
+      return;
+    discard_batch_processing(batch.card);
+  }
+  state.batch_processing.reset();
+  start_run();
 }
 
 void MatchSession::Frame::offer_init_effects() {

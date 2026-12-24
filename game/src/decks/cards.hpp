@@ -87,7 +87,8 @@ enum class Effect {
   retry_attack,
   follow_up_execution,
   pipeline,
-  pending,
+  abstraction,
+  sudo_override,
 };
 
 struct EffectRecipe {

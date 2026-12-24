@@ -104,7 +104,7 @@ Use `sudo_game --advanced tui 42` to draw five cards per seat and use the Standa
 
 Use `--landmarks 1` or `--landmarks 2` to add optional landmarks before faction setup. The assigned seat uses `place-landmark NODE` before the first cards are dealt. Use `board` for landmark locations. Run actions include `black-market CARD_ID CARD_ID`, `network-hub CARD_ID`, and `peering-hub CARD_ID NODE`. At a Storage Hub prompt, enter `storage-hub` to place the offered processes or `pass`. If both seats have losses, the active seat first enters `storage-order 1` or `storage-order 2`.
 
-Use `--deck extensions` or `--deck automation` before the mode to choose an alternate deck. Standard modules and Interrupts are playable. Extensions also supports Free Trial, Optimizing Compiler, Package Registry, VPN, Privilege Escalation, Overlay Network, and suit-specific Exploits. For Zero-Day Exploit, Interrupt Handler, and Data Broker, enter `effect-cards EFFECT_ID CARD_ID ...` at the prompt. Peer-to-Peer Exchange uses `use CARD_ID` followed by `gift CARD_ID`. The hand marks cards whose effects are pending. They still work for suit payments.
+Use `--deck extensions` or `--deck automation` before the mode, or choose the deck during interactive setup. For Zero-Day Exploit, Interrupt Handler, and Data Broker, enter `effect-cards EFFECT_ID CARD_ID ...` at the prompt. Peer-to-Peer Exchange uses `use CARD_ID` followed by `gift CARD_ID`.
 
 Use `use CARD_ID FROM TO COUNT` for Remote Code Execution and Virtual LAN. Use `init-order CARD_ID` when several effects trigger at the start of Init. Select Speculative Execution from the public `effects` prompt during battle.
 
@@ -135,6 +135,10 @@ At the end of Init, Batch Processing uses `batch FROM TO COUNT`, `batch shuttle 
 When Retry Attack prompts after a battle, enter `retry-attack` to return the card to hand and battle again at the same node, or enter `pass`.
 
 After a move, enter `follow-up CARD_ID` to battle at the destination or `pipeline CARD_ID FROM TO COUNT` for an extra move to or from that destination. Worm uses `pipeline CARD_ID worm NODE`. Enter `pass` to skip the offered effects. The rest of a compound action resumes after the effects and their responses, provided the remaining action is still legal.
+
+With an Abstraction compiled, prefix an eligible spend or reveal with `abstract EFFECT_ID CARD_ID SUIT COMMAND`. Use `Compute`, `Storage`, `Network`, or `Root` for the temporary suit. For example, `abstract 120 104 Storage interrupt 104` lets Compute Abstraction use a Compute Interrupt as Storage.
+
+With `sudo` compiled, prefix an action with `sudo EFFECT_ID PAYMENT_ID NODE COMMAND` to treat a matching node with your pieces as ruled for that action. Enter the effect ID again as the payment to spend `sudo` itself. For example, `sudo 138 138 C1 move C1 D2 1` spends the effect to treat C1 as ruled for the move.
 
 ### Server and two clients
 

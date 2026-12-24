@@ -37,7 +37,7 @@ CommandStatus MatchSession::Frame::play_exception_handler(
     const auto found = std::ranges::find(hand, payment);
     if (found == hand.end())
       return CommandStatus::card_not_in_hand;
-    const auto suit = card_by_id(payment).face.suit;
+    const auto suit = action_suit(actor, payment);
     if (suit != "Root" && !state.map.matches(pending.prompt.node, suit))
       return CommandStatus::invalid_interrupt;
     hand.erase(found);
@@ -109,7 +109,7 @@ CommandStatus MatchSession::Frame::settle_battle_card(
     const auto found = std::ranges::find(hand, *payment);
     if (found == hand.end())
       return CommandStatus::card_not_in_hand;
-    const auto suit = card_by_id(*found).face.suit;
+    const auto suit = action_suit(actor, *found);
     if (suit != "Root" && !state.map.matches(node, suit))
       return CommandStatus::invalid_effect;
     hand.erase(found);

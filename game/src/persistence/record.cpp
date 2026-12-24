@@ -14,7 +14,8 @@ namespace {
 
 // A variant tag is its stable position in the command's declaration.
 constexpr std::string_view old_magic = "SUDO-MATCH-1";
-constexpr std::string_view magic = "SUDO-MATCH-2";
+constexpr std::string_view landmark_magic = "SUDO-MATCH-2";
+constexpr std::string_view magic = "SUDO-MATCH-3";
 constexpr std::size_t max_vector_size = 100000;
 constexpr std::size_t max_values = 4000000;
 
@@ -26,7 +27,9 @@ constexpr std::size_t max_values = 4000000;
 FIELDS(MatchRecord, v.version, v.seed, v.commands, v.cursor, v.mode, v.map,
        v.outage, v.advanced, v.deck, v.revision)
 FIELDS(OutageLayout, v.brown, v.dark_green, v.light_green)
-FIELDS(PlayedCommand, v.actor, v.command)
+FIELDS(ActionModifiers, v.abstraction, v.sudo)
+FIELDS(AbstractionUse, v.effect, v.card, v.suit)
+FIELDS(SudoUse, v.effect, v.payment, v.node)
 FIELDS(DrawCard)
 FIELDS(DiscardCard, v.card)
 FIELDS(MoveProcesses, v.from, v.to, v.count, v.shuttle)
@@ -107,7 +110,13 @@ FIELDS(ResolveMovementEffect, v.card, v.move)
 template <bool Reading> class RecordStream {
 public:
   using Stream = std::conditional_t<Reading, std::istream, std::ostream>;
-  explicit RecordStream(Stream &stream) : stream_(stream) {
+  explicit RecordStream(Stream &stream, bool modifiers = true)
+      : stream_(stream), modifiers_(modifiers) {
+  }
+
+  bool value(PlayedCommand &play) {
+    return value(play.actor) && value(play.command) &&
+           (!modifiers_ || value(play.modifiers));
   }
 
   template <typename T>
@@ -212,6 +221,7 @@ private:
   }
 
   Stream &stream_;
+  bool modifiers_;
   std::size_t values_ = 0;
 };
 
@@ -227,12 +237,13 @@ bool write_match_record(std::ostream &output, MatchRecord record) {
 std::optional<MatchRecord> read_match_record(std::istream &input) {
   std::string header;
   input.width(24);
-  if (!(input >> header) || (header != magic && header != old_magic))
+  if (!(input >> header) ||
+      (header != magic && header != landmark_magic && header != old_magic))
     return std::nullopt;
   MatchRecord record{};
-  RecordStream<true> archive(input);
+  RecordStream<true> archive(input, header == magic);
   if (!archive.value(record) ||
-      (header == magic && !archive.value(record.landmarks)))
+      (header != old_magic && !archive.value(record.landmarks)))
     return std::nullopt;
   input >> std::ws;
   if (!input.eof() || input.bad())

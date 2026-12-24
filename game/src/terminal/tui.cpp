@@ -431,10 +431,17 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
     out << card.id << ' ' << card.face.name << "  |  ";
   if (view.gnu)
     out << "Repo: " << view.gnu->repo_size << " (view for details)";
-  out << '\n'
-      << "COMMANDS\n"
-      << command_panel(view) << '\n'
-      << "view  board  log  market  jobs  help  quit";
+  out << '\n' << "COMMANDS\n" << command_panel(view) << '\n';
+  if (view.turn && !view.winner) {
+    for (const auto &card : view.play_areas[seat_index(view.viewer)]) {
+      if (card.effect->effect == Effect::abstraction && !view.abstraction_used)
+        out << "abstract " << card.id << " CARD_ID SUIT COMMAND\n";
+      if (card.effect->effect == Effect::sudo_override &&
+          view.viewer == view.active)
+        out << "sudo " << card.id << " PAYMENT_ID NODE COMMAND\n";
+    }
+  }
+  out << "view  board  log  market  jobs  help  quit";
   if (view.viewer == view.active && view.turn &&
       view.turn->phase == Phase::run) {
     if (view.map.kind == MapKind::firewall)

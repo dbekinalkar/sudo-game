@@ -52,7 +52,8 @@ constexpr std::uint32_t orchestration_record_version = 40;
 constexpr std::uint32_t batch_record_version = 41;
 constexpr std::uint32_t retry_record_version = 42;
 constexpr std::uint32_t movement_follow_up_record_version = 43;
-constexpr std::uint32_t record_version = movement_follow_up_record_version;
+constexpr std::uint32_t action_modifiers_record_version = 44;
+constexpr std::uint32_t record_version = action_modifiers_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -170,7 +171,7 @@ CommandStatus MatchSession::Frame::validate_move(Seat actor,
   }
   if (rule == MovementRule::normal &&
       !has_effect(actor, Effect::privilege_escalation) &&
-      ruler_at(command.from) != actor && ruler_at(command.to) != actor) {
+      !rules_at(actor, command.from) && !rules_at(actor, command.to)) {
     return CommandStatus::move_requires_rule;
   }
   return CommandStatus::accepted;
@@ -369,9 +370,9 @@ MatchSession::Frame::respond_to_battle(Seat actor,
     if (card == hand.end()) {
       return CommandStatus::invalid_interrupt;
     }
-    const auto face = card_by_id(*card).face;
-    if (!face.interrupt ||
-        (face.suit != "Root" && !state.map.matches(prompt.node, face.suit))) {
+    const auto suit = action_suit(actor, *card);
+    if (!card_by_id(*card).face.interrupt ||
+        (suit != "Root" && !state.map.matches(prompt.node, suit))) {
       return CommandStatus::invalid_interrupt;
     }
     events.push_back({.kind = EventKind::interrupt_played,
@@ -464,6 +465,7 @@ void MatchSession::Frame::start_turn() {
   state.used_landmarks.fill(false);
   state.turn = StandardTurn{};
   state.used_effects[seat_index(state.active)].clear();
+  state.used_abstraction.fill(false);
   refresh_services(state.active);
   if (state.gnu && state.active == Seat::two) {
     state.gnu->activated.fill(false);
@@ -538,6 +540,14 @@ bool MatchSession::Frame::compilation_piece_at(Seat actor, NodeId node) const {
              state.map.node(node).suit ==
                  virus_suit_name(state.virus->target)));
   });
+}
+
+bool MatchSession::Frame::rules_at(Seat actor, NodeId node) const {
+  if (modifier_actor == actor && sudo_node == node) {
+    sudo_used = true;
+    return true;
+  }
+  return ruler_at(node) == actor;
 }
 
 void MatchSession::Frame::finish_init_start() {
@@ -740,7 +750,7 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
     if (state.hands[seat_index(state.active)].size() > hand_limit)
       return CommandStatus::hand_limit;
     resolve_privilege_claim(state.active);
-    if (state.map.relay && ruler_at(*state.map.relay) == state.active) {
+    if (state.map.relay && rules_at(state.active, *state.map.relay)) {
       std::array<std::size_t, 2> points{};
       points[seat_index(state.active)] = 1;
       events.push_back({.kind = EventKind::relay_scored,
@@ -754,7 +764,7 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
     }
     const auto backup = state.map.landmark(LandmarkKind::backup_server);
     if (backup && state.hands[seat_index(state.active)].size() <= 1 &&
-        !state.deck.empty() && ruler_at(*backup) == state.active)
+        !state.deck.empty() && rules_at(state.active, *backup))
       draw(state.active);
     state.active = opponent(state.active);
     start_turn();
@@ -960,6 +970,14 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     case Effect::follow_up_execution:
     case Effect::pipeline:
       if (state.record_version < movement_follow_up_record_version)
+        return CommandStatus::invalid_effect;
+      break;
+    case Effect::abstraction:
+      if (has_effect(actor, Effect::abstraction))
+        return CommandStatus::invalid_effect;
+      [[fallthrough]];
+    case Effect::sudo_override:
+      if (state.record_version < action_modifiers_record_version)
         return CommandStatus::invalid_effect;
       break;
     case Effect::zero_day:
@@ -1236,7 +1254,7 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     std::array<std::size_t, 2> points{};
     points[seat] =
         std::ranges::count_if(state.map.nodes, [&](const auto &node) {
-          return ruler_at(node.id) == actor;
+          return rules_at(actor, node.id);
         });
     score(points);
     discard_card(*card);
@@ -1417,6 +1435,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
               !frames_[cursor_].battle_responses_pending()
           ? std::optional{state.movement_effects.back().prompt}
           : std::nullopt,
+      state.used_abstraction[seat_index(viewer)],
   };
   for (const auto &node : state.map.nodes)
     view.rulers[node_index(node.id)] = frames_[cursor_].ruler_at(node.id);
@@ -1468,6 +1487,8 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
                      event.landmark};
       if (event.card && (!event.card_viewer || event.card_viewer == viewer)) {
         entry.card = card_by_id(*event.card).face;
+        if (event.shown_suit)
+          entry.card->suit = *event.shown_suit;
       }
       log.push_back(entry);
     }
@@ -1476,7 +1497,7 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
 }
 
 CommandStatus MatchSession::submit(Seat actor, Revision expected,
-                                   Command command) {
+                                   Command command, ActionModifiers modifiers) {
   if (seat_index(actor) >= 2)
     return CommandStatus::wrong_turn;
   if (expected != revision_) {
@@ -1706,7 +1727,17 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (status != CommandStatus::accepted)
       return status;
   }
-  Frame next{current.state, current.random, PlayedCommand{actor, command}, {}};
+  Frame next{current.state,
+             current.random,
+             PlayedCommand{actor, command, modifiers},
+             {}};
+  if (modifiers.abstraction || modifiers.sudo) {
+    if (version_ < action_modifiers_record_version)
+      return CommandStatus::invalid_effect;
+    const auto status = next.prepare_modifiers(actor, modifiers);
+    if (status != CommandStatus::accepted)
+      return status;
+  }
   auto &state = next.state;
   state.gnu_response.reset();
   auto &hand = state.hands[seat_index(actor)];
@@ -1891,7 +1922,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return CommandStatus::card_not_in_hand;
     }
     if (admin) {
-      if (card_by_id(*card).face.suit != "Root")
+      if (next.action_suit(actor, *card) != "Root")
         return CommandStatus::root_card_required;
       ++state.turn->action_limit;
     }
@@ -1905,9 +1936,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       if (!state.movement_effects.empty()) {
         status = next.validate_move(actor, *march->second);
         state.movement_effects.back().continuation = *march->second;
+        state.movement_effects.back().sudo_node = next.sudo_node;
       } else if (state.copyleft) {
         status = next.validate_move(actor, *march->second);
         state.copyleft->next_move = march->second;
+        state.copyleft->sudo_node = next.sudo_node;
       } else {
         status = next.move(actor, *march->second);
       }
@@ -1955,6 +1988,19 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     next.events.push_back({EventKind::turn_started, state.active, {}});
   }
 
+  if ((modifiers.abstraction && !next.abstraction_used) ||
+      (modifiers.sudo && !next.sudo_used))
+    return CommandStatus::invalid_effect;
+  if (modifiers.abstraction) {
+    for (auto &event : next.events) {
+      if (event.actor == actor && event.card == modifiers.abstraction->card)
+        event.shown_suit =
+            action_suits[static_cast<std::size_t>(modifiers.abstraction->suit)];
+    }
+  }
+  next.modifier_actor.reset();
+  next.abstraction.reset();
+  next.sudo_node.reset();
   if (state.before_roll)
     next.advance_before_roll();
   if (state.retry_candidate)
@@ -2053,6 +2099,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != orchestration_record_version &&
        record.version != batch_record_version &&
        record.version != retry_record_version &&
+       record.version != movement_follow_up_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||
@@ -2097,8 +2144,8 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
           std::holds_alternative<BattleResponse>(play.command))) ||
         (record.version < infrastructure_record_version &&
          std::holds_alternative<CompileModule>(play.command)) ||
-        session.submit(play.actor, session.revision(), play.command) !=
-            CommandStatus::accepted) {
+        session.submit(play.actor, session.revision(), play.command,
+                       play.modifiers) != CommandStatus::accepted) {
       return std::nullopt;
     }
   }

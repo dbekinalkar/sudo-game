@@ -292,9 +292,29 @@ using Command = std::variant<
     ResolveWatchdog, ResolveDeployment, PlayExceptionHandler, UseDynamicLinking,
     OrchestrateBattle, BatchMove, ResolveRetryAttack, ResolveMovementEffect>;
 
+enum class ActionSuit { compute, storage, network, root };
+constexpr std::array<std::string_view, 4> action_suits{"Compute", "Storage",
+                                                       "Network", "Root"};
+
+struct AbstractionUse {
+  CardId effect;
+  CardId card;
+  ActionSuit suit;
+};
+struct SudoUse {
+  CardId effect;
+  CardId payment;
+  NodeId node;
+};
+struct ActionModifiers {
+  std::optional<AbstractionUse> abstraction;
+  std::optional<SudoUse> sudo;
+};
+
 struct PlayedCommand {
   Seat actor;
   Command command;
+  ActionModifiers modifiers{};
 };
 
 enum class CommandStatus {
@@ -617,6 +637,7 @@ struct PlayerView {
   ProcessCounts crash_dump_processes;
   std::optional<RetryAttackPrompt> retry_attack;
   std::optional<MovementEffectPrompt> movement_effect;
+  bool abstraction_used;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -660,7 +681,8 @@ public:
   PlayerView view_for(Seat viewer) const;
   std::vector<LogEntry> log_for(Seat viewer) const;
 
-  CommandStatus submit(Seat actor, Revision expected, Command command);
+  CommandStatus submit(Seat actor, Revision expected, Command command,
+                       ActionModifiers modifiers = {});
   CommandStatus undo(Revision expected);
   CommandStatus redo(Revision expected);
   MatchRecord record() const;
@@ -727,6 +749,7 @@ private:
     MovementEffectPrompt prompt;
     std::optional<CardAction> continuation;
     bool closes_phase_offer = false;
+    std::optional<NodeId> sudo_node;
   };
   struct SuspendedBeforeRoll {
     std::size_t parent_depth;
@@ -741,6 +764,7 @@ private:
   struct IbmJob {
     std::optional<CardId> card;
     bool ran = false;
+    std::string_view suit = "Root";
   };
 
   struct IbmQueue {
@@ -767,6 +791,7 @@ private:
     std::optional<MoveProcesses> next_move;
     bool closes_phase_offer = false;
     std::vector<NodeId> remaining;
+    std::optional<NodeId> sudo_node;
   };
 
   struct WormState {
@@ -816,6 +841,7 @@ private:
     std::vector<SuspendedBeforeRoll> suspended_before_roll;
     std::array<std::vector<CardId>, 2> play_areas;
     std::array<std::vector<CardId>, 2> used_effects;
+    std::array<bool, 2> used_abstraction{};
     std::optional<StandardSetup> standard;
     std::optional<std::array<std::optional<std::vector<CardId>>, 2>>
         starting_hands;
@@ -873,6 +899,7 @@ private:
     std::optional<Subroutine> subroutine = std::nullopt;
     std::optional<VirusSuit> target = std::nullopt;
     std::optional<LandmarkKind> landmark = std::nullopt;
+    std::optional<std::string_view> shown_suit = std::nullopt;
   };
 
   struct Frame {
@@ -881,6 +908,11 @@ private:
     std::mt19937 random;
     std::optional<PlayedCommand> play;
     std::vector<Event> events;
+    std::optional<Seat> modifier_actor;
+    std::optional<AbstractionUse> abstraction;
+    std::optional<NodeId> sudo_node;
+    bool abstraction_used = false;
+    mutable bool sudo_used = false;
 
     void draw(Seat actor);
     void deal_starting_cards(std::size_t count);
@@ -889,6 +921,10 @@ private:
     CommandStatus use_landmark(Seat actor, const UseLandmark &command);
     bool faction_present(Seat actor, NodeId node) const;
     std::optional<Seat> ruler_at(NodeId node) const;
+    bool rules_at(Seat actor, NodeId node) const;
+    CommandStatus prepare_modifiers(Seat actor,
+                                    const ActionModifiers &modifiers);
+    std::string_view action_suit(Seat actor, CardId card);
     std::array<bool, campus_node_count> ruled_network(NodeId origin,
                                                       Seat actor) const;
     std::size_t available_processes(Seat actor) const;
@@ -1027,6 +1063,8 @@ private:
     CommandStatus use_dynamic_linking(Seat actor,
                                       const UseDynamicLinking &command);
     CommandStatus take_card_action(Seat actor, const CardAction &action);
+    CommandStatus continue_card_action(Seat actor, const CardAction &action,
+                                       std::optional<NodeId> override_node);
     void score(std::array<std::size_t, 2> points);
     void refresh_services(Seat actor);
     void start_turn();

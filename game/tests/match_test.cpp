@@ -3633,3 +3633,247 @@ TEST_CASE("Follow-up Execution can suspend a battle during Rapid Deployment") {
   play(Seat::two, BattleResponse{});
   CHECK(match.log_for(Seat::one) == log);
 }
+
+TEST_CASE("Abstraction converts a payment once per turn and survives replay") {
+  struct Example {
+    std::uint32_t seed;
+    CardId effect;
+    CardId payment;
+    CardId second_payment;
+    NodeId server;
+  };
+  const auto example = GENERATE(Example{102, 120, 130, 119, NodeId::a2},
+                                Example{176, 121, 135, 128, NodeId::a2},
+                                Example{288, 122, 110, 133, NodeId::b2});
+  MatchSession match(example.seed,
+                     MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                        .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one,
+       BuildService{ServiceType::build_server, example.server, {NodeId::a2}});
+  for (int phase = 0; phase < 2; ++phase)
+    play(Seat::one, EndTurn{});
+  for (int phase = 0; phase < 4; ++phase)
+    play(Seat::two, EndTurn{});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{example.effect, {NodeId::a1, example.server}});
+
+  const auto before = match.view_for(Seat::one);
+  CHECK(match.submit(Seat::one, match.revision(),
+                     RunAsAdministrator{example.payment}) ==
+        CommandStatus::root_card_required);
+  const ActionModifiers root{
+      AbstractionUse{example.effect, example.payment, ActionSuit::root}, {}};
+  CHECK(match.submit(Seat::one, match.revision(), DrawCard{}, root) ==
+        CommandStatus::wrong_phase);
+  CHECK(match.view_for(Seat::one) == before);
+  REQUIRE(match.submit(Seat::one, match.revision(),
+                       RunAsAdministrator{example.payment},
+                       root) == CommandStatus::accepted);
+  const auto after = match.view_for(Seat::one);
+  CHECK(after.turn->action_limit == before.turn->action_limit + 1);
+  REQUIRE_FALSE(after.virus->log.empty());
+  CHECK(after.virus->log.back().face.suit != "Root");
+
+  const ActionModifiers second{
+      AbstractionUse{example.effect, example.second_payment, ActionSuit::root},
+      {}};
+  CHECK(match.submit(Seat::one, match.revision(),
+                     RunAsAdministrator{example.second_payment},
+                     second) == CommandStatus::invalid_effect);
+  for (int phase = 0; phase < 2; ++phase)
+    play(Seat::one, EndTurn{});
+  for (int phase = 0; phase < 4; ++phase)
+    play(Seat::two, EndTurn{});
+  play(Seat::one, EndTurn{});
+  REQUIRE(match.submit(Seat::one, match.revision(),
+                       RunAsAdministrator{example.second_payment},
+                       second) == CommandStatus::accepted);
+
+  std::stringstream output;
+  REQUIRE(write_match_record(output, match.record()));
+  const auto record = read_match_record(output);
+  REQUIRE(record);
+  const auto replay = MatchSession::replay(*record);
+  REQUIRE(replay);
+  CHECK(replay->view_for(Seat::one) == match.view_for(Seat::one));
+  CHECK(replay->log_for(Seat::two) == match.log_for(Seat::two));
+}
+
+TEST_CASE("Abstraction can turn an off-suit Interrupt into a legal counter") {
+  MatchSession match(376, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                             .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one,
+       BuildService{ServiceType::build_server, NodeId::a2, {NodeId::a2}});
+  for (int phase = 0; phase < 2; ++phase)
+    play(Seat::one, EndTurn{});
+  for (int phase = 0; phase < 4; ++phase)
+    play(Seat::two, EndTurn{});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{120, {NodeId::a1, NodeId::a2}});
+  play(Seat::one, StartBattle{NodeId::c1});
+  play(Seat::two, BattleResponse{103});
+  CHECK(match.submit(Seat::one, match.revision(), BattleResponse{104}) ==
+        CommandStatus::invalid_interrupt);
+  const ActionModifiers counter{AbstractionUse{120, 104, ActionSuit::storage},
+                                {}};
+  REQUIRE(match.submit(Seat::one, match.revision(), BattleResponse{104},
+                       counter) == CommandStatus::accepted);
+  const auto log = match.log_for(Seat::two);
+  CHECK(std::ranges::any_of(log, [](const LogEntry &entry) {
+    return entry.kind == EventKind::interrupt_played && entry.card &&
+           entry.card->name == "Compute Interrupt" &&
+           entry.card->suit == "Storage";
+  }));
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  REQUIRE(match.submit(Seat::one, match.revision(), BattleResponse{104},
+                       counter) == CommandStatus::accepted);
+  CHECK(match.log_for(Seat::two) == log);
+}
+
+TEST_CASE(
+    "sudo remains scoped to a March while Pipeline pauses its second move") {
+  const bool spend_effect = GENERATE(true, false);
+  MatchSession match(306, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                             .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{144, {NodeId::a1}});
+  play(Seat::one,
+       BuildService{ServiceType::build_server, NodeId::a2, {NodeId::a2}});
+  for (int phase = 0; phase < 2; ++phase)
+    play(Seat::one, EndTurn{});
+  for (int phase = 0; phase < 4; ++phase)
+    play(Seat::two, EndTurn{});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{138, {NodeId::a1, NodeId::a2}});
+
+  const March march{{NodeId::c1, NodeId::d2, 1},
+                    MoveProcesses{NodeId::d2, NodeId::c1, 1}};
+  CHECK(match.submit(Seat::one, match.revision(), march) ==
+        CommandStatus::move_requires_rule);
+  const auto payment = spend_effect ? CardId{138} : CardId{104};
+  const auto node = spend_effect ? NodeId::c1 : NodeId::d2;
+  const ActionModifiers wrong_suit{{}, SudoUse{138, 147, NodeId::d2}};
+  const auto before = match.view_for(Seat::one);
+  CHECK(match.submit(Seat::one, match.revision(), march, wrong_suit) ==
+        CommandStatus::invalid_effect);
+  CHECK(match.view_for(Seat::one) == before);
+  const ActionModifiers sudo{{}, SudoUse{138, payment, node}};
+  REQUIRE(match.submit(Seat::one, match.revision(), march, sudo) ==
+          CommandStatus::accepted);
+  const auto paused = match.view_for(Seat::one);
+  REQUIRE(paused.movement_effect);
+  CHECK(paused.board[node_index(NodeId::c1)].processes[0] == 0);
+  CHECK(paused.rulers[node_index(NodeId::c1)] == Seat::two);
+  play(Seat::one,
+       ResolveMovementEffect{144, MoveProcesses{NodeId::d2, NodeId::d1, 1}});
+  const auto after = match.view_for(Seat::one);
+  CHECK(after.board[node_index(NodeId::c1)].processes[0] == 1);
+  CHECK_FALSE(after.rulers[node_index(NodeId::c1)]);
+  CHECK(match.submit(Seat::one, match.revision(), march) ==
+        CommandStatus::move_requires_rule);
+  REQUIRE_FALSE(after.virus->log.empty());
+  CHECK(after.virus->log.back().id == payment);
+  const auto &area = after.play_areas[0];
+  CHECK((std::ranges::find(area, 138, &Card::id) == area.end()) ==
+        spend_effect);
+}
+
+TEST_CASE("A seat cannot compile another Abstraction while one is active") {
+  MatchSession match(184, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                             .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  const auto next_run = [&] {
+    for (int phase = 0; phase < 2; ++phase)
+      play(Seat::one, EndTurn{});
+    for (int phase = 0; phase < 4; ++phase)
+      play(Seat::two, EndTurn{});
+    play(Seat::one, EndTurn{});
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one,
+       BuildService{ServiceType::build_server, NodeId::a2, {NodeId::a2}});
+  next_run();
+  play(Seat::one, CompileModule{120, {NodeId::a1, NodeId::a2}});
+  next_run();
+  const auto before = match.view_for(Seat::one);
+  REQUIRE(std::ranges::find(before.hand, 121, &Card::id) != before.hand.end());
+  CHECK(match.submit(Seat::one, match.revision(),
+                     CompileModule{121, {NodeId::a2, NodeId::a1}}) ==
+        CommandStatus::invalid_effect);
+  CHECK(match.view_for(Seat::one) == before);
+}
+
+TEST_CASE(
+    "An abstracted Virus reveal uses the chosen suit just for that effect") {
+  MatchSession match(42, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                            .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::a1, VirusSuit::compute}});
+  for (int phase = 0; phase < 3; ++phase)
+    play(Seat::one, EndTurn{});
+  for (int phase = 0; phase < 2; ++phase)
+    play(Seat::two, EndTurn{});
+  play(Seat::two, CompileModule{108, {NodeId::a1}});
+  for (int phase = 0; phase < 2; ++phase)
+    play(Seat::two, EndTurn{});
+  for (int phase = 0; phase < 3; ++phase)
+    play(Seat::one, EndTurn{});
+  play(Seat::two, CompileModule{122, {}});
+  play(Seat::two, EndTurn{});
+
+  const VirusAction replicate =
+      VirusRun{VirusRunKind::replicate, 106, NodeId::b3};
+  CHECK(match.submit(Seat::two, match.revision(), replicate) ==
+        CommandStatus::invalid_virus_action);
+  const ActionModifiers modifiers{AbstractionUse{122, 106, ActionSuit::compute},
+                                  {}};
+  REQUIRE(match.submit(Seat::two, match.revision(), replicate, modifiers) ==
+          CommandStatus::accepted);
+  const auto revealed = match.view_for(Seat::one);
+  CHECK(revealed.board[node_index(NodeId::b3)].processes[1] == 1);
+  const auto log = match.log_for(Seat::one);
+  CHECK(std::ranges::any_of(log, [](const LogEntry &entry) {
+    return entry.kind == EventKind::virus_revealed && entry.card &&
+           entry.card->name == "Network Interrupt" &&
+           entry.card->suit == "Compute";
+  }));
+  play(Seat::two, EndTurn{});
+  const auto hand = match.view_for(Seat::two).hand;
+  const auto returned = std::ranges::find(hand, 106, &Card::id);
+  REQUIRE(returned != hand.end());
+  CHECK(returned->face.suit == "Network");
+}

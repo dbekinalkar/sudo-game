@@ -172,7 +172,7 @@ CommandStatus MatchSession::Frame::virus_run(const VirusRun &command) {
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end())
     return CommandStatus::card_not_in_hand;
-  const auto face = card_by_id(*card).face.suit;
+  const auto face = action_suit(Seat::two, *card);
   const auto suit = parse_virus_suit(face);
   if (command.kind == VirusRunKind::store) {
     if (command.node || face != "Root" || virus_reserve() == 0)
@@ -198,7 +198,7 @@ CommandStatus MatchSession::Frame::virus_run(const VirusRun &command) {
       return CommandStatus::invalid_virus_action;
     auto &node = state.board[node_index(*command.node)];
     if (command.kind == VirusRunKind::infect) {
-      if (ruler_at(*command.node) != Seat::two ||
+      if (!rules_at(Seat::two, *command.node) ||
           !place_virus_host(*command.node))
         return CommandStatus::invalid_virus_action;
     } else if (command.kind == VirusRunKind::replicate &&

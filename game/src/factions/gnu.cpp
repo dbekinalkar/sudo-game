@@ -147,7 +147,7 @@ bool MatchSession::Frame::spend_sources(NodeId node,
     const auto found = std::ranges::find(repo, card);
     if (found == repo.end())
       return false;
-    const auto face = card_by_id(card).face.suit;
+    const auto face = action_suit(Seat::two, card);
     if (face != "Root" && !state.map.matches(node, face))
       return false;
     repo.erase(found);
@@ -180,7 +180,7 @@ MatchSession::Frame::train_maintainer(const TrainMaintainer &command) {
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end())
     return CommandStatus::card_not_in_hand;
-  const auto suit = card_by_id(*card).face.suit;
+  const auto suit = action_suit(Seat::two, *card);
   if (std::ranges::none_of(state.map.nodes, [&](const CampusNode &printed) {
         return (suit == "Root" || suit == printed.suit) &&
                has_distribution(state.board[node_index(printed.id)]);
@@ -251,7 +251,8 @@ MatchSession::Frame::respond_to_copyleft(const CopyleftResponse &response) {
   }
   state.copyleft.reset();
   if (pending.next_move)
-    return move(Seat::one, *pending.next_move);
+    return continue_card_action(Seat::one, *pending.next_move,
+                                pending.sudo_node);
   if (pending.closes_phase_offer)
     close_phase_offer();
   resume_gnu_interrupt();

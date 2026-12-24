@@ -67,9 +67,10 @@ std::string command_panel(const PlayerView &view) {
       return only(view.active,
                   "gnu-order restore|copyleft|repo (choices in view)");
     if (view.gnu->response_choices.front() == GnuResponse::repo)
-      return only(Seat::two, "trim-repo CARD_ID ... (number in view)");
+      return only(view.standard->seat_for(Faction::gnu).value(),
+                  "trim-repo CARD_ID ... (number in view)");
     if (view.gnu->response_choices.front() == GnuResponse::copyleft)
-      return only(Seat::one,
+      return only(view.gnu->copyleft_actor.value(),
                   "Copyleft at " +
                       std::string(view.map.node(*view.gnu->copyleft).name) +
                       "  |  copyleft CARD_ID  |  copyleft reveal");

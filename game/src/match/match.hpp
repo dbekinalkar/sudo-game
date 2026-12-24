@@ -599,6 +599,7 @@ struct GnuView {
   std::optional<NodeId> copyleft;
   std::size_t trim_repo_count;
   std::vector<GnuResponse> response_choices;
+  std::optional<Seat> copyleft_actor;
   bool operator==(const GnuView &) const = default;
 };
 
@@ -793,6 +794,7 @@ private:
   };
 
   struct PendingCopyleft {
+    Seat actor;
     NodeId node;
     std::optional<MoveProcesses> next_move;
     bool closes_phase_offer = false;
@@ -958,7 +960,7 @@ private:
     CommandStatus trim_repo(const TrimRepo &command);
     std::size_t repo_trim_count() const;
     std::vector<GnuResponse> gnu_responses() const;
-    void queue_copyleft(NodeId node);
+    void queue_copyleft(Seat actor, NodeId node);
     void resume_gnu_interrupt();
     CommandStatus check_gnu_phase(const Command &command) const;
     bool spend_sources(NodeId node, const std::vector<CardId> &sources);

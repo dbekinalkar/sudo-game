@@ -198,9 +198,10 @@ CommandStatus MatchSession::Frame::move(Seat actor,
     if (!state.deck.empty())
       draw(actor);
   }
-  if (state.gnu_copyleft && state.gnu && actor == Seat::one &&
+  if (state.gnu_copyleft && state.gnu &&
+      state.faction_for(actor) != Faction::gnu &&
       state.gnu->adopted[node_index(command.to)])
-    queue_copyleft(command.to);
+    queue_copyleft(actor, command.to);
   queue_movement_effects(actor, command.to);
   return CommandStatus::accepted;
 }
@@ -1725,13 +1726,13 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::wrong_phase;
   } else if (!gnu_responses.empty() &&
              gnu_responses.front() == GnuResponse::repo) {
-    if (!trim_repo || actor != Seat::two)
+    if (!trim_repo || current.state.faction_for(actor) != Faction::gnu)
       return CommandStatus::trim_repo_required;
   } else if (trim_repo) {
     return CommandStatus::wrong_phase;
   } else if (!gnu_responses.empty() &&
              gnu_responses.front() == GnuResponse::copyleft) {
-    if (!copyleft || actor != Seat::one)
+    if (!copyleft || actor != current.state.copyleft->actor)
       return CommandStatus::copyleft_required;
   } else if (copyleft) {
     return CommandStatus::invalid_copyleft;

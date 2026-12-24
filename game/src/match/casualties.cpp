@@ -219,7 +219,7 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
     if (losses.adoption) {
       state.gnu->adopted[index] = false;
       state.gnu->activated[index] = false;
-      queue_copyleft(printed.id);
+      queue_copyleft(actor, printed.id);
     }
     if (actor == Seat::one && worm_at(printed.id)) {
       const auto options = undamaged_worm_modules();
@@ -352,7 +352,7 @@ void MatchSession::Frame::advance_damage() {
   if (attacker_losses.adoption || defender_losses.adoption) {
     state.gnu->adopted[node_index(id)] = false;
     state.gnu->activated[node_index(id)] = false;
-    queue_copyleft(id);
+    queue_copyleft(attacker_losses.adoption ? defender : attacker, id);
   }
   auto result = resolved.result;
   result.attacker_losses = attacker_losses.processes;

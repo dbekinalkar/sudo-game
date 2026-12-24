@@ -199,7 +199,8 @@ std::string render_view(const PlayerView &view) {
     } else if (view.gnu->response_choices ==
                std::vector{GnuResponse::copyleft}) {
       out << "Copyleft at " << view.map.node(*view.gnu->copyleft).name
-          << " | Microsoft enters copyleft CARD_ID or copyleft reveal.\n";
+          << " | Seat " << seat_number(*view.gnu->copyleft_actor)
+          << " enters copyleft CARD_ID or copyleft reveal.\n";
     } else if (view.gnu->response_choices == std::vector{GnuResponse::repo}) {
       out << "GNU must discard " << view.gnu->trim_repo_count
           << " Source card(s) using trim-repo CARD_ID ...\n";

@@ -78,6 +78,7 @@ void MatchSession::Frame::setup_worm(const WormSetup &setup) {
 void MatchSession::Frame::start_worm_init() {
   auto &view = state.worm->view;
   view.hopped = false;
+  state.worm->aids = 0;
   view.refresh_pending = std::ranges::any_of(view.modules, exhausted);
 }
 
@@ -114,10 +115,19 @@ MatchSession::Frame::check_worm_phase(const Command &command) const {
                       : phase == Phase::run)
                ? CommandStatus::accepted
                : CommandStatus::wrong_phase;
+  if (const auto *action = std::get_if<WormAction>(&command)) {
+    const bool trim = std::holds_alternative<WormTrim>(*action);
+    if (state.worm_actions &&
+        (trim ? phase == Phase::sync && state.hands[1].size() <= 5
+              : phase == Phase::run))
+      return CommandStatus::accepted;
+    return CommandStatus::wrong_phase;
+  }
   if (phase == Phase::run &&
       (std::holds_alternative<WormScan>(command) ||
        std::holds_alternative<RunSubroutine>(command) ||
-       (state.worm_battles && std::holds_alternative<StartBattle>(command))))
+       (state.worm_battles && std::holds_alternative<StartBattle>(command)) ||
+       (state.worm_actions && std::holds_alternative<CompileModule>(command))))
     return CommandStatus::accepted;
   if (phase == Phase::sync && std::holds_alternative<DiscardCard>(command) &&
       state.hands[1].size() > 5)
@@ -284,6 +294,188 @@ std::size_t MatchSession::Frame::worm_notoriety(std::size_t processes,
   if (!in_battle || state.active != Seat::two || trust != WormTrust::hostile)
     return 0;
   return processes + other_pieces - !already_hostile;
+}
+
+bool MatchSession::Frame::microsoft_present(NodeId node) const {
+  const auto index = node_index(node);
+  const auto &setup = *state.standard;
+  return state.board[index].occupied_by(Seat::one) ||
+         setup.licenses[index] != 0 ||
+         (!setup.headquarters_destroyed &&
+          setup.microsoft->headquarters == node);
+}
+
+CommandStatus MatchSession::Frame::worm_action(const WormAction &command) {
+  if (const auto *aid = std::get_if<WormAid>(&command))
+    return aid_worm(*aid);
+  if (const auto *repair = std::get_if<WormRepair>(&command))
+    return repair_worm(*repair);
+  if (std::holds_alternative<WormSteal>(command))
+    return steal_worm();
+  if (const auto *salvage = std::get_if<WormSalvage>(&command))
+    return salvage_worm(*salvage);
+  if (const auto *hideout = std::get_if<WormHideout>(&command))
+    return hideout_worm(*hideout);
+  if (const auto *terminate = std::get_if<WormTerminate>(&command))
+    return terminate_worm(*terminate);
+  return trim_worm(std::get<WormTrim>(command));
+}
+
+CommandStatus MatchSession::Frame::aid_worm(const WormAid &command) {
+  auto &worm = *state.worm;
+  auto &view = worm.view;
+  const auto *node = std::get_if<NodeId>(&*view.pawn);
+  auto &hand = state.hands[1];
+  const auto card = std::ranges::find(hand, command.card);
+  if (!node || !microsoft_present(*node) || card == hand.end() ||
+      command.payment >= view.modules.size())
+    return CommandStatus::invalid_worm_action;
+  const auto suit = base_card(*card).face.suit;
+  auto &payment = view.modules[command.payment];
+  if ((suit != "Root" && suit != campus_node(*node).suit) || !payment.ready ||
+      payment.damaged)
+    return CommandStatus::invalid_worm_action;
+  payment.ready = false;
+  hand.erase(card);
+  state.hands[0].push_back(command.card);
+  if (command.take) {
+    const auto index = module_index(*command.take);
+    auto &owned = state.compiled_modules[0];
+    if (index >= owned.size() || owned[index] == 0)
+      return CommandStatus::invalid_worm_action;
+    --owned[index];
+    view.modules.push_back({*command.take});
+  }
+  events.push_back({.kind = EventKind::worm_aided,
+                    .actor = Seat::two,
+                    .card = command.card,
+                    .module = command.take});
+  if (view.trust == WormTrust::hostile)
+    return CommandStatus::accepted;
+  if (view.trust == WormTrust::allied) {
+    score({0, 2});
+  } else {
+    constexpr std::array<std::size_t, 3> points{1, 2, 2};
+    const auto level = static_cast<std::size_t>(view.trust);
+    if (++worm.aids == level + 1) {
+      view.trust = static_cast<WormTrust>(level + 1);
+      worm.aids = 0;
+      score({0, points[level]});
+    }
+  }
+  return CommandStatus::accepted;
+}
+
+void MatchSession::Frame::repair_worm_module(std::size_t index) {
+  auto &module = state.worm->view.modules[index];
+  module.damaged = false;
+  events.push_back({.kind = EventKind::worm_module_repaired,
+                    .actor = Seat::two,
+                    .card = {},
+                    .module = module.type});
+}
+
+CommandStatus MatchSession::Frame::repair_worm(const WormRepair &command) {
+  const auto &modules = state.worm->view.modules;
+  if (command.module >= modules.size() || !modules[command.module].damaged ||
+      !exhaust_worm(M::compiler))
+    return CommandStatus::invalid_worm_action;
+  repair_worm_module(command.module);
+  return CommandStatus::accepted;
+}
+
+CommandStatus MatchSession::Frame::steal_worm() {
+  const auto &view = state.worm->view;
+  const auto *node = std::get_if<NodeId>(&*view.pawn);
+  auto &source = state.hands[0];
+  if (view.setup->profile != WormProfile::thief || !node ||
+      !microsoft_present(*node) || source.empty() || !exhaust_worm(M::scanner))
+    return CommandStatus::invalid_worm_action;
+  const auto found = source.begin() + bounded_draw(random, source.size());
+  const auto card = *found;
+  source.erase(found);
+  state.hands[1].push_back(card);
+  events.push_back({EventKind::worm_stole, Seat::two, card});
+  return CommandStatus::accepted;
+}
+
+CommandStatus MatchSession::Frame::salvage_worm(const WormSalvage &command) {
+  const auto &view = state.worm->view;
+  const auto *node = std::get_if<NodeId>(&*view.pawn);
+  const auto found = std::ranges::find(state.discard, command.card);
+  if (view.setup->profile != WormProfile::recycler || !node ||
+      found == state.discard.end())
+    return CommandStatus::invalid_worm_action;
+  const auto suit = base_card(*found).face.suit;
+  if ((suit != "Root" && suit != campus_node(*node).suit) ||
+      !exhaust_worm(M::scanner))
+    return CommandStatus::invalid_worm_action;
+  state.discard.erase(found);
+  state.hands[1].push_back(command.card);
+  events.push_back({EventKind::worm_salvaged, Seat::two, command.card});
+  return CommandStatus::accepted;
+}
+
+CommandStatus MatchSession::Frame::hideout_worm(const WormHideout &command) {
+  const auto &view = state.worm->view;
+  const auto count =
+      std::ranges::count(view.modules, true, &WormModule::damaged);
+  if (view.setup->profile != WormProfile::ranger ||
+      command.modules.size() != std::min<std::size_t>(3, count) ||
+      !exhaust_worm(M::scanner))
+    return CommandStatus::invalid_worm_action;
+  for (const auto index : command.modules) {
+    if (index >= view.modules.size() || !view.modules[index].damaged)
+      return CommandStatus::invalid_worm_action;
+    repair_worm_module(index);
+  }
+  return end_phase();
+}
+
+bool MatchSession::Frame::worm_module_on_track(std::size_t index) const {
+  const auto &modules = state.worm->view.modules;
+  const auto &module = modules[index];
+  if (module.damaged || !module.ready ||
+      (module.type != M::cpu && module.type != M::cache &&
+       module.type != M::ram))
+    return false;
+  return std::ranges::count_if(std::span(modules).first(index),
+                               [&](const WormModule &prior) {
+                                 return prior.type == module.type &&
+                                        prior.ready && !prior.damaged;
+                               }) < 3;
+}
+
+std::size_t MatchSession::Frame::worm_trim_count() const {
+  if (!state.worm_actions || !state.worm)
+    return 0;
+  const auto tracks = worm_ready_track(M::cpu) + worm_ready_track(M::ram) +
+                      worm_ready_track(M::cache);
+  const auto inventory = state.worm->view.modules.size() - tracks;
+  const auto capacity = 6 + 2 * worm_ready_track(M::ram);
+  return inventory > capacity ? inventory - capacity : 0;
+}
+
+CommandStatus MatchSession::Frame::trim_worm(const WormTrim &command) {
+  const auto excess = worm_trim_count();
+  if (excess == 0 || command.modules.size() != excess)
+    return CommandStatus::worm_trim_required;
+  auto indices = command.modules;
+  std::ranges::sort(indices, std::greater{});
+  auto &modules = state.worm->view.modules;
+  if (std::ranges::adjacent_find(indices) != indices.end() ||
+      std::ranges::any_of(indices, [&](std::size_t index) {
+        return index >= modules.size() || worm_module_on_track(index);
+      }))
+    return CommandStatus::worm_trim_required;
+  for (const auto index : indices) {
+    events.push_back({.kind = EventKind::worm_module_removed,
+                      .actor = Seat::two,
+                      .card = {},
+                      .module = modules[index].type});
+    modules.erase(modules.begin() + index);
+  }
+  return CommandStatus::accepted;
 }
 
 }  // namespace sudo_game

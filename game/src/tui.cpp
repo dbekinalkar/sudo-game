@@ -124,9 +124,21 @@ std::string command_panel(const PlayerView &view) {
         return "refresh INDEX ... (module indices in view)";
       return view.worm->hopped ? "end" : "hop NODE|REGION  |  end";
     }
-    if (view.turn->phase == Phase::run)
-      return "worm-move NODE  |  scan  |  battle NODE\n"
-             "subroutine INDEX score|draw  |  end";
+    if (view.turn->phase == Phase::run) {
+      const auto special = view.worm->setup->profile == WormProfile::thief
+                               ? "steal"
+                           : view.worm->setup->profile == WormProfile::recycler
+                               ? "salvage CARD_ID"
+                               : "hideout [INDEX ...]";
+      return std::string("worm-move NODE  |  scan  |  battle NODE  |  "
+                         "terminate [PIECE]\n"
+                         "subroutine INDEX score|draw  |  aid INDEX CARD_ID "
+                         "[MODULE_ID]\n"
+                         "compile CARD_ID NODE ...  |  repair INDEX  |  ") +
+             special + "  |  end";
+    }
+    if (view.worm->trim_required && view.hand.size() <= 5)
+      return "trim-worm INDEX ... (module indices in view)";
   }
   if (view.turn->phase == Phase::sync)
     return view.hand.size() > 5 ? "discard CARD_ID (down to five)" : "end";
@@ -309,7 +321,8 @@ void run_terminal(const std::function<std::string(std::string_view)> &request,
       continue;
     const auto result = request(input);
     if (input == "view" || input == "board" || input == "log" ||
-        input == "jobs" || input == "market" || input == "help") {
+        input == "jobs" || input == "market" || input == "discard-pile" ||
+        input == "help") {
       std::cout << "\x1b[H\x1b[2J" << result << "\nEnter to return\n> ";
       if (!std::getline(std::cin, input) || input == "quit")
         break;

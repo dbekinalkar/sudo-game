@@ -26,7 +26,8 @@ constexpr std::uint32_t gnu_repo_record_version = 15;
 constexpr std::uint32_t gnu_distribution_record_version = 16;
 constexpr std::uint32_t gnu_copyleft_record_version = 17;
 constexpr std::uint32_t worm_setup_record_version = 18;
-constexpr std::uint32_t record_version = 19;
+constexpr std::uint32_t worm_combat_record_version = 19;
+constexpr std::uint32_t record_version = 20;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -483,6 +484,9 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
     }
   }
   if (turn.phase == Phase::sync) {
+    if (state.worm_actions && state.active == Seat::two &&
+        state.hands[1].size() <= hand_limit && worm_trim_count())
+      return CommandStatus::worm_trim_required;
     if (state.gnu_distributions && state.gnu && state.active == Seat::two &&
         !state.gnu->sync_drew) {
       state.gnu->sync_drew = true;
@@ -623,6 +627,7 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   std::vector<Service *> selected;
   std::vector<NodeId> adoptions;
   const bool gnu = state.gnu && actor == Seat::two;
+  const bool worm = state.worm && actor == Seat::two;
   for (const auto node : command.nodes) {
     if (node_index(node) >= state.board.size()) {
       return CommandStatus::invalid_compilation_pieces;
@@ -633,6 +638,11 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     if (icon == icons.end())
       return CommandStatus::invalid_compilation_pieces;
     *icon = {};
+    if (worm) {
+      if (!worm_at(node) || !exhaust_worm(Module::compiler))
+        return CommandStatus::invalid_compilation_pieces;
+      continue;
+    }
     if (gnu) {
       const auto index = node_index(node);
       if (!state.gnu->adopted[index] || state.gnu->activated[index] ||
@@ -672,12 +682,15 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     return CommandStatus::accepted;
   }
   --state.module_market[module_index(recipe->module)];
-  ++state.compiled_modules[seat_index(actor)][module_index(recipe->module)];
+  if (worm)
+    state.worm->view.modules.push_back({recipe->module});
+  else
+    ++state.compiled_modules[seat_index(actor)][module_index(recipe->module)];
   const bool compiler_operator =
       state.standard && state.standard->ibm &&
       state.standard->ibm->system_operator == IbmOperator::compiler;
   const auto points =
-      !gnu && selected.front()->type == ServiceType::mainframe &&
+      !gnu && !worm && selected.front()->type == ServiceType::mainframe &&
               !compiler_operator
           ? std::size_t{1}
           : recipe->points;
@@ -834,7 +847,8 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     initial.state.gnu_copyleft = version >= gnu_copyleft_record_version;
     if (mode == MatchMode::microsoft_worm) {
       initial.state.worm.emplace();
-      initial.state.worm_battles = version >= record_version;
+      initial.state.worm_battles = version >= worm_combat_record_version;
+      initial.state.worm_actions = version >= record_version;
     }
     initial.state.base_effects = version >= persistent_record_version;
     initial.state.timed_effects = version >= timed_record_version;
@@ -889,14 +903,23 @@ PlayerView MatchSession::view_for(Seat viewer) const {
                 : std::nullopt,
       state.worm ? std::optional{state.worm->view} : std::nullopt,
       {},
+      {},
       !state.turn && (!state.standard || !state.standard->waiting) &&
           !state.winner && !state.battle && viewer == state.active &&
           !state.drew_this_turn && !state.deck.empty(),
       cursor_ > 0,
       cursor_ + 1 < frames_.size(),
   };
+  if (view.worm && viewer == state.active && state.turn &&
+      state.turn->phase == Phase::sync)
+    view.worm->trim_required = frames_[cursor_].worm_trim_count();
   if (!state.discard.empty()) {
     view.top_discard = base_card(state.discard.back()).face;
+  }
+  if (view.worm && view.worm->setup &&
+      view.worm->setup->profile == WormProfile::recycler) {
+    for (const auto card : state.discard)
+      view.public_discards.push_back(base_card(card));
   }
   for (const auto card : state.hands.at(seat_index(viewer))) {
     view.hand.push_back(base_card(card));
@@ -971,6 +994,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *worm_scan = std::get_if<WormScan>(&command);
   const auto *subroutine = std::get_if<RunSubroutine>(&command);
   const auto *worm_damage = std::get_if<ChooseWormDamage>(&command);
+  const auto *worm_action = std::get_if<WormAction>(&command);
   const auto *copyleft = std::get_if<CopyleftResponse>(&command);
   const auto *trim_repo = std::get_if<TrimRepo>(&command);
   const auto *gnu_order = std::get_if<OrderGnuResponses>(&command);
@@ -989,7 +1013,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (!correct_faction)
       return CommandStatus::invalid_setup;
   }
-  if ((worm_refresh || worm_move || worm_scan || subroutine) &&
+  if ((worm_refresh || worm_move || worm_scan || subroutine || worm_action) &&
       (!current.state.worm || !current.state.turn || actor != Seat::two))
     return CommandStatus::wrong_phase;
   if ((commit || distribute || install || train || gnu_sync) &&
@@ -1104,6 +1128,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     } else if (!state.standard->waiting) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
+  } else if (worm_action) {
+    const auto status = next.worm_action(*worm_action);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (worm_damage) {
     const auto status = next.choose_worm_damage(*worm_damage);
     if (status != CommandStatus::accepted)
@@ -1308,6 +1336,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != gnu_distribution_record_version &&
        record.version != gnu_copyleft_record_version &&
        record.version != worm_setup_record_version &&
+       record.version != worm_combat_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

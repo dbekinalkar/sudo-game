@@ -1924,3 +1924,75 @@ TEST_CASE("Worm battles cap rolled hits by Exploits and damage modules instead "
     CHECK(match.view_for(Seat::one).worm == after.worm);
   }
 }
+
+TEST_CASE(
+    "Worm profile actions pay with modules and preserve replay outcomes") {
+  MatchSession match(42, MatchMode::microsoft_worm);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(submit(seat, command) == CommandStatus::accepted);
+  };
+  const auto end = [&](Seat seat, int count) {
+    for (int step = 0; step < count; ++step)
+      play(seat, EndTurn{});
+  };
+  const auto setup = [&](WormProfile profile) {
+    play(Seat::one, SetupCommand{MicrosoftSetup{
+                        NodeId::a1, {NodeId::a1, NodeId::a2, NodeId::b1}}});
+    play(Seat::two, SetupCommand{WormSetup{profile, RegionId::f2}});
+    end(Seat::one, 1);
+    play(Seat::one, IssueLicense{47, NodeId::a1});
+    end(Seat::one, 2);
+    play(Seat::two, WormMove{NodeId::b3, true});
+    end(Seat::two, 1);
+  };
+
+  SECTION(
+      "Thief can raise Trust by giving a Root card and Steal reproducibly") {
+    setup(WormProfile::thief);
+    CHECK(submit(Seat::two, WormAction{WormAid{0, 8, Module::compiler}}) ==
+          CommandStatus::invalid_worm_action);
+    play(Seat::two, WormAction{WormAid{0, 8, {}}});
+    const auto before = match.view_for(Seat::two);
+    CHECK(before.worm->trust == WormTrust::first);
+    CHECK(before.scores[1] == 1);
+    CHECK(match.view_for(Seat::one).hand.back().id == 8);
+    play(Seat::two, WormAction{WormSteal{}});
+    const auto stolen = match.view_for(Seat::two);
+    CHECK(stolen.hand.size() == before.hand.size() + 1);
+    CHECK_FALSE(stolen.worm->modules[1].ready);
+    REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+    play(Seat::two, WormAction{WormSteal{}});
+    CHECK(match.view_for(Seat::two).hand == stolen.hand);
+  }
+
+  SECTION(
+      "Recycler salvages a matching public discard and compiles at its pawn") {
+    setup(WormProfile::recycler);
+    CHECK(match.view_for(Seat::two).public_discards.back().id == 47);
+    play(Seat::two, WormAction{WormSalvage{47}});
+    CHECK(match.view_for(Seat::two).hand.back().id == 47);
+    CHECK(match.view_for(Seat::two).public_discards.empty());
+    CHECK(submit(Seat::two, CompileModule{8, {NodeId::a1}}) ==
+          CommandStatus::invalid_compilation_pieces);
+    play(Seat::two, CompileModule{8, {NodeId::b3}});
+    const auto compiled = match.view_for(Seat::two);
+    CHECK_FALSE(compiled.worm->modules[3].ready);
+    CHECK(compiled.play_areas[1].front().id == 8);
+    const auto replay = MatchSession::replay(match.record());
+    REQUIRE(replay);
+    CHECK(replay->view_for(Seat::two) == compiled);
+  }
+
+  SECTION("Ranger terminates a process and ends Run by hiding") {
+    setup(WormProfile::ranger);
+    play(Seat::two, WormAction{WormTerminate{}});
+    CHECK(match.view_for(Seat::two).worm->trust == WormTrust::hostile);
+    CHECK(match.view_for(Seat::one).restore == RestorePrompt{NodeId::b3, 1});
+    play(Seat::one, RestoreResponse{});
+    play(Seat::two, WormAction{WormHideout{}});
+    CHECK(match.view_for(Seat::two).turn->phase == Phase::sync);
+  }
+}

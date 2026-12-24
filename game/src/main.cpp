@@ -1,13 +1,13 @@
-#include "cli.hpp"
 #include "game.hpp"
+#include "terminal/cli.hpp"
 
 #ifdef SUDO_GAME_TERMINAL
-#include "storage.hpp"
-#include "tui.hpp"
+#include "persistence/storage.hpp"
+#include "terminal/tui.hpp"
 #endif
 
 #ifdef SUDO_GAME_NETWORK
-#include "network.hpp"
+#include "network/network.hpp"
 #endif
 
 #include <charconv>

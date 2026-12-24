@@ -1,6 +1,6 @@
 #pragma once
 
-#include "campus.hpp"
+#include "maps/campus.hpp"
 #include "virus.hpp"
 #include "worm.hpp"
 

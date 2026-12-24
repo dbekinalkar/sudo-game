@@ -1,5 +1,5 @@
-#include "match.hpp"
-#include "record.hpp"
+#include "match/match.hpp"
+#include "persistence/record.hpp"
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>

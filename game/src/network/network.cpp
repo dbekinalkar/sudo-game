@@ -1,7 +1,7 @@
 #include "network.hpp"
 
-#include "cli.hpp"
-#include "tui.hpp"
+#include "terminal/cli.hpp"
+#include "terminal/tui.hpp"
 
 #include <asio.hpp>
 

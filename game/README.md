@@ -17,6 +17,8 @@ ctest --preset native-debug --output-on-failure --no-tests=error
 
 The native executable is `build/native/build/Debug/sudo_game` (`sudo_game.exe` on Windows). Add portable game logic to `sudo_game_core` and Catch2 tests to `tests/`. Keep `.hpp` files alongside their corresponding `.cpp` files. Keep platform code in the application target so the same core builds for native and web.
 
+Under `src/`, use `factions/` for faction rules and setup, `decks/` for card definitions and effects, `maps/` for topology and landmarks, and `match/` for turns, movement, and combat. `persistence/` contains the record format and native storage. `terminal/` and `network/` contain the native interfaces and connected play.
+
 For a standalone build, run:
 
 ```sh
@@ -165,13 +167,13 @@ The repository's `.clang-format` defines the style used by clangd and the standa
 Before committing, run `clang-format -i` on every changed `.cpp` and `.hpp` file. For example, from `game/`:
 
 ```sh
-clang-format -i src/game.cpp src/game.hpp
+clang-format -i src/decks/cards.cpp src/decks/cards.hpp
 ```
 
 Verify formatting before staging the files.
 
 ```sh
-clang-format --dry-run --Werror src/*.cpp src/*.hpp tests/*.cpp
+find src tests -type f \( -name '*.cpp' -o -name '*.hpp' \) -exec clang-format --dry-run --Werror {} +
 ```
 
 ## Build for the browser

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "cli.hpp"
+#include "terminal/cli.hpp"
 
 #include <cstdint>
 

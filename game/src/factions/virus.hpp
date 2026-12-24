@@ -1,7 +1,7 @@
 #pragma once
 
-#include "campus.hpp"
-#include "cards.hpp"
+#include "decks/cards.hpp"
+#include "maps/campus.hpp"
 
 #include <vector>
 

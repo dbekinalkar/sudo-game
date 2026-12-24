@@ -66,6 +66,17 @@ Work through one playable slice at a time. Check off a slice after its rule test
 - [x] Add optional landmark setup and their two-seat effects.
 - [x] Add durable match records, reconnectable player seats, and an explicit multiplayer undo policy.
 
+## 5. Game setup and up to four players
+
+- [ ] Add a pre-match setup flow in the local TUI and multiplayer lobby.
+  - [ ] Configure player count, map, seed, Standard or Advanced Setup, factions, and optional landmarks.
+  - [ ] Choose the Base, Extensions, or Automation deck during setup, before shuffling and dealing. Reuse the deck options already available through launch flags. See [Advanced Setup A.2](../design/ADVANCED_SETUP.md#law-105).
+  - [ ] Validate the configuration against the selected player count and store it in the match record for replay and reconnects.
+- [ ] Expand gameplay to support two, three, and four human players.
+  - [ ] Extend turn order, faction placement, deck composition, battle target selection, and response ordering to three and four seats.
+  - [ ] Keep hands, legal commands, and game logs scoped to each seat in local and connected play. Preserve seeded replay and the multiplayer undo policy.
+  - [ ] Verify seeded three- and four-player matches through victory in the local and connected TUIs, including reconnects. Keep the two-player checks passing.
+
 ## Deferred
 
 - Defer bots and hirelings until their expanded rulesets are available.

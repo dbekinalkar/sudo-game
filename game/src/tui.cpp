@@ -144,11 +144,15 @@ std::string command_panel(const PlayerView &view) {
       compile += "\ncompile " + std::to_string(card.id) +
                  " NODE trade GIFT_ID TAKE_ID";
   }
-  std::string hijack;
+  std::string run_effects;
   if (view.turn->phase == Phase::run) {
     for (const auto &card : view.play_areas[seat_index(view.viewer)]) {
       if (card.effect->effect == Effect::process_hijacking)
-        hijack = "hijack " + std::to_string(card.id) + " PAYMENT_ID NODE\n";
+        run_effects +=
+            "hijack " + std::to_string(card.id) + " PAYMENT_ID NODE\n";
+      if (card.effect->effect == Effect::worker)
+        run_effects += "worker " + std::to_string(card.id) +
+                       " PAYMENT_ID move FROM TO COUNT | battle NODE\n";
     }
   }
   if (view.viewer == Seat::two && view.gnu) {
@@ -157,7 +161,7 @@ std::string command_panel(const PlayerView &view) {
       return "clean-install NODE SOURCE_ID SOURCE_ID  |  use CARD_ID\n"
              "distribute NODE SOURCE_ID ...  |  end";
     case Phase::run:
-      return hijack + compile +
+      return run_effects + compile +
              "  |  commit CARD_ID  |  train CARD_ID\n"
              "use CARD_ID [NODE]  |  end";
     case Phase::sync:
@@ -182,10 +186,11 @@ std::string command_panel(const PlayerView &view) {
                            : view.worm->setup->profile == WormProfile::recycler
                                ? "salvage CARD_ID"
                                : "hideout [INDEX ...]";
-      return std::string("worm-move NODE  |  scan  |  battle NODE  |  "
-                         "terminate [PIECE]\n"
-                         "subroutine INDEX score|draw  |  aid INDEX CARD_ID "
-                         "[MODULE_ID]\n") +
+      return run_effects +
+             "worm-move NODE  |  scan  |  battle NODE  |  "
+             "terminate [PIECE]\n"
+             "subroutine INDEX score|draw  |  aid INDEX CARD_ID "
+             "[MODULE_ID]\n" +
              compile + "  |  repair INDEX  |  " + special + "  |  end";
     }
     if (view.worm->trim_required && view.hand.size() <= 5)
@@ -197,8 +202,8 @@ std::string command_panel(const PlayerView &view) {
       return "raid NODE  |  raid FROM TO COUNT [battle]  |  convert NODE\n"
              "replace NODE SLOT  |  end";
     case Phase::run:
-      return hijack + "infect CARD_ID NODE  |  replicate CARD_ID NODE\n"
-                      "virus-score CARD_ID  |  store CARD_ID  |  end";
+      return run_effects + "infect CARD_ID NODE  |  replicate CARD_ID NODE\n"
+                           "virus-score CARD_ID  |  store CARD_ID  |  end";
     case Phase::sync:
       if (!view.virus->sync_drew)
         return compile + "  |  end to draw";
@@ -218,23 +223,23 @@ std::string command_panel(const PlayerView &view) {
       return "submit CARD_ID recruit|move|battle|build  |  use CARD_ID  |  end";
     }
     if (queue.running)
-      return hijack +
+      return run_effects +
              (queue.next_column
                   ? "job INDEX [NODE | FROM TO COUNT] (current column in jobs)"
                   : "end");
-    return hijack + compile +
+    return run_effects + compile +
            "  |  use CARD_ID [NODE]  |  end to start "
            "jobs";
   }
   if (view.turn->phase == Phase::init)
     return "use CARD_ID  |  end";
   if (view.turn->actions_spent >= view.turn->action_limit)
-    return hijack + "admin CARD_ID  |  use CARD_ID [NODE]  |  end";
+    return run_effects + "admin CARD_ID  |  use CARD_ID [NODE]  |  end";
   const auto start =
       view.turn->actions_spent == 0 && view.turn->action_limit == 3
           ? compile + "  |  "
           : std::string{};
-  return hijack + start +
+  return run_effects + start +
          "use CARD_ID [NODE]  |  admin CARD_ID\n"
          "march FROM TO COUNT [FROM TO COUNT]  |  battle NODE\n"
          "build TYPE NODE [PAYMENT ...]  |  issue CARD_ID NODE  |  roll-out  | "

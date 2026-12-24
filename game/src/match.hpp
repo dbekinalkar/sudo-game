@@ -234,6 +234,12 @@ struct CompileWithChoice {
   CompileModule compile;
   CompileChoice choice;
 };
+using CardAction = std::variant<MoveProcesses, StartBattle>;
+struct UseWorker {
+  CardId worker;
+  CardId payment;
+  CardAction action;
+};
 
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
@@ -246,7 +252,7 @@ using Command = std::variant<
     ChooseWormDamage, WormAction, VirusAction, OpenLink, KeepStartingHand,
     PlaceLandmark, UseLandmark, ChooseStorageHub, OrderStorageHub,
     ChooseEffectCards, ExchangeGift, SelectInitEffect, CompileWithChoice,
-    HijackProcess>;
+    HijackProcess, UseWorker>;
 
 struct PlayedCommand {
   Seat actor;
@@ -871,6 +877,7 @@ private:
     CommandStatus compile_immediate_choice(Seat actor, const Card &card,
                                            const CompileChoice &choice);
     CommandStatus hijack_process(Seat actor, const HijackProcess &command);
+    CommandStatus use_worker(Seat actor, const UseWorker &command);
     void score(std::array<std::size_t, 2> points);
     void refresh_services(Seat actor);
     void start_turn();

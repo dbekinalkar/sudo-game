@@ -2957,3 +2957,44 @@ TEST_CASE(
   REQUIRE(replay);
   CHECK(replay->view_for(Seat::one) == match.view_for(Seat::one));
 }
+
+TEST_CASE("A Worker buys one extra move or battle with a card or itself") {
+  MatchSession match(31, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                            .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::a1, VirusSuit::compute}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{131, {NodeId::d3}});
+
+  const auto before = match.view_for(Seat::one);
+  const auto move = MoveProcesses{NodeId::d3, NodeId::c2, 1};
+  CHECK(match.submit(Seat::one, match.revision(), UseWorker{131, 127, move}) ==
+        CommandStatus::invalid_effect);
+  CHECK(match.view_for(Seat::one) == before);
+  play(Seat::one, UseWorker{131, 126, move});
+  const auto moved = match.view_for(Seat::one);
+  CHECK(moved.turn->actions_spent == before.turn->actions_spent);
+  CHECK(moved.board[node_index(NodeId::c2)].processes[0] ==
+        before.board[node_index(NodeId::c2)].processes[0] + 1);
+  REQUIRE_FALSE(moved.play_areas[0].empty());
+  CHECK(moved.play_areas[0].front().id == 131);
+  CHECK(match.submit(Seat::one, match.revision(),
+                     UseWorker{131, 131, StartBattle{NodeId::b1}}) ==
+        CommandStatus::invalid_effect);
+
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  play(Seat::one, UseWorker{131, 131, StartBattle{NodeId::b1}});
+  const auto attacked = match.view_for(Seat::two);
+  REQUIRE(attacked.battle);
+  CHECK(attacked.battle->window == BattleWindow::defender_interrupt);
+  CHECK(attacked.battle->responder() == Seat::two);
+  CHECK(attacked.play_areas[0].empty());
+  REQUIRE_FALSE(attacked.virus->log.empty());
+  CHECK(attacked.virus->log.back().id == 131);
+  CHECK(attacked.turn->actions_spent == before.turn->actions_spent);
+}

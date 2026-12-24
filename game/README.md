@@ -108,6 +108,8 @@ For Process Fork use `compile CARD_ID NODE NODE at DESTINATION`. For Package The
 
 Access Control List adds your tokens to node control. With Process Hijacking compiled, use `hijack EFFECT_ID PAYMENT_ID NODE` during Run to spend a matching card and replace an opposing process.
 
+Use `worker EFFECT_ID PAYMENT_ID move FROM TO COUNT` or `worker EFFECT_ID PAYMENT_ID battle NODE` once per Worker in Run. Use the Worker’s ID for both IDs to spend the Worker itself.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

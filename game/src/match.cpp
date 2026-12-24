@@ -40,7 +40,8 @@ constexpr std::uint32_t alternate_effect_record_version = 28;
 constexpr std::uint32_t movement_effect_record_version = 29;
 constexpr std::uint32_t immediate_choice_record_version = 30;
 constexpr std::uint32_t control_effect_record_version = 31;
-constexpr std::uint32_t record_version = control_effect_record_version;
+constexpr std::uint32_t worker_record_version = 32;
+constexpr std::uint32_t record_version = worker_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -569,7 +570,8 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
     return CommandStatus::wrong_phase;
   if (std::holds_alternative<UseEffect>(command))
     return CommandStatus::accepted;
-  if (std::holds_alternative<HijackProcess>(command))
+  if (std::holds_alternative<HijackProcess>(command) ||
+      std::holds_alternative<UseWorker>(command))
     return state.turn->phase == Phase::run ? CommandStatus::accepted
                                            : CommandStatus::wrong_phase;
   if (std::holds_alternative<EndTurn>(command) ||
@@ -840,6 +842,10 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     case Effect::access_control_list:
     case Effect::process_hijacking:
       if (state.record_version < control_effect_record_version)
+        return CommandStatus::invalid_effect;
+      break;
+    case Effect::worker:
+      if (state.record_version < worker_record_version)
         return CommandStatus::invalid_effect;
       break;
     case Effect::zero_day:
@@ -1378,6 +1384,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *gift = std::get_if<ExchangeGift>(&command);
   const auto *init_order = std::get_if<SelectInitEffect>(&command);
   const auto *hijack = std::get_if<HijackProcess>(&command);
+  const auto *worker = std::get_if<UseWorker>(&command);
   const auto *compile_choice = std::get_if<CompileWithChoice>(&command);
   const auto *compile = compile_choice ? &compile_choice->compile
                                        : std::get_if<CompileModule>(&command);
@@ -1434,7 +1441,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::wrong_phase;
   if (licenses && !current.state.turn)
     return CommandStatus::wrong_phase;
-  if ((use_effect || effect_cards || init_order || hijack) &&
+  if ((use_effect || effect_cards || init_order || hijack || worker) &&
       (!current.state.turn || !current.state.base_effects))
     return CommandStatus::invalid_effect;
   if (compile_choice && version_ < immediate_choice_record_version)
@@ -1629,6 +1636,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     const auto status = next.hijack_process(actor, *hijack);
     if (status != CommandStatus::accepted)
       return status;
+  } else if (worker) {
+    const auto status = next.use_worker(actor, *worker);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (use_effect || effect_cards || gift) {
     const auto status = use_effect ? next.use_effect(actor, *use_effect)
                         : effect_cards
@@ -1821,6 +1832,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != alternate_effect_record_version &&
        record.version != movement_effect_record_version &&
        record.version != immediate_choice_record_version &&
+       record.version != control_effect_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

@@ -194,22 +194,25 @@ void MatchSession::Frame::offer_battle_effects(
       }
     }
   }
-  const bool one =
-      !prompt.available[0].empty() || prompt.aggressive == Seat::one;
-  const bool two =
-      !prompt.available[1].empty() || prompt.aggressive == Seat::two;
-  if (!one && !two) {
+  const auto has_effects = [&](Seat seat) {
+    return !prompt.available[seat_index(seat)].empty() ||
+           prompt.aggressive == seat;
+  };
+  const bool attacker_has_effects = has_effects(battle.attacker);
+  const bool defender_has_effects = has_effects(battle.defender);
+  if (!attacker_has_effects && !defender_has_effects) {
     resolve_rolled_battle(battle, rolls, {});
     return;
   }
-  if (one != two)
-    prompt.responder = one ? Seat::one : Seat::two;
+  if (attacker_has_effects != defender_has_effects)
+    prompt.responder = attacker_has_effects ? battle.attacker : battle.defender;
   state.after_roll = PendingBattleEffects{battle, prompt, {}};
 }
 
 CommandStatus
 MatchSession::Frame::order_battle_effects(const OrderBattleEffects &command) {
-  if (seat_index(command.first) >= state.hands.size())
+  const auto &battle = state.after_roll->battle;
+  if (command.first != battle.attacker && command.first != battle.defender)
     return CommandStatus::battle_effects_required;
   state.after_roll->prompt.responder = command.first;
   return CommandStatus::accepted;
@@ -254,7 +257,7 @@ CommandStatus MatchSession::Frame::choose_battle_effects(
       break;
     case Effect::brute_force: {
       battle.modifiers.brute_force = true;
-      std::array<std::size_t, 2> points{};
+      SeatCounts points{};
       const auto other = actor == battle.battle.attacker
                              ? battle.battle.defender
                              : battle.battle.attacker;

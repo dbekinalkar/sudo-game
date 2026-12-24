@@ -720,6 +720,12 @@ std::string_view campus_location_name(CampusLocation location) {
 
 std::optional<Seat> NodeState::ruler(bool mainframe_priority,
                                      ProcessCounts token_strength) const {
+  return ruler(mainframe_priority ? std::optional{Seat::two} : std::nullopt,
+               token_strength);
+}
+
+std::optional<Seat> NodeState::ruler(std::optional<Seat> tie_priority,
+                                     ProcessCounts token_strength) const {
   auto counts = processes;
   for (std::size_t seat = 0; seat < counts.size(); ++seat)
     counts[seat] += token_strength[seat];
@@ -730,12 +736,14 @@ std::optional<Seat> NodeState::ruler(bool mainframe_priority,
       ++counts[seat_index(service->owner)];
     }
   }
-  if (counts[0] == counts[1]) {
-    if (mainframe_priority && counts[1] != 0)
-      return Seat::two;
+  const auto max = std::ranges::max_element(counts);
+  if (*max == 0)
     return std::nullopt;
-  }
-  return counts[0] > counts[1] ? Seat::one : Seat::two;
+  if (tie_priority && counts[seat_index(*tie_priority)] == *max)
+    return tie_priority;
+  if (std::ranges::count(counts, *max) > 1)
+    return std::nullopt;
+  return static_cast<Seat>(max - counts.begin());
 }
 
 bool NodeState::occupied_by(Seat seat) const {

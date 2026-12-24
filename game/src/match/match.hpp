@@ -1,8 +1,8 @@
 #pragma once
 
-#include "campus.hpp"
-#include "cards.hpp"
-#include "standard_setup.hpp"
+#include "decks/cards.hpp"
+#include "factions/standard_setup.hpp"
+#include "maps/campus.hpp"
 
 #include <array>
 #include <optional>

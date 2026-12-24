@@ -1,6 +1,6 @@
 #include "campus.hpp"
 
-#include "random.hpp"
+#include "match/random.hpp"
 
 #include <algorithm>
 #include <stdexcept>

@@ -3,21 +3,37 @@ project(SudoGame LANGUAGES CXX)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_library(sudo_game_core STATIC src/battle_effects.cpp src/campus.cpp src/cards.cpp src/casualties.cpp src/deck_effects.cpp src/game.cpp src/gnu.cpp src/ibm.cpp src/landmarks.cpp src/match.cpp src/microsoft.cpp src/record.cpp src/standard_setup.cpp src/virus.cpp src/worm.cpp)
+add_library(sudo_game_core STATIC
+  src/decks/cards.cpp
+  src/decks/deck_effects.cpp
+  src/factions/gnu.cpp
+  src/factions/ibm.cpp
+  src/factions/microsoft.cpp
+  src/factions/standard_setup.cpp
+  src/factions/virus.cpp
+  src/factions/worm.cpp
+  src/game.cpp
+  src/maps/campus.cpp
+  src/maps/landmarks.cpp
+  src/match/battle_effects.cpp
+  src/match/casualties.cpp
+  src/match/match.cpp
+  src/persistence/record.cpp
+)
 target_include_directories(sudo_game_core PUBLIC src)
 target_compile_features(sudo_game_core PUBLIC cxx_std_20)
 
-add_executable(sudo_game src/cli.cpp src/main.cpp)
+add_executable(sudo_game src/main.cpp src/terminal/cli.cpp)
 target_link_libraries(sudo_game PRIVATE sudo_game_core)
 
 if(EMSCRIPTEN)
   set_target_properties(sudo_game PROPERTIES SUFFIX ".html")
 else()
-  target_sources(sudo_game PRIVATE src/tui.cpp src/storage.cpp)
+  target_sources(sudo_game PRIVATE src/terminal/tui.cpp src/persistence/storage.cpp)
   target_compile_definitions(sudo_game PRIVATE SUDO_GAME_TERMINAL)
   find_package(asio CONFIG QUIET)
   if(asio_FOUND)
-    target_sources(sudo_game PRIVATE src/network.cpp)
+    target_sources(sudo_game PRIVATE src/network/network.cpp)
     target_link_libraries(sudo_game PRIVATE asio::asio)
     target_compile_definitions(sudo_game PRIVATE SUDO_GAME_NETWORK)
   endif()

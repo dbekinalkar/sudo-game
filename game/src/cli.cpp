@@ -267,6 +267,26 @@ std::string render_view(const PlayerView &view) {
     if (view.viewer == Seat::one)
       out << "Enter pass or restore CARD_ID.\n";
   }
+  if (view.before_roll && !view.restore &&
+      (!view.gnu || view.gnu->response_choices.empty())) {
+    const auto &prompt = *view.before_roll;
+    out << "Before-roll effects at " << view.map.node(prompt.node).name << '\n';
+    if (prompt.selected) {
+      const auto [card, owner] = *prompt.selected;
+      const auto definition = card_by_id(card);
+      out << "Seat " << seat_number(owner) << " resolves "
+          << definition.face.name << ".\n";
+      if (view.viewer == owner)
+        out << (definition.effect->effect == Effect::watchdog
+                    ? "Enter watchdog return|PAYMENT_ID.\n"
+                    : "Enter deploy FROM TO COUNT or pass.\n");
+    } else {
+      out << "The active seat chooses pre-roll CARD_ID from:";
+      for (const auto &option : prompt.pending)
+        out << ' ' << option.card << '=' << card_by_id(option.card).face.name;
+      out << '\n';
+    }
+  }
   if (view.battle_effects) {
     const auto &prompt = *view.battle_effects;
     out << "After-roll effects at " << view.map.node(prompt.node).name
@@ -1075,6 +1095,8 @@ std::string_view status_message(CommandStatus status) {
     return "Choose which Init effect is next with init-order CARD_ID.";
   case CommandStatus::compile_required:
     return "Build Automation requires a compilation with no compilation nodes.";
+  case CommandStatus::before_roll_required:
+    return "Resolve the before-roll effect before continuing the battle.";
   case CommandStatus::invalid_effect:
     return "That card effect is unavailable in the current state or timing "
            "window.";
@@ -1620,9 +1642,28 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     const Command response = view.storage_hub ? Command{ChooseStorageHub{false}}
                              : view.battle_effects
                                  ? Command{ChooseBattleEffects{}}
-                             : view.restore ? Command{RestoreResponse{}}
-                                            : Command{BattleResponse{}};
+                             : view.restore     ? Command{RestoreResponse{}}
+                             : view.before_roll ? Command{ResolveDeployment{}}
+                                                : Command{BattleResponse{}};
     status = match.submit(viewer, expected, response);
+  } else if (input.starts_with("pre-roll ")) {
+    const auto card = parse_card_id(input.substr(9));
+    if (!card)
+      return "Usage: pre-roll CARD_ID\n";
+    status = match.submit(viewer, expected, SelectBeforeRoll{*card});
+  } else if (input.starts_with("watchdog ")) {
+    const auto choice = input.substr(9);
+    const auto card = parse_card_id(choice);
+    if (!card && choice != "return")
+      return "Usage: watchdog return|PAYMENT_ID\n";
+    status = match.submit(viewer, expected, ResolveWatchdog{card});
+  } else if (input.starts_with("deploy ")) {
+    std::istringstream fields{std::string(input.substr(7))};
+    const auto move = read_move(fields, map);
+    std::string extra;
+    if (!move || fields >> extra)
+      return "Usage: deploy FROM TO COUNT\n";
+    status = match.submit(viewer, expected, ResolveDeployment{move});
   } else if (input.starts_with("effects ") ||
              input.starts_with("aggressive ")) {
     const bool aggressive = input.starts_with("aggressive ");

@@ -20,6 +20,114 @@ std::string_view exploit_suit(Effect effect) {
 
 }  // namespace
 
+void MatchSession::Frame::offer_before_roll(const BattlePrompt &battle) {
+  BeforeRollPrompt prompt{battle.node, {}, {}};
+  for (const auto seat : {Seat::one, Seat::two}) {
+    for (const auto card : state.play_areas[seat_index(seat)]) {
+      const auto effect = card_by_id(card).effect->effect;
+      if (effect == Effect::rapid_deployment ||
+          (effect == Effect::watchdog && seat != battle.attacker))
+        prompt.pending.push_back({card, seat});
+    }
+  }
+  if (prompt.pending.empty()) {
+    roll_battle(battle);
+    return;
+  }
+  state.before_roll = PendingBeforeRoll{battle, std::move(prompt)};
+}
+
+void MatchSession::Frame::advance_before_roll() {
+  auto &pending = *state.before_roll;
+  if (state.restore || !gnu_responses().empty() || pending.prompt.selected)
+    return;
+  if (pending.prompt.pending.size() == 1) {
+    select_before_roll({pending.prompt.pending.front().card});
+  } else if (pending.prompt.pending.empty()) {
+    const auto battle = pending.battle;
+    state.before_roll.reset();
+    roll_battle(battle);
+  }
+}
+
+CommandStatus
+MatchSession::Frame::select_before_roll(const SelectBeforeRoll &command) {
+  auto &prompt = state.before_roll->prompt;
+  const auto effect =
+      std::ranges::find(prompt.pending, command.card, &BeforeRollEffect::card);
+  if (effect == prompt.pending.end())
+    return CommandStatus::before_roll_required;
+  prompt.selected = *effect;
+  prompt.pending.erase(effect);
+  return CommandStatus::accepted;
+}
+
+CommandStatus MatchSession::Frame::settle_battle_card(
+    Seat actor, CardId effect, std::optional<CardId> payment, NodeId node) {
+  auto &hand = state.hands[seat_index(actor)];
+  if (payment) {
+    const auto found = std::ranges::find(hand, *payment);
+    if (found == hand.end())
+      return CommandStatus::card_not_in_hand;
+    const auto suit = card_by_id(*found).face.suit;
+    if (suit != "Root" && !state.map.matches(node, suit))
+      return CommandStatus::invalid_effect;
+    hand.erase(found);
+    discard_card(*payment);
+    events.push_back(
+        {.kind = EventKind::discarded, .actor = actor, .card = *payment});
+    refill_deck();
+  } else {
+    hand.push_back(effect);
+    std::erase(state.play_areas[seat_index(actor)], effect);
+  }
+  events.push_back(
+      {.kind = EventKind::effect_used, .actor = actor, .card = effect});
+  return CommandStatus::accepted;
+}
+
+CommandStatus
+MatchSession::Frame::respond_watchdog(Seat actor,
+                                      const ResolveWatchdog &command) {
+  auto &prompt = state.before_roll->prompt;
+  const auto card = prompt.selected->card;
+  if (card_by_id(card).effect->effect != Effect::watchdog)
+    return CommandStatus::before_roll_required;
+  if ((actor == Seat::one || can_place_outside_hq(prompt.node)) &&
+      available_processes(actor) != 0) {
+    ++state.board[node_index(prompt.node)].processes[seat_index(actor)];
+    events.push_back({.kind = EventKind::processes_recruited,
+                      .actor = actor,
+                      .card = {},
+                      .battle_node = prompt.node,
+                      .amount = 1});
+  }
+  const auto status =
+      settle_battle_card(actor, card, command.payment, prompt.node);
+  if (status == CommandStatus::accepted)
+    prompt.selected.reset();
+  return status;
+}
+
+CommandStatus
+MatchSession::Frame::respond_deployment(Seat actor,
+                                        const ResolveDeployment &command) {
+  auto &prompt = state.before_roll->prompt;
+  const auto card = prompt.selected->card;
+  if (card_by_id(card).effect->effect != Effect::rapid_deployment)
+    return CommandStatus::before_roll_required;
+  if (command.move) {
+    if (command.move->to != prompt.node)
+      return CommandStatus::invalid_effect;
+    const auto status = move_for_effect(actor, *command.move);
+    if (status != CommandStatus::accepted)
+      return status;
+    settle_battle_card(actor, card, std::nullopt, prompt.node);
+  }
+  prompt.selected.reset();
+  return CommandStatus::accepted;
+}
+
 void MatchSession::Frame::offer_battle_effects(
     const BattlePrompt &battle, std::array<std::size_t, 2> rolls) {
   BattleEffectsPrompt prompt{battle.node, rolls, {}, {}, {}};
@@ -76,29 +184,13 @@ CommandStatus MatchSession::Frame::choose_battle_effects(
   }
   auto &area = state.play_areas[index];
   if (aggressive) {
-    auto &hand = state.hands[index];
     const auto card = std::ranges::find_if(area, [](CardId id) {
       return card_by_id(id).effect->effect == Effect::aggressive_execution;
     });
-    if (*aggressive) {
-      const auto payment = std::ranges::find(hand, **aggressive);
-      if (payment == hand.end())
-        return CommandStatus::card_not_in_hand;
-      const auto suit = card_by_id(*payment).face.suit;
-      if (suit != "Root" && !state.map.matches(battle.battle.node, suit))
-        return CommandStatus::invalid_effect;
-      discard_card(*payment);
-      events.push_back(
-          {.kind = EventKind::discarded, .actor = actor, .card = *payment});
-      hand.erase(payment);
-      refill_deck();
-    } else {
-      hand.push_back(*card);
-    }
-    events.push_back(
-        {.kind = EventKind::effect_used, .actor = actor, .card = *card});
-    if (!*aggressive)
-      area.erase(card);
+    const auto status =
+        settle_battle_card(actor, *card, *aggressive, battle.battle.node);
+    if (status != CommandStatus::accepted)
+      return status;
     ++battle.modifiers.extra_hits[index];
     battle.prompt.aggressive.reset();
   }

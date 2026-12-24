@@ -3098,3 +3098,69 @@ TEST_CASE(
   CHECK(match.view_for(Seat::one).board == after.board);
   CHECK(match.view_for(Seat::one).hand == after.hand);
 }
+
+TEST_CASE("Watchdog and Rapid Deployment resolve in order before battle dice") {
+  MatchSession match(302, MatchConfiguration{.mode = MatchMode::microsoft_gnu,
+                                             .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{GnuSetup{}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one,
+       BuildService{ServiceType::build_server, NodeId::b2, {NodeId::a2}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, EndTurn{});
+  play(Seat::two, Distribute{NodeId::a2, {117}});
+  play(Seat::two, Distribute{NodeId::a3, {124}});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, CompileModule{126, {NodeId::a3, NodeId::a2}});
+  for (int phase = 0; phase < 3; ++phase)
+    play(Seat::two, EndTurn{});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{146, {NodeId::a1, NodeId::b2}});
+  play(Seat::one, StartBattle{NodeId::a3});
+  CHECK_FALSE(match.view_for(Seat::one).before_roll);
+  REQUIRE(match.view_for(Seat::two).battle);
+  play(Seat::two, BattleResponse{});
+
+  const auto before = match.view_for(Seat::one);
+  REQUIRE(before.before_roll);
+  CHECK_FALSE(before.before_roll->selected);
+  CHECK(before.before_roll->pending.size() == 2);
+  play(Seat::one, SelectBeforeRoll{146});
+  CHECK(match.submit(
+            Seat::one, match.revision(),
+            ResolveDeployment{MoveProcesses{NodeId::a2, NodeId::b3, 1}}) ==
+        CommandStatus::invalid_effect);
+  play(Seat::one, ResolveDeployment{MoveProcesses{NodeId::a2, NodeId::a3, 1}});
+  const auto moved = match.view_for(Seat::one);
+  CHECK(moved.board[node_index(NodeId::a3)].processes == ProcessCounts{2, 0});
+  CHECK(moved.hand.back().id == 146);
+  CHECK(moved.gnu->copyleft == NodeId::a3);
+  CHECK_FALSE(moved.before_roll->selected);
+  play(Seat::one, CopyleftResponse{131});
+  const auto awaiting = match.view_for(Seat::two);
+  REQUIRE(awaiting.before_roll);
+  REQUIRE(awaiting.before_roll->selected);
+  CHECK(awaiting.before_roll->selected->card == 126);
+  CHECK(match.submit(Seat::two, match.revision(), ResolveDeployment{}) ==
+        CommandStatus::before_roll_required);
+
+  play(Seat::two, ResolveWatchdog{});
+  const auto after = match.view_for(Seat::two);
+  CHECK_FALSE(after.before_roll);
+  CHECK(after.hand.back().id == 126);
+  const auto log = match.log_for(Seat::one);
+  CHECK(std::ranges::any_of(log, [](const LogEntry &entry) {
+    return entry.kind == EventKind::processes_recruited &&
+           entry.actor == Seat::two && entry.battle_node == NodeId::a3;
+  }));
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  play(Seat::two, ResolveWatchdog{});
+  CHECK(match.view_for(Seat::two).board == after.board);
+  CHECK(match.log_for(Seat::one) == log);
+}

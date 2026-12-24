@@ -93,6 +93,9 @@ FIELDS(CompileWithChoice, v.compile, v.choice)
 FIELDS(HijackProcess, v.effect, v.payment, v.node)
 FIELDS(UseWorker, v.worker, v.payment, v.action)
 FIELDS(ChooseAggressiveExecution, v.payment, v.effects)
+FIELDS(SelectBeforeRoll, v.card)
+FIELDS(ResolveWatchdog, v.payment)
+FIELDS(ResolveDeployment, v.move)
 #undef FIELDS
 
 template <bool Reading> class RecordStream {

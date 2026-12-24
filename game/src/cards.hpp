@@ -76,6 +76,8 @@ enum class Effect {
   worker,
   build_automation,
   aggressive_execution,
+  watchdog,
+  rapid_deployment,
   pending,
 };
 

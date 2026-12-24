@@ -43,7 +43,8 @@ constexpr std::uint32_t control_effect_record_version = 31;
 constexpr std::uint32_t worker_record_version = 32;
 constexpr std::uint32_t build_automation_record_version = 33;
 constexpr std::uint32_t aggressive_record_version = 34;
-constexpr std::uint32_t record_version = aggressive_record_version;
+constexpr std::uint32_t before_roll_record_version = 35;
+constexpr std::uint32_t record_version = before_roll_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -333,7 +334,7 @@ void MatchSession::Frame::finish_interrupt(
       (state.board[node_index(prompt.node)]
                .processes[seat_index(prompt.attacker)] != 0 ||
        (prompt.attacker == Seat::two && worm_at(prompt.node)))) {
-    roll_battle(prompt);
+    offer_before_roll(prompt);
   }
 }
 
@@ -369,14 +370,14 @@ MatchSession::Frame::respond_to_battle(Seat actor,
 
   state.battle.reset();
   if (!pending.defender_interrupt) {
-    roll_battle(prompt);
+    offer_before_roll(prompt);
     return CommandStatus::accepted;
   }
   if (response.interrupt) {
     discard_card(*pending.defender_interrupt);
     discard_card(*response.interrupt);
     refill_deck();
-    roll_battle(prompt);
+    offer_before_roll(prompt);
     return CommandStatus::accepted;
   }
 
@@ -876,6 +877,11 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       if (state.record_version < aggressive_record_version)
         return CommandStatus::invalid_effect;
       break;
+    case Effect::watchdog:
+    case Effect::rapid_deployment:
+      if (state.record_version < before_roll_record_version)
+        return CommandStatus::invalid_effect;
+      break;
     case Effect::zero_day:
     case Effect::data_broker:
     case Effect::peer_exchange:
@@ -1320,6 +1326,8 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       cursor_ > 0,
       cursor_ + 1 < frames_.size(),
       {},
+      state.before_roll ? std::optional{state.before_roll->prompt}
+                        : std::nullopt,
   };
   for (const auto &node : state.map.nodes)
     view.rulers[node_index(node.id)] = frames_[cursor_].ruler_at(node.id);
@@ -1413,6 +1421,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *init_order = std::get_if<SelectInitEffect>(&command);
   const auto *hijack = std::get_if<HijackProcess>(&command);
   const auto *worker = std::get_if<UseWorker>(&command);
+  const auto *before_order = std::get_if<SelectBeforeRoll>(&command);
+  const auto *watchdog = std::get_if<ResolveWatchdog>(&command);
+  const auto *deploy = std::get_if<ResolveDeployment>(&command);
+  const bool before_response = before_order || watchdog || deploy;
   const auto *compile_choice = std::get_if<CompileWithChoice>(&command);
   const auto *compile = compile_choice ? &compile_choice->compile
                                        : std::get_if<CompileModule>(&command);
@@ -1536,6 +1548,14 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return CommandStatus::copyleft_required;
   } else if (copyleft) {
     return CommandStatus::invalid_copyleft;
+  } else if (current.state.before_roll) {
+    const auto &prompt = current.state.before_roll->prompt;
+    if (prompt.selected
+            ? actor != prompt.selected->owner || (!watchdog && !deploy)
+            : actor != current.state.active || !before_order)
+      return CommandStatus::before_roll_required;
+  } else if (before_response) {
+    return CommandStatus::wrong_phase;
   } else if (current.state.after_roll) {
     const auto responder = current.state.after_roll->prompt.responder;
     if (responder ? !effects || *responder != actor
@@ -1568,7 +1588,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::wrong_turn;
   }
   if (current.state.turn && !gift && !storage_hub && !storage_order &&
-      !copyleft && !trim_repo && !gnu_order && !worm_damage) {
+      !copyleft && !trim_repo && !gnu_order && !worm_damage &&
+      !before_response) {
     const auto status = compile_choice ? current.check_phase(*compile)
                         : aggressive   ? current.check_phase(*effects)
                                        : current.check_phase(command);
@@ -1660,6 +1681,12 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
             ? next.choose_battle_effects(
                   actor, *effects, aggressive ? &aggressive->payment : nullptr)
             : next.order_battle_effects(*effect_order);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (before_response) {
+    const auto status = before_order ? next.select_before_roll(*before_order)
+                        : watchdog   ? next.respond_watchdog(actor, *watchdog)
+                                     : next.respond_deployment(actor, *deploy);
     if (status != CommandStatus::accepted)
       return status;
   } else if (init_order) {
@@ -1794,6 +1821,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     next.events.push_back({EventKind::turn_started, state.active, {}});
   }
 
+  if (state.before_roll)
+    next.advance_before_roll();
   if (cursor_ + 1 == frames_.size()) {
     frames_.push_back(std::move(next));
   } else {
@@ -1874,6 +1903,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != control_effect_record_version &&
        record.version != worker_record_version &&
        record.version != build_automation_record_version &&
+       record.version != aggressive_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

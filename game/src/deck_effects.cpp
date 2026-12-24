@@ -134,18 +134,21 @@ CommandStatus MatchSession::Frame::use_worker(Seat actor,
   events.push_back(
       {.kind = EventKind::discarded, .actor = actor, .card = command.payment});
   refill_deck();
-  if (state.worm && actor == Seat::two) {
-    if (movement) {
-      if (movement->count != 1 || movement->shuttle ||
-          !worm_at(movement->from) ||
-          node_index(movement->to) >= state.board.size())
-        return CommandStatus::invalid_worm_action;
-      return move_worm(WormMove{movement->to, false});
-    }
-    if (!exhaust_worm(Module::exploit))
-      return CommandStatus::invalid_worm_action;
-  }
-  return movement ? move(actor, *movement) : start_battle(actor, node);
+  if (movement)
+    return move_for_effect(actor, *movement);
+  if (state.worm && actor == Seat::two && !exhaust_worm(Module::exploit))
+    return CommandStatus::invalid_worm_action;
+  return start_battle(actor, node);
+}
+
+CommandStatus
+MatchSession::Frame::move_for_effect(Seat actor, const MoveProcesses &command) {
+  if (!state.worm || actor != Seat::two)
+    return move(actor, command);
+  if (command.count != 1 || command.shuttle || !worm_at(command.from) ||
+      node_index(command.to) >= state.board.size())
+    return CommandStatus::invalid_worm_action;
+  return move_worm(WormMove{command.to, false});
 }
 
 bool MatchSession::Frame::can_compile_automatically(Seat actor) const {

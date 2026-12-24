@@ -118,6 +118,8 @@ If several effects trigger before the roll, the active seat enters `pre-roll CAR
 
 As defender with Exception Handler compiled, enter `exception spend` to spend the effect or `exception PAYMENT_ID` to keep it by spending a matching hand card. The attacker can counter the one-hit interrupt.
 
+Use `link-module EFFECT_ID MODULE_INDEX move FROM TO COUNT` or `link-module EFFECT_ID MODULE_INDEX battle NODE` once per Run. Find module indices and exhausted copies in `market`. Exhaustion persists at the end of the turn.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

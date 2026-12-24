@@ -97,6 +97,7 @@ FIELDS(SelectBeforeRoll, v.card)
 FIELDS(ResolveWatchdog, v.payment)
 FIELDS(ResolveDeployment, v.move)
 FIELDS(PlayExceptionHandler, v.payment)
+FIELDS(UseDynamicLinking, v.effect, v.module, v.action)
 #undef FIELDS
 
 template <bool Reading> class RecordStream {

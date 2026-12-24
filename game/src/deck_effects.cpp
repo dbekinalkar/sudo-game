@@ -134,11 +134,39 @@ CommandStatus MatchSession::Frame::use_worker(Seat actor,
   events.push_back(
       {.kind = EventKind::discarded, .actor = actor, .card = command.payment});
   refill_deck();
-  if (movement)
+  return take_card_action(actor, command.action);
+}
+
+CommandStatus
+MatchSession::Frame::use_dynamic_linking(Seat actor,
+                                         const UseDynamicLinking &command) {
+  const auto index = seat_index(actor);
+  const auto module = module_index(command.module);
+  auto &used = state.used_effects[index];
+  const auto &area = state.play_areas[index];
+  if (module >= state.compiled_modules[index].size() ||
+      std::ranges::find(area, command.effect) == area.end() ||
+      card_by_id(command.effect).effect->effect != Effect::dynamic_linking ||
+      std::ranges::find(used, command.effect) != used.end() ||
+      state.exhausted_modules[index][module] >=
+          state.compiled_modules[index][module])
+    return CommandStatus::invalid_effect;
+  ++state.exhausted_modules[index][module];
+  used.push_back(command.effect);
+  events.push_back({.kind = EventKind::effect_used,
+                    .actor = actor,
+                    .card = command.effect,
+                    .module = command.module});
+  return take_card_action(actor, command.action);
+}
+
+CommandStatus MatchSession::Frame::take_card_action(Seat actor,
+                                                    const CardAction &action) {
+  if (const auto *movement = std::get_if<MoveProcesses>(&action))
     return move_for_effect(actor, *movement);
   if (state.worm && actor == Seat::two && !exhaust_worm(Module::exploit))
     return CommandStatus::invalid_worm_action;
-  return start_battle(actor, node);
+  return start_battle(actor, std::get<StartBattle>(action).node);
 }
 
 CommandStatus

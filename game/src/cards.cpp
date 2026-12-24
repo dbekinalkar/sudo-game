@@ -233,7 +233,7 @@ constexpr std::array extensions_definitions{
                    2,
                    false,
                    {},
-                   EffectRecipe{Effect::pending, {"Storage"}}},
+                   EffectRecipe{Effect::dynamic_linking, {"Storage"}}},
     CardDefinition{
         "Optimizing Compiler",
         "Storage",

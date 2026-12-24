@@ -256,6 +256,11 @@ struct UseWorker {
   CardId payment;
   CardAction action;
 };
+struct UseDynamicLinking {
+  CardId effect;
+  Module module;
+  CardAction action;
+};
 
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
@@ -269,7 +274,8 @@ using Command = std::variant<
     PlaceLandmark, UseLandmark, ChooseStorageHub, OrderStorageHub,
     ChooseEffectCards, ExchangeGift, SelectInitEffect, CompileWithChoice,
     HijackProcess, UseWorker, ChooseAggressiveExecution, SelectBeforeRoll,
-    ResolveWatchdog, ResolveDeployment, PlayExceptionHandler>;
+    ResolveWatchdog, ResolveDeployment, PlayExceptionHandler,
+    UseDynamicLinking>;
 
 struct PlayedCommand {
   Seat actor;
@@ -574,6 +580,7 @@ struct PlayerView {
   bool can_redo;
   std::array<std::optional<Seat>, campus_node_count> rulers;
   std::optional<BeforeRollPrompt> before_roll;
+  std::array<ModuleCounts, 2> exhausted_modules;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -747,6 +754,7 @@ private:
     std::optional<Seat> winner;
     ModuleCounts module_market{};
     std::array<ModuleCounts, 2> compiled_modules{};
+    std::array<ModuleCounts, 2> exhausted_modules{};
     std::array<std::vector<CardId>, 2> play_areas;
     std::array<std::vector<CardId>, 2> used_effects;
     std::optional<StandardSetup> standard;
@@ -934,6 +942,9 @@ private:
                                            const CompileChoice &choice);
     CommandStatus hijack_process(Seat actor, const HijackProcess &command);
     CommandStatus use_worker(Seat actor, const UseWorker &command);
+    CommandStatus use_dynamic_linking(Seat actor,
+                                      const UseDynamicLinking &command);
+    CommandStatus take_card_action(Seat actor, const CardAction &action);
     void score(std::array<std::size_t, 2> points);
     void refresh_services(Seat actor);
     void start_turn();

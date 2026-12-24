@@ -178,6 +178,10 @@ std::string command_panel(const PlayerView &view) {
       if (card.effect->effect == Effect::worker)
         run_effects += "worker " + std::to_string(card.id) +
                        " PAYMENT_ID move FROM TO COUNT | battle NODE\n";
+      if (card.effect->effect == Effect::dynamic_linking &&
+          (view.viewer == Seat::one || !view.worm))
+        run_effects += "link-module " + std::to_string(card.id) +
+                       " MODULE_INDEX move FROM TO COUNT | battle NODE\n";
     }
   }
   if (view.viewer == Seat::two && view.gnu) {

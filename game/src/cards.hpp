@@ -79,6 +79,7 @@ enum class Effect {
   watchdog,
   rapid_deployment,
   exception_handler,
+  dynamic_linking,
   pending,
 };
 

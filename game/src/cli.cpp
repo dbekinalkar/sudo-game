@@ -132,6 +132,13 @@ std::string render_view(const PlayerView &view) {
              "effect-order 2.\n";
     }
   }
+  if (!view.restore_order.empty()) {
+    out << "System Restore | Seat " << seat_number(view.active)
+        << " chooses the next node with restore-next NODE:";
+    for (const auto &prompt : view.restore_order)
+      out << ' ' << campus_node(prompt.from).name << '=' << prompt.count;
+    out << '\n';
+  }
   if (view.casualties) {
     const auto &prompt = *view.casualties;
     out << "Battle losses at " << campus_node(prompt.node).name << " | Seat "
@@ -562,6 +569,12 @@ std::string render_log(const std::vector<LogEntry> &log) {
       out << "Private card: ";
       write_card(out, *entry.card);
       break;
+    case EventKind::pieces_removed:
+      write_card(out, *entry.card);
+      out << " removed " << entry.amount << " piece(s) from seat "
+          << seat_number(*entry.actor) << " at "
+          << campus_node(*entry.battle_node).name;
+      break;
     }
     out << ".\n";
   }
@@ -626,6 +639,8 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_restore:
     return "System Restore requires an open prompt and a card matching the "
            "node of removal.";
+  case CommandStatus::restore_order_required:
+    return "The active seat must choose a listed node for System Restore.";
   case CommandStatus::choose_casualties:
     return "The seat taking losses must choose the requested battle "
            "casualties.";
@@ -840,6 +855,11 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     status = match.submit(
         viewer, expected,
         OrderBattleEffects{input.back() == '1' ? Seat::one : Seat::two});
+  } else if (input.starts_with("restore-next ")) {
+    const auto node = find_campus_node(input.substr(13));
+    if (!node)
+      return "Usage: restore-next NODE\n";
+    status = match.submit(viewer, expected, ChooseRestoreNode{*node});
   } else if (input.starts_with("restore ")) {
     const auto card = parse_card_id(input.substr(8));
     if (!card)

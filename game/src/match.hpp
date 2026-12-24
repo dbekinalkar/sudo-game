@@ -49,6 +49,9 @@ struct RollOut {
 struct RestoreResponse {
   std::optional<CardId> card;
 };
+struct ChooseRestoreNode {
+  NodeId from;
+};
 enum class Casualty { slot_one, slot_two, slot_three, license, headquarters };
 struct ChooseCasualties {
   std::vector<Casualty> pieces;
@@ -91,13 +94,12 @@ struct CompileModule {
   std::vector<NodeId> nodes;
 };
 
-using Command =
-    std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle,
-                 BattleResponse, CompileModule, SetupCommand, March,
-                 RunAsAdministrator, BuildService, IssueLicense, RollOut,
-                 RestoreResponse, PlaceInitLicenses, ChooseCasualties,
-                 SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator,
-                 UseEffect, OrderBattleEffects, ChooseBattleEffects>;
+using Command = std::variant<
+    DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
+    CompileModule, SetupCommand, March, RunAsAdministrator, BuildService,
+    IssueLicense, RollOut, RestoreResponse, PlaceInitLicenses, ChooseCasualties,
+    SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator, UseEffect,
+    OrderBattleEffects, ChooseBattleEffects, ChooseRestoreNode>;
 
 struct PlayedCommand {
   Seat actor;
@@ -130,6 +132,7 @@ enum class CommandStatus {
   invalid_roll_out,
   restore_response_required,
   invalid_restore,
+  restore_order_required,
   choose_casualties,
   invalid_job,
   submit_job_required,
@@ -234,6 +237,7 @@ enum class EventKind {
   operator_changed,
   effect_compiled,
   effect_used,
+  pieces_removed,
   private_card,
 };
 
@@ -284,6 +288,7 @@ struct PlayerView {
   CampusBoard board;
   std::optional<BattlePrompt> battle;
   std::optional<RestorePrompt> restore;
+  std::vector<RestorePrompt> restore_order;
   std::optional<CasualtyPrompt> casualties;
   std::optional<BattleEffectsPrompt> battle_effects;
   std::array<std::size_t, 2> scores;
@@ -343,6 +348,11 @@ private:
     std::optional<InterruptContinuation> continuation;
   };
 
+  struct PendingImmediateEffect {
+    CardId card;
+    std::vector<RestorePrompt> restores;
+  };
+
   struct PendingDamage {
     BattlePrompt battle;
     BattleResult result;
@@ -396,6 +406,7 @@ private:
     std::optional<IbmQueue> ibm_queue;
     std::optional<PendingBattle> battle;
     std::optional<PendingRestore> restore;
+    std::optional<PendingImmediateEffect> immediate_effect;
     std::optional<PendingDamage> damage;
     std::optional<PendingBattleEffects> after_roll;
     bool drew_this_turn = false;
@@ -405,6 +416,7 @@ private:
     bool base_effects = false;
     bool timed_effects = false;
     bool persistent_battle_effects = false;
+    bool immediate_effects = false;
   };
 
   struct Event {
@@ -462,6 +474,9 @@ private:
                        std::optional<InterruptContinuation> continuation = {});
     void finish_interrupt(const InterruptContinuation &continuation);
     CommandStatus restore(const RestoreResponse &response);
+    void resolve_node_failure(Seat actor, CardId card, std::string_view suit);
+    void advance_immediate_effect();
+    CommandStatus choose_restore_node(const ChooseRestoreNode &choice);
     void begin_damage(const BattlePrompt &battle,
                       std::optional<std::array<std::size_t, 2>> rolls,
                       std::array<std::size_t, 2> hits,

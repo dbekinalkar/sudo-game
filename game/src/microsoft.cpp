@@ -221,6 +221,8 @@ CommandStatus MatchSession::Frame::restore(const RestoreResponse &response) {
   state.restore.reset();
   if (pending.continuation)
     finish_interrupt(*pending.continuation);
+  if (state.immediate_effect)
+    advance_immediate_effect();
   return CommandStatus::accepted;
 }
 

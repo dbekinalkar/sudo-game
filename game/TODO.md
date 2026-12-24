@@ -22,7 +22,8 @@ Work through one playable slice at a time. Check off a slice after its rule test
 - [ ] Implement the remaining Base effects and complete a match through victory in both CLI modes.
   - [x] Add typed Base effect costs, persistent play areas, and private Packet Sniffer inspection.
   - [x] Add phase-start windows and public after-roll battle effect windows.
-  - [ ] Implement immediate card effects and verify the remaining Base effects.
+  - [x] Resolve the three immediate Base effects and order System Restore after simultaneous losses.
+  - [ ] Verify the remaining persistent Base effects.
   - [ ] Play a seeded Standard match to victory in the standalone and connected CLIs.
 
 ## 3. Expand the rules and clients

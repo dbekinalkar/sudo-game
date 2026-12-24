@@ -45,7 +45,8 @@ constexpr std::uint32_t build_automation_record_version = 33;
 constexpr std::uint32_t aggressive_record_version = 34;
 constexpr std::uint32_t before_roll_record_version = 35;
 constexpr std::uint32_t exception_handler_record_version = 36;
-constexpr std::uint32_t record_version = exception_handler_record_version;
+constexpr std::uint32_t dynamic_linking_record_version = 37;
+constexpr std::uint32_t record_version = dynamic_linking_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -587,7 +588,8 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
   if (std::holds_alternative<UseEffect>(command))
     return CommandStatus::accepted;
   if (std::holds_alternative<HijackProcess>(command) ||
-      std::holds_alternative<UseWorker>(command))
+      std::holds_alternative<UseWorker>(command) ||
+      std::holds_alternative<UseDynamicLinking>(command))
     return state.turn->phase == Phase::run ? CommandStatus::accepted
                                            : CommandStatus::wrong_phase;
   if (std::holds_alternative<EndTurn>(command) ||
@@ -892,6 +894,10 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       break;
     case Effect::exception_handler:
       if (state.record_version < exception_handler_record_version)
+        return CommandStatus::invalid_effect;
+      break;
+    case Effect::dynamic_linking:
+      if (state.record_version < dynamic_linking_record_version)
         return CommandStatus::invalid_effect;
       break;
     case Effect::zero_day:
@@ -1340,6 +1346,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       {},
       state.before_roll ? std::optional{state.before_roll->prompt}
                         : std::nullopt,
+      state.exhausted_modules,
   };
   for (const auto &node : state.map.nodes)
     view.rulers[node_index(node.id)] = frames_[cursor_].ruler_at(node.id);
@@ -1433,6 +1440,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *init_order = std::get_if<SelectInitEffect>(&command);
   const auto *hijack = std::get_if<HijackProcess>(&command);
   const auto *worker = std::get_if<UseWorker>(&command);
+  const auto *linking = std::get_if<UseDynamicLinking>(&command);
   const auto *before_order = std::get_if<SelectBeforeRoll>(&command);
   const auto *watchdog = std::get_if<ResolveWatchdog>(&command);
   const auto *deploy = std::get_if<ResolveDeployment>(&command);
@@ -1493,7 +1501,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::wrong_phase;
   if (licenses && !current.state.turn)
     return CommandStatus::wrong_phase;
-  if ((use_effect || effect_cards || init_order || hijack || worker) &&
+  if ((use_effect || effect_cards || init_order || hijack || worker ||
+       linking) &&
       (!current.state.turn || !current.state.base_effects))
     return CommandStatus::invalid_effect;
   if (compile_choice && version_ < immediate_choice_record_version)
@@ -1715,6 +1724,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     const auto status = next.use_worker(actor, *worker);
     if (status != CommandStatus::accepted)
       return status;
+  } else if (linking) {
+    const auto status = next.use_dynamic_linking(actor, *linking);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (use_effect || effect_cards || gift) {
     const auto status = use_effect ? next.use_effect(actor, *use_effect)
                         : effect_cards
@@ -1920,6 +1933,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != build_automation_record_version &&
        record.version != aggressive_record_version &&
        record.version != before_roll_record_version &&
+       record.version != exception_handler_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

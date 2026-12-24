@@ -3218,3 +3218,57 @@ TEST_CASE("Exception Handler opens a normal counter for one immediate hit") {
     CHECK(after.play_areas[1].empty());
   }
 }
+
+TEST_CASE(
+    "Dynamic Linking exhausts a compiled module for an extra Run action") {
+  MatchSession match(31, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                            .deck = DeckKind::extensions});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  const auto next_run = [&] {
+    play(Seat::one, EndTurn{});
+    play(Seat::one, EndTurn{});
+    for (int phase = 0; phase < 4; ++phase)
+      play(Seat::two, EndTurn{});
+    play(Seat::one, EndTurn{});
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a1, NodeId::a2, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one,
+       BuildService{ServiceType::build_server, NodeId::a3, {NodeId::a1}});
+  next_run();
+  play(Seat::one, CompileModule{76, {NodeId::a2}});
+  play(Seat::one, CompileModule{51, {NodeId::a3}});
+  const auto before = match.view_for(Seat::one);
+  const auto module = Module::network_interface;
+  CHECK(
+      match.submit(Seat::one, match.revision(),
+                   UseDynamicLinking{
+                       76, module, MoveProcesses{NodeId::a2, NodeId::d3, 1}}) ==
+      CommandStatus::move_requires_link);
+  CHECK(match.view_for(Seat::one) == before);
+  const UseDynamicLinking linking{76, module,
+                                  MoveProcesses{NodeId::a2, NodeId::a3, 1}};
+  play(Seat::one, linking);
+  const auto after = match.view_for(Seat::one);
+  CHECK(after.turn->actions_spent == before.turn->actions_spent);
+  CHECK(after.exhausted_modules[0][module_index(module)] == 1);
+  CHECK(after.compiled_modules == before.compiled_modules);
+  CHECK(match.view_for(Seat::two).exhausted_modules == after.exhausted_modules);
+  CHECK(match.submit(Seat::one, match.revision(), linking) ==
+        CommandStatus::invalid_effect);
+
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::one).exhausted_modules ==
+        before.exhausted_modules);
+  play(Seat::one, linking);
+  next_run();
+  CHECK(match.view_for(Seat::one).exhausted_modules == after.exhausted_modules);
+  const auto restored = MatchSession::replay(match.record());
+  REQUIRE(restored);
+  CHECK(restored->view_for(Seat::one) == match.view_for(Seat::one));
+}

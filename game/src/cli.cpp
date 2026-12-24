@@ -460,11 +460,14 @@ std::string render_market(const PlayerView &view) {
   std::ostringstream out;
   out << "Modules | Market / seat 1 / seat 2\n";
   for (std::size_t index = 0; index < module_index(Module::scanner); ++index) {
-    if (view.worm)
-      out << index + 1 << ". ";
-    out << module_name(static_cast<Module>(index)) << " | "
+    out << index + 1 << ". " << module_name(static_cast<Module>(index)) << " | "
         << view.module_market[index] << " / " << view.compiled_modules[0][index]
-        << " / " << view.compiled_modules[1][index] << '\n';
+        << " / " << view.compiled_modules[1][index];
+    const auto first = view.exhausted_modules[0][index];
+    const auto second = view.exhausted_modules[1][index];
+    if (first || second)
+      out << " | Exhausted: " << first << " / " << second;
+    out << '\n';
   }
   if (view.worm) {
     out << "Subroutines\n";
@@ -839,6 +842,8 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
           << (entry.kind == EventKind::effect_compiled ? " compiled "
                                                        : " used ");
       write_card(out, *entry.card);
+      if (entry.module)
+        out << " by exhausting " << module_name(*entry.module);
       break;
     case EventKind::private_card:
       out << "Private card: ";
@@ -1502,31 +1507,42 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     if (!card)
       return "Usage: init-order CARD_ID\n";
     status = match.submit(viewer, expected, SelectInitEffect{*card});
-  } else if (input.starts_with("worker ")) {
-    std::istringstream fields{std::string(input.substr(7))};
+  } else if (input.starts_with("worker ") ||
+             input.starts_with("link-module ")) {
+    const bool linking = input.starts_with("link-module ");
+    std::istringstream fields{std::string(input.substr(linking ? 12 : 7))};
     std::string effect, payment, action, name, extra;
-    constexpr auto usage = "Usage: worker EFFECT_ID PAYMENT_ID "
-                           "move FROM TO COUNT | battle NODE\n";
+    const auto usage = linking ? "Usage: link-module EFFECT_ID MODULE_INDEX "
+                                 "move FROM TO COUNT | battle NODE\n"
+                               : "Usage: worker EFFECT_ID PAYMENT_ID "
+                                 "move FROM TO COUNT | battle NODE\n";
     if (!(fields >> effect >> payment >> action))
       return usage;
-    const auto worker = parse_card_id(effect);
+    const auto id = parse_card_id(effect);
     const auto cost = parse_card_id(payment);
-    if (!worker || !cost)
+    if (!id || !cost ||
+        (linking && (*cost == 0 || *cost > module_index(Module::scanner))))
       return usage;
+    CardAction effect_action;
     if (action == "move") {
       const auto move = read_move(fields, map);
       if (!move || fields >> extra)
         return usage;
-      status = match.submit(viewer, expected, UseWorker{*worker, *cost, *move});
+      effect_action = *move;
     } else {
       if (action != "battle" || !(fields >> name) || fields >> extra)
         return usage;
       const auto node = map.find_node(name);
       if (!node)
         return usage;
-      status = match.submit(viewer, expected,
-                            UseWorker{*worker, *cost, StartBattle{*node}});
+      effect_action = StartBattle{*node};
     }
+    status = linking ? match.submit(viewer, expected,
+                                    UseDynamicLinking{
+                                        *id, static_cast<Module>(*cost - 1),
+                                        effect_action})
+                     : match.submit(viewer, expected,
+                                    UseWorker{*id, *cost, effect_action});
   } else if (input.starts_with("hijack ")) {
     std::istringstream fields{std::string(input.substr(7))};
     std::string card, payment, name, extra;

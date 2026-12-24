@@ -343,6 +343,9 @@ CommandStatus MatchSession::Frame::aid_worm(const WormAid &command) {
     auto &owned = state.compiled_modules[0];
     if (index >= owned.size() || owned[index] == 0)
       return CommandStatus::invalid_worm_action;
+    auto &exhausted = state.exhausted_modules[0][index];
+    if (exhausted == owned[index])
+      --exhausted;
     --owned[index];
     view.modules.push_back({*command.take});
   }

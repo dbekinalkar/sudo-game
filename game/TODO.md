@@ -51,6 +51,7 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Resolve Aggressive Execution as a mandatory after-roll choice.
   - [x] Order and resolve Watchdog and Rapid Deployment before the dice roll.
   - [x] Resolve the Exception Handler interrupt and its mandatory counter window.
+  - [x] Resolve Dynamic Linking with tracked exhaustion of compiled modules.
   - [ ] Implement the remaining Extensions and Automation card effects.
 - [ ] Add variant map topology and Advanced Setup, including drafting and private starting-hand choices.
   - [x] Move rules and rendering onto the selected map and add Backbone.

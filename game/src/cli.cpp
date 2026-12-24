@@ -33,10 +33,12 @@ std::string render_view(const PlayerView &view) {
       << seat_number(view.active) << " | Revision: " << view.revision << '\n';
   if (view.standard) {
     const auto &setup = *view.standard;
+    auto restoring = view.restore ? view.restore->count : 0;
+    for (const auto &pending : view.restore_order)
+      restoring += pending.count;
     out << "Process reserves (Microsoft / IBM): "
-        << process_reserve(view.board, Seat::one) -
-               (view.restore ? view.restore->count : 0)
-        << " / " << process_reserve(view.board, Seat::two) << '\n';
+        << process_reserve(view.board, Seat::one) - restoring << " / "
+        << process_reserve(view.board, Seat::two) << '\n';
     if (setup.waiting) {
       out << "Standard setup | Waiting for seat " << seat_number(*setup.waiting)
           << (*setup.waiting == Seat::one ? " (Microsoft)\n" : " (IBM)\n");
@@ -132,7 +134,7 @@ std::string render_view(const PlayerView &view) {
              "effect-order 2.\n";
     }
   }
-  if (!view.restore_order.empty()) {
+  if (!view.restore && !view.restore_order.empty()) {
     out << "System Restore | Seat " << seat_number(view.active)
         << " chooses the next node with restore-next NODE:";
     for (const auto &prompt : view.restore_order)

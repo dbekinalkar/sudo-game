@@ -1247,3 +1247,239 @@ TEST_CASE("Data Corruption removes all matching enemy pieces before System "
   CHECK(replay->view_for(Seat::two) == match.view_for(Seat::two));
   CHECK(replay->log_for(Seat::one) == match.log_for(Seat::one));
 }
+
+namespace {
+
+struct StandardEffectMatch {
+  MatchSession match;
+
+  StandardEffectMatch(std::uint32_t seed, MicrosoftSetup microsoft, NodeId home)
+      : match(seed, MatchMode::standard) {
+    play(Seat::one, SetupCommand{microsoft});
+    play(Seat::two, SetupCommand{IbmSetup{home, IbmOperator::compiler}});
+  }
+
+  void play(Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  }
+
+  void microsoft(Command command) {
+    play(Seat::one, command);
+  }
+
+  void finish_microsoft() {
+    microsoft(EndTurn{});
+    microsoft(EndTurn{});
+  }
+
+  void ibm_recruits(CardId card, std::size_t jobs, NodeId home = NodeId::a1,
+                    NodeId to = NodeId::a2, std::size_t moving = 1) {
+    play(Seat::two, SubmitIbmJob{card, JobColumn::recruit});
+    play(Seat::two, EndTurn{});
+    play(Seat::two, EndTurn{});
+    for (std::size_t job = 0; job < jobs; ++job)
+      play(Seat::two, RunIbmJob{job, home, {}});
+    play(Seat::two, RunIbmJob{0, {}, MoveProcesses{home, to, moving}});
+    play(Seat::two, EndTurn{});
+    play(Seat::two, EndTurn{});
+  }
+
+  PlayerView view(Seat seat = Seat::one) const {
+    return match.view_for(seat);
+  }
+};
+
+constexpr MicrosoftSetup storage_build_setup{
+    NodeId::d3, {NodeId::c1, NodeId::c2, NodeId::d3}};
+
+}  // namespace
+
+TEST_CASE("Cron Job launches a normal battle without using a Run action") {
+  StandardEffectMatch game(
+      6, {NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}, NodeId::a1);
+  game.microsoft(EndTurn{});
+  game.microsoft(
+      BuildService{ServiceType::build_server, NodeId::b2, {NodeId::c1}});
+  game.finish_microsoft();
+  game.ibm_recruits(4, 2);
+  game.microsoft(EndTurn{});
+  game.microsoft(CompileModule{21, {NodeId::d3, NodeId::b2}});
+  game.finish_microsoft();
+  game.ibm_recruits(3, 3);
+
+  game.microsoft(EndTurn{});
+  CHECK(game.view().turn->phase_offer == Effect::cron_job);
+  game.microsoft(UseEffect{21, NodeId::a2});
+  REQUIRE(game.view(Seat::two).battle);
+  CHECK(game.view(Seat::two).battle->responder() == Seat::two);
+  game.play(Seat::two, BattleResponse{});
+  CHECK(game.view().turn->actions_spent == 0);
+}
+
+TEST_CASE("Garbage Collection draws privately and opens System Restore once") {
+  StandardEffectMatch game(2, storage_build_setup, NodeId::a1);
+  game.microsoft(EndTurn{});
+  game.microsoft(
+      BuildService{ServiceType::build_server, NodeId::b3, {NodeId::c1}});
+  game.microsoft(IssueLicense{38, NodeId::c1});
+  game.finish_microsoft();
+  game.ibm_recruits(42, 2);
+  game.microsoft(EndTurn{});
+  game.microsoft(BuildService{
+      ServiceType::build_server, NodeId::b2, {NodeId::c1, NodeId::c1}});
+  game.finish_microsoft();
+  game.ibm_recruits(14, 3);
+
+  game.microsoft(EndTurn{});
+  game.microsoft(CompileModule{47, {NodeId::b3, NodeId::c2, NodeId::b2}});
+  const auto before = game.view();
+  game.microsoft(UseEffect{47, NodeId::c1});
+  CHECK(game.view(Seat::two).restore == RestorePrompt{NodeId::c1, 1});
+  CHECK(game.view().hand.size() == before.hand.size() + 1);
+  CHECK(game.match.log_for(Seat::one).back().card.has_value());
+  CHECK_FALSE(game.match.log_for(Seat::two).back().card);
+  game.microsoft(RestoreResponse{});
+  CHECK(game.match.submit(Seat::one, game.match.revision(),
+                          UseEffect{47, NodeId::b1}) ==
+        CommandStatus::invalid_effect);
+}
+
+TEST_CASE("Sandbox prevents Interrupt damage while preserving both prompts") {
+  StandardEffectMatch game(479, storage_build_setup, NodeId::a1);
+  game.microsoft(EndTurn{});
+  game.microsoft(
+      BuildService{ServiceType::build_server, NodeId::c1, {NodeId::c1}});
+  game.finish_microsoft();
+  game.ibm_recruits(4, 2);
+  game.microsoft(EndTurn{});
+  game.microsoft(CompileModule{39, {NodeId::c1, NodeId::c2}});
+  game.microsoft(StartBattle{NodeId::a2});
+  REQUIRE(game.view(Seat::two).battle->responder() == Seat::two);
+  game.play(Seat::two, BattleResponse{3});
+  REQUIRE(game.view().battle->responder() == Seat::one);
+  game.microsoft(BattleResponse{});
+  const auto after = game.view();
+  CHECK_FALSE(after.restore);
+  CHECK((after.board[node_index(NodeId::a2)].processes == ProcessCounts{1, 0}));
+  CHECK(after.top_discard->name == "Kernel Interrupt");
+}
+
+TEST_CASE("Root Privileges scores exactly the ruled nodes and discards") {
+  StandardEffectMatch game(242, storage_build_setup, NodeId::a1);
+  game.microsoft(EndTurn{});
+  game.microsoft(
+      BuildService{ServiceType::build_server, NodeId::c1, {NodeId::c1}});
+  game.microsoft(IssueLicense{15, NodeId::c1});
+  game.finish_microsoft();
+  game.ibm_recruits(8, 2);
+  game.microsoft(EndTurn{});
+  game.microsoft(BuildService{
+      ServiceType::build_server, NodeId::d1, {NodeId::c1, NodeId::c1}});
+  game.microsoft(IssueLicense{39, NodeId::c1});
+  game.finish_microsoft();
+  game.ibm_recruits(42, 3);
+  game.microsoft(EndTurn{});
+  game.microsoft(IssueLicense{38, NodeId::c1});
+  game.microsoft(BuildService{ServiceType::build_server,
+                              NodeId::d2,
+                              {NodeId::c1, NodeId::c1, NodeId::c1}});
+  game.finish_microsoft();
+  game.ibm_recruits(45, 4);
+
+  game.microsoft(EndTurn{});
+  game.microsoft(
+      CompileModule{36, {NodeId::c1, NodeId::c2, NodeId::d1, NodeId::d2}});
+  game.finish_microsoft();
+  game.ibm_recruits(43, 5);
+
+  const auto before = game.view();
+  game.microsoft(UseEffect{36, {}});
+  const auto after = game.view();
+  CHECK(after.scores[0] == before.scores[0] + 10);
+  CHECK(after.play_areas[0].empty());
+  CHECK(after.top_discard->name == "Root Privileges");
+}
+
+TEST_CASE("Data Exfiltration repeats the same card after undo and scores its "
+          "former owner") {
+  StandardEffectMatch game(9, storage_build_setup, NodeId::a1);
+  game.microsoft(EndTurn{});
+  game.microsoft(
+      BuildService{ServiceType::build_server, NodeId::c1, {NodeId::c1}});
+  game.microsoft(IssueLicense{39, NodeId::c1});
+  game.finish_microsoft();
+  game.ibm_recruits(38, 2);
+  game.microsoft(EndTurn{});
+  game.microsoft(BuildService{
+      ServiceType::build_server, NodeId::d1, {NodeId::c1, NodeId::c1}});
+  game.finish_microsoft();
+  game.ibm_recruits(29, 3);
+  game.microsoft(EndTurn{});
+  game.microsoft(CompileModule{43, {NodeId::c1, NodeId::c2, NodeId::d1}});
+  game.finish_microsoft();
+  game.ibm_recruits(8, 4);
+
+  const auto before = game.view();
+  game.microsoft(UseEffect{43, {}});
+  const auto after = game.view();
+  const auto other = game.view(Seat::two);
+  const auto log_one = game.match.log_for(Seat::one);
+  const auto log_two = game.match.log_for(Seat::two);
+  CHECK(after.scores[1] == before.scores[1] + 1);
+  CHECK(after.hand_sizes[0] == before.hand_sizes[0] + 1);
+  CHECK(after.hand_sizes[1] == before.hand_sizes[1] - 1);
+  CHECK(after.hand.back().face == log_one.back().card);
+  CHECK(log_one.back().card == log_two.back().card);
+  REQUIRE(game.match.undo(game.match.revision()) == CommandStatus::accepted);
+  game.microsoft(UseEffect{43, {}});
+  CHECK(game.view().hand == after.hand);
+  CHECK(game.view(Seat::two).hand == other.hand);
+  CHECK(game.match.log_for(Seat::one) == log_one);
+  CHECK(game.match.log_for(Seat::two) == log_two);
+  CHECK(game.match.submit(Seat::one, game.match.revision(),
+                          UseEffect{43, {}}) == CommandStatus::invalid_effect);
+}
+
+TEST_CASE("Intrusion Prevention adds a defender hit on a zero roll") {
+  StandardEffectMatch game(
+      2, {NodeId::a1, {NodeId::b1, NodeId::a2, NodeId::a1}}, NodeId::d3);
+  game.microsoft(EndTurn{});
+  game.microsoft(CompileModule{38, {NodeId::a2}});
+  game.finish_microsoft();
+  game.play(Seat::two, SubmitIbmJob{14, JobColumn::battle});
+  game.play(Seat::two, EndTurn{});
+  game.play(Seat::two, EndTurn{});
+  game.play(Seat::two, RunIbmJob{0, NodeId::d3, {}});
+  game.play(Seat::two,
+            RunIbmJob{0, {}, MoveProcesses{NodeId::d3, NodeId::c2, 4}});
+  game.play(Seat::two, RunIbmJob{0, NodeId::c2, {}});
+  game.microsoft(BattleResponse{});
+  REQUIRE(game.view().battle_effects);
+  CHECK(game.view().battle_effects->rolls[1] == 0);
+  game.microsoft(ChooseBattleEffects{{38}});
+  CHECK(game.view().board[node_index(NodeId::c2)].processes[1] == 3);
+  CHECK(game.view().play_areas[0].empty());
+}
+
+TEST_CASE(
+    "Brute Force adds an extra hit and scores one point for the defender") {
+  StandardEffectMatch game(
+      48, {NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}, NodeId::d3);
+  game.microsoft(EndTurn{});
+  game.microsoft(
+      BuildService{ServiceType::build_server, NodeId::b3, {NodeId::a2}});
+  game.finish_microsoft();
+  game.ibm_recruits(23, 2, NodeId::d3, NodeId::c2, 2);
+  game.microsoft(EndTurn{});
+  game.microsoft(CompileModule{15, {NodeId::a1, NodeId::b3}});
+  game.microsoft(StartBattle{NodeId::c2});
+  game.play(Seat::two, BattleResponse{});
+  REQUIRE(game.view().battle_effects);
+  CHECK(game.view().battle_effects->rolls[0] > 0);
+  game.microsoft(ChooseBattleEffects{{15}});
+  CHECK(game.view().scores[1] == 1);
+  CHECK(game.view().board[node_index(NodeId::c2)].processes[1] == 0);
+  REQUIRE(game.view().play_areas[0].size() == 1);
+  CHECK(game.view().play_areas[0].front().id == 15);
+}

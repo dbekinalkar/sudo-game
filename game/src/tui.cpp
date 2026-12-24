@@ -98,6 +98,7 @@ std::string command_panel(const PlayerView &view) {
   if (view.turn->phase_offer) {
     switch (*view.turn->phase_offer) {
     case Effect::data_synchronization:
+    case Effect::free_trial:
       return "use CARD_ID  |  end to pass";
     case Effect::cron_job:
       return "use CARD_ID NODE  |  end to pass";

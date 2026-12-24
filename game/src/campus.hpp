@@ -101,6 +101,7 @@ struct BoardMap {
   std::optional<NodeId> find_node(std::string_view name) const;
   std::optional<NodeId> opposite_corner(NodeId id) const;
   std::span<const CampusLink> links() const;
+  std::span<const CampusLink> backbones() const;
   bool link_is_open(NodeId from, NodeId to) const;
   bool open_link(NodeId from, NodeId to);
   bool shuttle_can_reach(NodeId to) const;
@@ -110,6 +111,7 @@ struct BoardMap {
   bool operator==(const BoardMap &) const = default;
 
 private:
+  std::vector<CampusLink> outage_backbones;
   void
   setup_outage(OutageLayout outage,
                const std::array<std::string_view, campus_node_count> &suits);

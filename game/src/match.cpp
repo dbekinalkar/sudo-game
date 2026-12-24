@@ -33,7 +33,8 @@ constexpr std::uint32_t virus_record_version = 21;
 constexpr std::uint32_t backbone_record_version = 22;
 constexpr std::uint32_t fixed_maps_record_version = 23;
 constexpr std::uint32_t outage_record_version = 24;
-constexpr std::uint32_t record_version = 25;
+constexpr std::uint32_t advanced_record_version = 25;
+constexpr std::uint32_t record_version = 26;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -118,7 +119,17 @@ MatchSession::Frame::validate_move(Seat actor,
                                 state.map.shuttle == command.from &&
                                 state.map.shuttle_can_reach(command.to)
                           : state.map.link_is_open(command.from, command.to);
-  if (!linked) {
+  const auto edge_matches = [&](CampusLink edge) {
+    return (edge.first == command.from && edge.second == command.to) ||
+           (edge.first == command.to && edge.second == command.from);
+  };
+  const bool vpn = has_effect(actor, Effect::vpn) &&
+                   std::ranges::any_of(state.map.backbones(), edge_matches);
+  const bool overlay = has_effect(actor, Effect::overlay_network) &&
+                       compilation_piece_at(actor, command.from) &&
+                       compilation_piece_at(actor, command.to);
+  if (command.from == command.to ||
+      (!linked && (command.shuttle || (!vpn && !overlay)))) {
     return CommandStatus::move_requires_link;
   }
   const auto player = seat_index(actor);
@@ -127,7 +138,8 @@ MatchSession::Frame::validate_move(Seat actor,
   if (command.count == 0 || command.count > origin.processes[player]) {
     return CommandStatus::invalid_process_count;
   }
-  if (origin.ruler(state.ibm_queue.has_value()) != actor &&
+  if (!has_effect(actor, Effect::privilege_escalation) &&
+      origin.ruler(state.ibm_queue.has_value()) != actor &&
       destination.ruler(state.ibm_queue.has_value()) != actor) {
     return CommandStatus::move_requires_rule;
   }
@@ -253,10 +265,11 @@ void MatchSession::Frame::resolve_rolled_battle(
       state.standard->ibm->system_operator == IbmOperator::strike;
   const auto attack_hits =
       (modifiers.firewall[defender_index] ? 0 : std::min(rolls[0], attacker)) +
-      (defender == 0) + strike + modifiers.brute_force;
+      (defender == 0) + strike + modifiers.brute_force +
+      modifiers.suit_exploits[attacker_index];
   const auto defend_hits =
       (modifiers.firewall[attacker_index] ? 0 : std::min(rolls[1], defender)) +
-      modifiers.intrusion_prevention;
+      modifiers.intrusion_prevention + modifiers.suit_exploits[defender_index];
   if (state.manual_casualties) {
     std::array<std::size_t, 2> hits{};
     hits[seat_index(prompt.attacker)] = defend_hits;
@@ -313,7 +326,7 @@ MatchSession::Frame::respond_to_battle(Seat actor,
     if (card == hand.end()) {
       return CommandStatus::invalid_interrupt;
     }
-    const auto face = base_card(*card).face;
+    const auto face = card_by_id(*card).face;
     if (!face.interrupt || (face.suit != "Root" &&
                             face.suit != state.map.node(prompt.node).suit)) {
       return CommandStatus::invalid_interrupt;
@@ -351,7 +364,7 @@ MatchSession::Frame::respond_to_battle(Seat actor,
       state.base_effects &&
       std::ranges::any_of(
           state.play_areas[seat_index(prompt.attacker)], [](CardId card) {
-            return base_card(card).effect->effect == Effect::sandbox;
+            return card_by_id(card).effect->effect == Effect::sandbox;
           });
   if (sandbox) {
     finish_interrupt(continuation);
@@ -429,8 +442,25 @@ void MatchSession::Frame::start_turn() {
 bool MatchSession::Frame::has_effect(Seat actor, Effect effect) const {
   return std::ranges::any_of(state.play_areas[seat_index(actor)],
                              [effect](CardId card) {
-                               return base_card(card).effect->effect == effect;
+                               return card_by_id(card).effect->effect == effect;
                              });
+}
+
+bool MatchSession::Frame::compilation_piece_at(Seat actor, NodeId node) const {
+  const auto index = node_index(node);
+  if (index >= state.board.size())
+    return false;
+  if (actor == Seat::two && state.gnu)
+    return state.gnu->adopted[index];
+  return std::ranges::any_of(state.board[index].slots, [&](const auto &slot) {
+    const auto *service = std::get_if<Service>(&slot);
+    return service && service->owner == actor &&
+           (service->type == ServiceType::build_server ||
+            service->type == ServiceType::mainframe ||
+            (service->type == ServiceType::infected_host &&
+             state.map.node(node).suit ==
+                 virus_suit_name(state.virus->target)));
+  });
 }
 
 void MatchSession::Frame::finish_init_start() {
@@ -623,6 +653,8 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
   if (state.timed_effects &&
       has_effect(state.active, Effect::process_migration))
     turn.phase_offer = Effect::process_migration;
+  else if (has_effect(state.active, Effect::free_trial))
+    turn.phase_offer = Effect::free_trial;
   else if (state.active == Seat::one ||
            (!state.virus && (!state.gnu_distributions || !state.gnu)))
     finish_sync_start();
@@ -688,7 +720,7 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   if (card == hand.end()) {
     return CommandStatus::card_not_in_hand;
   }
-  const auto definition = base_card(*card);
+  const auto definition = card_by_id(*card);
   const auto recipe = definition.recipe;
   std::array<std::string_view, 4> icons{};
   if (recipe) {
@@ -704,6 +736,15 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     case Effect::sandbox:
     case Effect::data_exfiltration:
     case Effect::garbage_collection:
+    case Effect::privilege_escalation:
+    case Effect::free_trial:
+    case Effect::optimizing_compiler:
+    case Effect::package_registry:
+    case Effect::vpn:
+    case Effect::overlay_network:
+    case Effect::compute_exploit:
+    case Effect::storage_exploit:
+    case Effect::network_exploit:
       break;
     case Effect::data_synchronization:
     case Effect::process_migration:
@@ -729,7 +770,7 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     const auto &zone = state.play_areas[seat_index(actor)];
     if (definition.effect->persistent &&
         std::ranges::any_of(zone, [&](CardId id) {
-          return base_card(id).face.name == definition.face.name;
+          return card_by_id(id).face.name == definition.face.name;
         }))
       return CommandStatus::invalid_effect;
     icons = definition.effect->icons;
@@ -809,11 +850,13 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   const bool compiler_operator =
       state.standard && state.standard->ibm &&
       state.standard->ibm->system_operator == IbmOperator::compiler;
-  const auto points =
+  const auto base_points =
       !gnu && !worm && selected.front()->type == ServiceType::mainframe &&
               !compiler_operator
           ? std::size_t{1}
           : recipe->points;
+  const auto points =
+      base_points + has_effect(actor, Effect::optimizing_compiler);
   std::array<std::size_t, 2> awards{};
   awards[seat_index(actor)] = points;
   score(awards);
@@ -824,6 +867,9 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   discard_card(*card);
   hand.erase(card);
   refill_deck();
+  if (!state.winner && !state.deck.empty() &&
+      has_effect(opponent(actor), Effect::package_registry))
+    draw(opponent(actor));
   return CommandStatus::accepted;
 }
 
@@ -837,7 +883,7 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
   if (card == play_area.end() ||
       std::ranges::find(used, command.card) != used.end())
     return CommandStatus::invalid_effect;
-  const auto effect = base_card(*card).effect->effect;
+  const auto effect = card_by_id(*card).effect->effect;
   if ((state.turn->phase_offer && state.turn->phase_offer != effect) ||
       (command.move && effect != Effect::process_migration))
     return CommandStatus::invalid_effect;
@@ -858,6 +904,17 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
       draw(opponent(actor));
     close_phase_offer();
     return CommandStatus::accepted;
+  case Effect::free_trial: {
+    if (state.turn->phase_offer != effect || command.node || state.deck.empty())
+      return CommandStatus::invalid_effect;
+    announce();
+    draw(actor);
+    std::array<std::size_t, 2> points{};
+    points[rival] = 1;
+    score(points);
+    close_phase_offer();
+    return CommandStatus::accepted;
+  }
   case Effect::process_migration:
     if (state.turn->phase_offer != effect || command.node || !command.move ||
         validate_move(actor, *command.move) != CommandStatus::accepted)
@@ -949,7 +1006,7 @@ MatchSession::MatchSession(std::uint32_t seed, MatchConfiguration configuration)
 MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
                            MatchConfiguration configuration)
     : version_(version), seed_(seed), configuration_(configuration) {
-  const auto [mode, map, outage, advanced] = configuration;
+  const auto [mode, map, outage, advanced, deck] = configuration;
   if (advanced && mode == MatchMode::prototype)
     throw std::invalid_argument("Advanced Setup needs a faction matchup.");
   Frame initial{{}, std::mt19937{seed}, {}, {}};
@@ -989,7 +1046,7 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
         version >= battle_effect_record_version;
     initial.state.immediate_effects = version >= immediate_record_version;
   }
-  for (const auto &card : two_player_base_deck()) {
+  for (const auto &card : two_player_deck(deck)) {
     initial.state.deck.push_back(card.id);
   }
   shuffle(initial.state.deck, initial.random);
@@ -1058,19 +1115,19 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.turn->phase == Phase::sync)
     view.worm->trim_required = frames_[cursor_].worm_trim_count();
   if (!state.discard.empty()) {
-    view.top_discard = base_card(state.discard.back()).face;
+    view.top_discard = card_by_id(state.discard.back()).face;
   }
   if (view.worm && view.worm->setup &&
       view.worm->setup->profile == WormProfile::recycler) {
     for (const auto card : state.discard)
-      view.public_discards.push_back(base_card(card));
+      view.public_discards.push_back(card_by_id(card));
   }
   for (const auto card : state.hands.at(seat_index(viewer))) {
-    view.hand.push_back(base_card(card));
+    view.hand.push_back(card_by_id(card));
   }
   for (std::size_t seat = 0; seat < state.play_areas.size(); ++seat) {
     for (const auto card : state.play_areas[seat])
-      view.play_areas[seat].push_back(base_card(card));
+      view.play_areas[seat].push_back(card_by_id(card));
   }
   return view;
 }
@@ -1099,7 +1156,7 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
                      event.subroutine,
                      event.target};
       if (event.card && (!event.card_viewer || event.card_viewer == viewer)) {
-        entry.card = base_card(*event.card).face;
+        entry.card = card_by_id(*event.card).face;
       }
       log.push_back(entry);
     }
@@ -1393,7 +1450,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return CommandStatus::card_not_in_hand;
     }
     if (admin) {
-      if (base_card(*card).face.suit != "Root")
+      if (card_by_id(*card).face.suit != "Root")
         return CommandStatus::root_card_required;
       ++state.turn->action_limit;
     }
@@ -1484,8 +1541,9 @@ CommandStatus MatchSession::redo(Revision expected) {
 }
 
 MatchRecord MatchSession::record() const {
-  const auto [mode, map, outage, advanced] = configuration_;
-  MatchRecord result{version_, seed_, {}, cursor_, mode, map, outage, advanced};
+  const auto [mode, map, outage, advanced, deck] = configuration_;
+  MatchRecord result{version_, seed_,  {},       cursor_, mode,
+                     map,      outage, advanced, deck};
   for (std::size_t index = 1; index < frames_.size(); ++index) {
     result.commands.push_back(*frames_[index].play);
   }
@@ -1518,6 +1576,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != backbone_record_version &&
        record.version != fixed_maps_record_version &&
        record.version != outage_record_version &&
+       record.version != advanced_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||
@@ -1540,14 +1599,19 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        (record.version < outage_record_version || !record.outage.valid())) ||
       static_cast<std::size_t>(record.map) >
           static_cast<std::size_t>(MapKind::outage) ||
-      (record.advanced && (record.version < record_version ||
+      (record.advanced && (record.version < advanced_record_version ||
                            record.mode == MatchMode::prototype)) ||
+      (record.deck != DeckKind::base &&
+       (record.version < record_version ||
+        static_cast<std::size_t>(record.deck) >
+            static_cast<std::size_t>(DeckKind::automation))) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;
   }
   MatchSession session{record.seed, record.version,
                        MatchConfiguration{record.mode, record.map,
-                                          record.outage, record.advanced}};
+                                          record.outage, record.advanced,
+                                          record.deck}};
   for (const auto &play : record.commands) {
     if ((card_only && std::holds_alternative<MoveProcesses>(play.command)) ||
         (pre_battle &&

@@ -16,7 +16,7 @@ struct CardDefinition {
 
 // Base deck in design/DECKS.md, with the two-player Monopoly filter from
 // Law 5.1.3.
-constexpr std::array definitions{
+constexpr std::array base_definitions{
     CardDefinition{"SSH", "Network", 1, false,
                    ModuleRecipe{Module::network_interface, "Network", 1, 1}},
     CardDefinition{"Kernel Interrupt", "Root", 2, true},
@@ -158,12 +158,352 @@ constexpr std::array definitions{
                    ModuleRecipe{Module::network_interface, "Network", 1, 1}},
 };
 
-constexpr auto deck = [] {
+constexpr std::array extensions_definitions{
+    CardDefinition{"SSH", "Network", 1, false,
+                   ModuleRecipe{Module::network_interface, "Network", 1, 1}},
+    CardDefinition{"Kernel Interrupt", "Root", 2, true},
+    CardDefinition{"Compute Interrupt", "Compute", 1, true},
+    CardDefinition{"Storage Interrupt", "Storage", 1, true},
+    CardDefinition{"Network Interrupt", "Network", 1, true},
+    CardDefinition{"GCC", "Compute", 1, false,
+                   ModuleRecipe{Module::compiler, "Compute", 1, 2}},
+    CardDefinition{"Exploit Database", "Root", 1, false,
+                   ModuleRecipe{Module::exploit, "Compute", 2, 2}},
+    CardDefinition{"Data Exchange", "Network", 1, false,
+                   ModuleRecipe{Module::cache, "Network", 2, 3}},
+    CardDefinition{"Memory Expansion", "Root", 1, false,
+                   ModuleRecipe{Module::ram, "Storage", 1, 1}},
+    CardDefinition{
+        "VPN", "Root", 1, false, {}, EffectRecipe{Effect::vpn, {"Any", "Any"}}},
+    CardDefinition{"Free Trial",
+                   "Network",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::free_trial, {"Network"}}},
+    CardDefinition{"Crash Dumps",
+                   "Network",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Network", "Network"}}},
+    CardDefinition{"Privilege Escalation",
+                   "Root",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::privilege_escalation, {"Any", "Any"}}},
+    CardDefinition{"GDB", "Root", 1, false,
+                   ModuleRecipe{Module::debugger, "Compute", 1, 1}},
+    CardDefinition{"GDB", "Storage", 1, false,
+                   ModuleRecipe{Module::debugger, "Compute", 1, 1}},
+    CardDefinition{"Batch Processing",
+                   "Root",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Compute", "Compute"}}},
+    CardDefinition{"Remote Code Execution",
+                   "Compute",
+                   2,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Compute"}}},
+    CardDefinition{"CPU Exploit",
+                   "Compute",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::compute_exploit, {"Compute"}}},
+    CardDefinition{"Buffer Overflow", "Compute", 1, false,
+                   ModuleRecipe{Module::exploit, "Compute", 2, 2}},
+    CardDefinition{"SRAM", "Compute", 1, false,
+                   ModuleRecipe{Module::ram, "Storage", 1, 1}},
+    CardDefinition{"Interrupt Handler",
+                   "Compute",
+                   2,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Compute", "Compute"}}},
+    CardDefinition{"Prefetching", "Storage", 1, false,
+                   ModuleRecipe{Module::cache, "Network", 2, 3}},
+    CardDefinition{"Dynamic Linking",
+                   "Storage",
+                   2,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Storage"}}},
+    CardDefinition{
+        "Optimizing Compiler",
+        "Storage",
+        1,
+        false,
+        {},
+        EffectRecipe{Effect::optimizing_compiler, {"Storage", "Storage"}}},
+    CardDefinition{"Memory Exploit",
+                   "Storage",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::storage_exploit, {"Storage"}}},
+    CardDefinition{"DRAM", "Storage", 1, false,
+                   ModuleRecipe{Module::ram, "Storage", 1, 1}},
+    CardDefinition{
+        "Package Registry",
+        "Storage",
+        1,
+        false,
+        {},
+        EffectRecipe{Effect::package_registry, {"Storage", "Storage"}}},
+    CardDefinition{"Process Hijacking",
+                   "Compute",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Any", "Any", "Any"}}},
+    CardDefinition{"Ransomware", "Compute", 1, false,
+                   ModuleRecipe{Module::cache, "Network", 2, 3}},
+    CardDefinition{"Protocol Exploit",
+                   "Network",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::network_exploit, {"Network"}}},
+    CardDefinition{"CPU Upgrade", "Compute", 1, false,
+                   ModuleRecipe{Module::cpu, "Storage", 1, 2}},
+    CardDefinition{"CPU Upgrade", "Storage", 1, false,
+                   ModuleRecipe{Module::cpu, "Storage", 1, 2}},
+    CardDefinition{"CPU Upgrade", "Network", 1, false,
+                   ModuleRecipe{Module::cpu, "Storage", 1, 2}},
+    CardDefinition{"Zero-Day Exploit",
+                   "Root",
+                   3,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Any"}}},
+    CardDefinition{"Virtual Memory", "Network", 1, false,
+                   ModuleRecipe{Module::ram, "Storage", 1, 1}},
+    CardDefinition{
+        "Access Control List",
+        "Root",
+        1,
+        false,
+        {},
+        EffectRecipe{Effect::pending, {"Compute", "Storage", "Network"}}},
+    CardDefinition{"Peer-to-Peer Exchange",
+                   "Network",
+                   2,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Network"}}},
+    CardDefinition{"Shellcode", "Storage", 1, false,
+                   ModuleRecipe{Module::exploit, "Compute", 2, 2}},
+    CardDefinition{"Ethernet", "Compute", 1, false,
+                   ModuleRecipe{Module::network_interface, "Network", 1, 1}},
+    CardDefinition{"Ethernet", "Storage", 1, false,
+                   ModuleRecipe{Module::network_interface, "Network", 1, 1}},
+    CardDefinition{"Overlay Network",
+                   "Network",
+                   2,
+                   false,
+                   {},
+                   EffectRecipe{Effect::overlay_network, {"Network"}}},
+    CardDefinition{"TCP/IP", "Root", 1, false,
+                   ModuleRecipe{Module::network_interface, "Network", 1, 1}},
+};
+
+constexpr std::array automation_definitions{
+    CardDefinition{"SSH", "Network", 1, false,
+                   ModuleRecipe{Module::network_interface, "Network", 1, 1}},
+    CardDefinition{"Kernel Interrupt", "Root", 2, true},
+    CardDefinition{"Compute Interrupt", "Compute", 1, true},
+    CardDefinition{"Storage Interrupt", "Storage", 1, true},
+    CardDefinition{"Network Interrupt", "Network", 1, true},
+    CardDefinition{"GCC", "Compute", 1, false,
+                   ModuleRecipe{Module::compiler, "Compute", 1, 2}},
+    CardDefinition{"Build Automation",
+                   "Compute",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Compute"}}},
+    CardDefinition{"Exploit Database", "Root", 1, false,
+                   ModuleRecipe{Module::exploit, "Compute", 2, 2}},
+    CardDefinition{"Data Exchange", "Network", 1, false,
+                   ModuleRecipe{Module::cache, "Network", 2, 3}},
+    CardDefinition{"Memory Expansion", "Root", 1, false,
+                   ModuleRecipe{Module::ram, "Storage", 1, 1}},
+    CardDefinition{"Aggressive Execution",
+                   "Compute",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Compute"}}},
+    CardDefinition{"Privilege Claim",
+                   "Storage",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Storage"}}},
+    CardDefinition{"GDB", "Root", 1, false,
+                   ModuleRecipe{Module::debugger, "Compute", 1, 1}},
+    CardDefinition{"GDB", "Storage", 1, false,
+                   ModuleRecipe{Module::debugger, "Compute", 1, 1}},
+    CardDefinition{"Process Fork",
+                   "Root",
+                   2,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Any", "Any"}, false}},
+    CardDefinition{"Compute Worker",
+                   "Compute",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Compute"}}},
+    CardDefinition{"Buffer Overflow", "Compute", 1, false,
+                   ModuleRecipe{Module::exploit, "Compute", 2, 2}},
+    CardDefinition{"Compute Abstraction",
+                   "Compute",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Compute", "Any"}}},
+    CardDefinition{"Storage Abstraction",
+                   "Storage",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Storage", "Any"}}},
+    CardDefinition{"Network Abstraction",
+                   "Network",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Network", "Any"}}},
+    CardDefinition{"SRAM", "Compute", 1, false,
+                   ModuleRecipe{Module::ram, "Storage", 1, 1}},
+    CardDefinition{"Virtual LAN",
+                   "Network",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Network", "Any"}}},
+    CardDefinition{"Prefetching", "Storage", 1, false,
+                   ModuleRecipe{Module::cache, "Network", 2, 3}},
+    CardDefinition{"Watchdog",
+                   "Network",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Network", "Any"}}},
+    CardDefinition{"Exception Handler",
+                   "Storage",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Storage"}}},
+    CardDefinition{"Storage Worker",
+                   "Storage",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Storage"}}},
+    CardDefinition{"DRAM", "Storage", 1, false,
+                   ModuleRecipe{Module::ram, "Storage", 1, 1}},
+    CardDefinition{"Ransomware", "Compute", 1, false,
+                   ModuleRecipe{Module::cache, "Network", 2, 3}},
+    CardDefinition{"Network Worker",
+                   "Network",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Network"}}},
+    CardDefinition{"Follow-up Execution",
+                   "Storage",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Storage"}}},
+    CardDefinition{"Backbone Telemetry",
+                   "Network",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Network", "Any"}}},
+    CardDefinition{"CPU Upgrade", "Compute", 1, false,
+                   ModuleRecipe{Module::cpu, "Storage", 1, 2}},
+    CardDefinition{"CPU Upgrade", "Storage", 1, false,
+                   ModuleRecipe{Module::cpu, "Storage", 1, 2}},
+    CardDefinition{"CPU Upgrade", "Network", 1, false,
+                   ModuleRecipe{Module::cpu, "Storage", 1, 2}},
+    CardDefinition{"Remote Orchestration",
+                   "Root",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Any", "Any"}}},
+    CardDefinition{"sudo",
+                   "Root",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Any", "Any"}}},
+    CardDefinition{"Data Broker",
+                   "Root",
+                   2,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Any"}}},
+    CardDefinition{"Virtual Memory", "Network", 1, false,
+                   ModuleRecipe{Module::ram, "Storage", 1, 1}},
+    CardDefinition{"Package Theft",
+                   "Root",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Any"}, false}},
+    CardDefinition{"Retry Attack",
+                   "Network",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Network"}}},
+    CardDefinition{"Pipeline",
+                   "Compute",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Compute"}}},
+    CardDefinition{"Shellcode", "Storage", 1, false,
+                   ModuleRecipe{Module::exploit, "Compute", 2, 2}},
+    CardDefinition{"Rapid Deployment",
+                   "Compute",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Compute", "Any"}}},
+    CardDefinition{"Speculative Execution",
+                   "Network",
+                   1,
+                   false,
+                   {},
+                   EffectRecipe{Effect::pending, {"Network"}}},
+    CardDefinition{"Ethernet", "Compute", 1, false,
+                   ModuleRecipe{Module::network_interface, "Network", 1, 1}},
+    CardDefinition{"Ethernet", "Storage", 1, false,
+                   ModuleRecipe{Module::network_interface, "Network", 1, 1}},
+    CardDefinition{"TCP/IP", "Root", 1, false,
+                   ModuleRecipe{Module::network_interface, "Network", 1, 1}},
+};
+template <typename Definitions>
+constexpr std::array<Card, 50> make_deck(const Definitions &definitions,
+                                         CardId first) {
   std::array<Card, 50> cards{};
-  CardId id = 1;
+  CardId id = first;
   for (const auto &definition : definitions) {
     for (int copy = 0; copy < definition.copies; ++copy) {
-      cards.at(id - 1) =
+      cards.at(id - first) =
           Card{id,
                {definition.name, definition.suit, definition.interrupt},
                definition.recipe,
@@ -171,20 +511,57 @@ constexpr auto deck = [] {
       ++id;
     }
   }
-  if (id != cards.size() + 1) {
-    throw "Invalid two-player Base deck count";
-  }
+  if (id != first + cards.size())
+    throw "Invalid two-player deck count";
   return cards;
-}();
+}
+
+constexpr auto base = make_deck(base_definitions, 1);
+constexpr auto extensions = make_deck(extensions_definitions, 51);
+constexpr auto automation = make_deck(automation_definitions, 101);
+constexpr std::array<std::string_view, 3> deck_names{"base", "extensions",
+                                                     "automation"};
 
 }  // namespace
 
+std::optional<DeckKind> parse_deck_kind(std::string_view name) {
+  for (std::size_t index = 0; index < deck_names.size(); ++index) {
+    if (name == deck_names[index])
+      return static_cast<DeckKind>(index);
+  }
+  return std::nullopt;
+}
+
+std::string_view deck_name(DeckKind kind) {
+  return deck_names.at(static_cast<std::size_t>(kind));
+}
+
 std::span<const Card> two_player_base_deck() {
-  return deck;
+  return base;
+}
+
+std::span<const Card> two_player_deck(DeckKind kind) {
+  switch (kind) {
+  case DeckKind::base:
+    return base;
+  case DeckKind::extensions:
+    return extensions;
+  case DeckKind::automation:
+    return automation;
+  }
+  return {};
 }
 
 Card base_card(CardId id) {
-  return deck.at(id - 1);
+  return base.at(id - 1);
+}
+
+Card card_by_id(CardId id) {
+  if (id <= 50)
+    return base_card(id);
+  if (id <= 100)
+    return extensions.at(id - 51);
+  return automation.at(id - 101);
 }
 
 std::string_view module_name(Module module) {

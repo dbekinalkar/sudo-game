@@ -76,6 +76,26 @@ constexpr std::array backbone_ordinary_links{
     CampusLink{numbered(8), numbered(12)},
     CampusLink{numbered(9), numbered(11)}};
 
+constexpr std::array campus_backbones{
+    CampusLink{N::b1, N::b2}, CampusLink{N::b2, N::c1},
+    CampusLink{N::c1, N::c2}, CampusLink{N::a3, N::c2}};
+constexpr std::array backbone_backbones{CampusLink{numbered(10), numbered(11)},
+                                        CampusLink{numbered(11), numbered(12)},
+                                        CampusLink{numbered(7), numbered(12)}};
+constexpr std::array switchboard_backbones{
+    CampusLink{numbered(1), numbered(10)},
+    CampusLink{numbered(1), numbered(11)},
+    CampusLink{numbered(1), numbered(12)},
+    CampusLink{numbered(10), numbered(11)},
+    CampusLink{numbered(10), numbered(12)},
+    CampusLink{numbered(11), numbered(12)}};
+constexpr std::array firewall_backbones{CampusLink{numbered(2), numbered(10)},
+                                        CampusLink{numbered(4), numbered(10)}};
+constexpr std::array partition_backbones{
+    CampusLink{numbered(2), numbered(11)},
+    CampusLink{numbered(8), numbered(11)},
+    CampusLink{numbered(10), numbered(11)}};
+
 using Boundary = std::array<NodeId, 6>;
 constexpr std::array campus_boundaries{
     Boundary{N::a1, N::b1, N::d1, N::b2, N::count, N::count},
@@ -363,6 +383,12 @@ void BoardMap::setup_outage(
       outage_regions[face][i] = n == 0 ? NodeId::count : internal[n];
     }
   }
+  constexpr std::array<std::array<int, 2>, 4> backbones{
+      {{4, 14}, {6, 15}, {8, 14}, {14, 15}}};
+  for (const auto &[left, right] : backbones) {
+    if (!covered(left) && !covered(right))
+      outage_backbones.push_back({internal[left], internal[right]});
+  }
   for (const auto &node : nodes) {
     const auto origin = number_by_node[node_index(node.id)];
     std::array<bool, 16> visited{};
@@ -431,6 +457,24 @@ std::span<const CampusLink> BoardMap::links() const {
   return {};
 }
 
+std::span<const CampusLink> BoardMap::backbones() const {
+  switch (kind) {
+  case MapKind::campus:
+    return campus_backbones;
+  case MapKind::backbone:
+    return backbone_backbones;
+  case MapKind::switchboard:
+    return switchboard_backbones;
+  case MapKind::firewall:
+    return firewall_backbones;
+  case MapKind::partition:
+    return partition_backbones;
+  case MapKind::outage:
+    return outage_backbones;
+  }
+  return {};
+}
+
 bool BoardMap::link_is_open(NodeId from, NodeId to) const {
   const auto all = links();
   const auto found = std::ranges::find_if(
@@ -458,7 +502,9 @@ bool BoardMap::shuttle_can_reach(NodeId to) const {
                                    numbered(12)};
     return std::ranges::find(perimeter, to) != perimeter.end();
   }
-  return false;
+  return std::ranges::any_of(backbones(), [&](CampusLink link) {
+    return same_link(link, *shuttle, to);
+  });
 }
 
 std::optional<RegionId> BoardMap::find_region(std::string_view name) const {

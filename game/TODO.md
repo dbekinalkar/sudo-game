@@ -41,6 +41,8 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Add Worm combat, module damage, and Hostile movement.
   - [x] Add Worm Aid, module management, and the three Base profile actions.
   - [x] Add Virus turns, Samples, and the shared discard Log.
+  - [x] Add selectable Extensions and Automation card pools and the first set of Extensions effects.
+  - [ ] Implement the remaining Extensions and Automation card effects.
 - [ ] Add variant map topology and Advanced Setup, including drafting and private starting-hand choices.
   - [x] Move rules and rendering onto the selected map and add Backbone.
   - [x] Add the remaining variant maps and their two-seat rules.

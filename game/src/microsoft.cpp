@@ -126,7 +126,7 @@ CommandStatus MatchSession::Frame::issue_license(Seat actor,
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end())
     return CommandStatus::card_not_in_hand;
-  const auto suit = base_card(*card).face.suit;
+  const auto suit = card_by_id(*card).face.suit;
   if (suit != "Root" && suit != state.map.node(command.node).suit)
     return CommandStatus::invalid_license;
 
@@ -205,7 +205,7 @@ CommandStatus MatchSession::Frame::restore(const RestoreResponse &response) {
     const auto card = std::ranges::find(hand, *response.card);
     if (card == hand.end())
       return CommandStatus::card_not_in_hand;
-    const auto suit = base_card(*card).face.suit;
+    const auto suit = card_by_id(*card).face.suit;
     if (suit != "Root" && suit != state.map.node(pending.prompt.from).suit)
       return CommandStatus::invalid_restore;
 

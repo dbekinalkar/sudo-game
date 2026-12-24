@@ -108,7 +108,7 @@ IbmQueueView MatchSession::Frame::view_ibm_queue() const {
   for (std::size_t index = 0; index < queue.columns.size(); ++index) {
     for (const auto &job : queue.columns[index]) {
       view.columns[index].push_back(
-          {job.card ? base_card(*job.card).face.suit : "Root", !job.card,
+          {job.card ? card_by_id(*job.card).face.suit : "Root", !job.card,
            job.ran});
     }
   }
@@ -125,7 +125,7 @@ CommandStatus MatchSession::Frame::submit_job(const SubmitIbmJob &command) {
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end())
     return CommandStatus::card_not_in_hand;
-  const bool root = base_card(*card).face.suit == "Root";
+  const bool root = card_by_id(*card).face.suit == "Root";
   if (root && queue.submitted_root)
     return CommandStatus::invalid_job;
   queue.submitted_root |= root;
@@ -148,7 +148,7 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
     return CommandStatus::invalid_job;
 
   auto &job = jobs[command.index];
-  const auto suit = job.card ? base_card(*job.card).face.suit : "Root";
+  const auto suit = job.card ? card_by_id(*job.card).face.suit : "Root";
   const auto recruit_count =
       state.standard->ibm->system_operator == IbmOperator::provisioning
           ? std::size_t{2}
@@ -263,7 +263,7 @@ void MatchSession::Frame::abend() {
   std::size_t penalty = 0;
   for (auto &column : queue.columns) {
     for (const auto &job : column) {
-      if (!job.card || base_card(*job.card).face.suit == "Root")
+      if (!job.card || card_by_id(*job.card).face.suit == "Root")
         ++penalty;
       if (job.card)
         discard_card(*job.card);

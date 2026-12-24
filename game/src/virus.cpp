@@ -42,7 +42,7 @@ void MatchSession::Frame::start_virus_init() {
   virus.sync_drew = false;
   std::array<std::size_t, suits.size()> counts{};
   for (const auto card : virus.log) {
-    if (const auto suit = parse_virus_suit(base_card(card).face.suit))
+    if (const auto suit = parse_virus_suit(card_by_id(card).face.suit))
       ++counts[static_cast<std::size_t>(*suit)];
   }
   const auto highest = std::ranges::max_element(counts);
@@ -96,9 +96,9 @@ VirusView MatchSession::Frame::view_virus() const {
                  .log = {},
                  .revealed = {}};
   for (const auto card : virus.log)
-    view.log.push_back(base_card(card));
+    view.log.push_back(card_by_id(card));
   for (const auto card : virus.revealed)
-    view.revealed.push_back(base_card(card));
+    view.revealed.push_back(card_by_id(card));
   return view;
 }
 
@@ -168,7 +168,7 @@ CommandStatus MatchSession::Frame::virus_run(const VirusRun &command) {
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end())
     return CommandStatus::card_not_in_hand;
-  const auto face = base_card(*card).face.suit;
+  const auto face = card_by_id(*card).face.suit;
   const auto suit = parse_virus_suit(face);
   if (command.kind == VirusRunKind::store) {
     if (command.node || face != "Root" || virus_reserve() == 0)

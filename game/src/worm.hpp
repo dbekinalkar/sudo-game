@@ -1,0 +1,46 @@
+#pragma once
+
+#include "campus.hpp"
+#include "cards.hpp"
+
+#include <vector>
+
+namespace sudo_game {
+
+enum class WormProfile { thief, recycler, ranger };
+
+struct WormSetup {
+  WormProfile profile;
+  RegionId region;
+  bool operator==(const WormSetup &) const = default;
+};
+
+struct WormModule {
+  Module type;
+  bool ready = true;
+  bool damaged = false;
+  bool operator==(const WormModule &) const = default;
+};
+
+struct Subroutine {
+  std::string_view name;
+  std::string_view suit;
+  std::array<Module, 2> cost;
+  bool operator==(const Subroutine &) const = default;
+};
+
+struct WormView {
+  std::optional<WormSetup> setup;
+  std::optional<CampusLocation> pawn;
+  std::vector<WormModule> modules;
+  std::vector<Subroutine> market;
+  std::vector<Subroutine> completed;
+  bool refresh_pending;
+  bool hopped;
+  bool operator==(const WormView &) const = default;
+};
+
+std::optional<WormProfile> parse_worm_profile(std::string_view name);
+std::string_view worm_profile_name(WormProfile profile);
+
+}  // namespace sudo_game

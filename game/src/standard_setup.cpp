@@ -76,8 +76,8 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
     }
   } else if (const auto *ibm_choice = std::get_if<IbmSetup>(&command)) {
     const auto index = static_cast<std::size_t>(ibm_choice->system_operator);
-    if (actor != Seat::two || ibm || gnu || index >= operator_jobs.size() ||
-        !opposite_corner(ibm_choice->home) ||
+    if (actor != Seat::two || ibm || gnu || worm ||
+        index >= operator_jobs.size() || !opposite_corner(ibm_choice->home) ||
         (microsoft &&
          opposite_corner(microsoft->headquarters) != ibm_choice->home) ||
         !place_service(candidate, ibm_choice->home,
@@ -88,14 +88,22 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
     ibm = *ibm_choice;
     set_operator(ibm_choice->system_operator);
     service_tracks[static_cast<std::size_t>(ServiceType::mainframe)] = 6;
+  } else if (const auto *choice = std::get_if<WormSetup>(&command)) {
+    if (actor != Seat::two || ibm || gnu || worm ||
+        static_cast<std::size_t>(choice->profile) >
+            static_cast<std::size_t>(WormProfile::ranger) ||
+        static_cast<std::size_t>(choice->region) >=
+            static_cast<std::size_t>(RegionId::count))
+      return false;
+    worm = true;
   } else {
-    if (actor != Seat::two || ibm || gnu)
+    if (actor != Seat::two || ibm || gnu || worm)
       return false;
     gnu = true;
   }
   board = candidate;
-  waiting =
-      microsoft && (ibm || gnu) ? std::nullopt : std::optional{opponent(actor)};
+  waiting = microsoft && (ibm || gnu || worm) ? std::nullopt
+                                              : std::optional{opponent(actor)};
   return true;
 }
 

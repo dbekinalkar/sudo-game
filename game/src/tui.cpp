@@ -34,6 +34,8 @@ std::string command_panel(const PlayerView &view) {
     const auto seat = *view.standard->waiting;
     if (seat == Seat::two && view.gnu)
       return only(seat, "setup-gnu");
+    if (seat == Seat::two && view.worm)
+      return only(seat, "setup-worm thief|recycler|ranger F1..F7");
     return only(seat,
                 seat == Seat::one
                     ? "setup-microsoft HQ LICENSE BUILD UPDATE"
@@ -114,6 +116,15 @@ std::string command_panel(const PlayerView &view) {
       break;
     }
   }
+  if (view.viewer == Seat::two && view.worm) {
+    if (view.turn->phase == Phase::init) {
+      if (view.worm->refresh_pending)
+        return "refresh INDEX ... (module indices in view)";
+      return view.worm->hopped ? "end" : "hop NODE|REGION  |  end";
+    }
+    if (view.turn->phase == Phase::run)
+      return "worm-move NODE  |  scan  |  subroutine INDEX score|draw  |  end";
+  }
   if (view.turn->phase == Phase::sync)
     return view.hand.size() > 5 ? "discard CARD_ID (down to five)" : "end";
   if (view.viewer == Seat::two && view.ibm_queue) {
@@ -179,6 +190,8 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
     row << (view.gnu->adopted[index]
                 ? (view.gnu->activated[index] ? "A*" : "A ")
                 : "  ");
+  if (view.worm)
+    row << (view.worm->pawn == CampusLocation{printed.id} ? "X " : "  ");
   for (const auto &link : campus_links()) {
     if (link.first == printed.id)
       row << ' ' << campus_node(link.second).name;
@@ -226,6 +239,8 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
     constexpr std::array phases{"Init", "Run", "Sync"};
     out << "  |  " << phases[static_cast<std::size_t>(view.turn->phase)];
   }
+  if (view.worm && view.worm->pawn)
+    out << "  |  Worm " << campus_location_name(*view.worm->pawn);
   out << '\n'
       << std::left << std::setw(board_width) << "BOARD  (processes by seat)"
       << " | LOG  (your seat)\n";

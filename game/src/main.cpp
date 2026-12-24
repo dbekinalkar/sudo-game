@@ -29,15 +29,18 @@ void usage() {
   std::cout << "Usage:\n"
             << "  sudo_game [local [SEED]]\n"
             << "  sudo_game standard [SEED]\n";
-  std::cout << "  sudo_game gnu [SEED]\n";
+  std::cout << "  sudo_game gnu [SEED]\n"
+            << "  sudo_game worm [SEED]\n";
 #ifdef SUDO_GAME_TERMINAL
   std::cout << "  sudo_game tui [SEED]\n"
-            << "  sudo_game tui-gnu [SEED]\n";
+            << "  sudo_game tui-gnu [SEED]\n"
+            << "  sudo_game tui-worm [SEED]\n";
 #endif
 #ifdef SUDO_GAME_NETWORK
   std::cout << "  sudo_game serve PORT [SEED]\n"
             << "  sudo_game serve-standard PORT [SEED]\n"
             << "  sudo_game serve-gnu PORT [SEED]\n"
+            << "  sudo_game serve-worm PORT [SEED]\n"
             << "  sudo_game connect PORT\n"
             << "  sudo_game connect-tui PORT\n";
 #endif
@@ -52,22 +55,26 @@ int main(int argc, char **argv) {
       usage();
       return 0;
     }
+    auto scenario = sudo_game::MatchMode::prototype;
+    if (mode == "standard" || mode == "serve-standard" || mode == "tui")
+      scenario = sudo_game::MatchMode::standard;
+    else if (mode == "gnu" || mode == "serve-gnu" || mode == "tui-gnu")
+      scenario = sudo_game::MatchMode::microsoft_gnu;
+    else if (mode == "worm" || mode == "serve-worm" || mode == "tui-worm")
+      scenario = sudo_game::MatchMode::microsoft_worm;
 #ifdef SUDO_GAME_TERMINAL
-    if ((mode == "tui" || mode == "tui-gnu") && argc <= 3) {
-      sudo_game::run_local_terminal(
-          argc == 3 ? parse_number<std::uint32_t>(argv[2])
-                    : std::random_device{}(),
-          mode == "tui-gnu" ? sudo_game::MatchMode::microsoft_gnu
-                            : sudo_game::MatchMode::standard);
+    if ((mode == "tui" || mode == "tui-gnu" || mode == "tui-worm") &&
+        argc <= 3) {
+      sudo_game::run_local_terminal(argc == 3
+                                        ? parse_number<std::uint32_t>(argv[2])
+                                        : std::random_device{}(),
+                                    scenario);
       return 0;
     }
 #endif
-    const auto scenario = mode == "gnu" || mode == "serve-gnu"
-                              ? sudo_game::MatchMode::microsoft_gnu
-                          : mode == "standard" || mode == "serve-standard"
-                              ? sudo_game::MatchMode::standard
-                              : sudo_game::MatchMode::prototype;
-    if ((mode == "local" || mode == "standard" || mode == "gnu") && argc <= 3) {
+    if ((mode == "local" || mode == "standard" || mode == "gnu" ||
+         mode == "worm") &&
+        argc <= 3) {
       std::cout << sudo_game::title()
                 << (scenario != sudo_game::MatchMode::prototype
                         ? " Campus Standard Setup\n"
@@ -78,7 +85,8 @@ int main(int argc, char **argv) {
       return 0;
     }
 #ifdef SUDO_GAME_NETWORK
-    if ((mode == "serve" || mode == "serve-standard" || mode == "serve-gnu") &&
+    if ((mode == "serve" || mode == "serve-standard" || mode == "serve-gnu" ||
+         mode == "serve-worm") &&
         (argc == 3 || argc == 4)) {
       sudo_game::run_server(parse_number<std::uint16_t>(argv[2]),
                             argc == 4 ? parse_number<std::uint32_t>(argv[3])
@@ -93,7 +101,7 @@ int main(int argc, char **argv) {
     }
 #else
     if (mode == "serve" || mode == "serve-standard" || mode == "serve-gnu" ||
-        mode == "connect" || mode == "connect-tui") {
+        mode == "serve-worm" || mode == "connect" || mode == "connect-tui") {
       throw std::runtime_error("Use the native Conan build for network play.");
     }
 #endif

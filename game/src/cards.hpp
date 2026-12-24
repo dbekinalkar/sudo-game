@@ -18,6 +18,7 @@ enum class Module {
   exploit,
   cpu,
   cache,
+  scanner,
   count
 };
 

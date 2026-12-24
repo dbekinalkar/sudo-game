@@ -81,6 +81,18 @@ enum class GnuResponse { restore, copyleft, repo };
 struct OrderGnuResponses {
   GnuResponse first;
 };
+struct WormRefresh {
+  std::vector<std::size_t> modules;
+};
+struct WormMove {
+  CampusLocation to;
+  bool hop = false;
+};
+struct WormScan {};
+struct RunSubroutine {
+  std::size_t index;
+  bool draw;
+};
 enum class Casualty {
   slot_one,
   slot_two,
@@ -137,7 +149,8 @@ using Command = std::variant<
     SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator, UseEffect,
     OrderBattleEffects, ChooseBattleEffects, ChooseRestoreNode, CommitCode,
     Distribute, CleanInstall, TrainMaintainer, GnuSyncAction, CopyleftResponse,
-    TrimRepo, OrderGnuResponses>;
+    TrimRepo, OrderGnuResponses, WormRefresh, WormMove, WormScan,
+    RunSubroutine>;
 
 struct PlayedCommand {
   Seat actor;
@@ -178,6 +191,8 @@ enum class CommandStatus {
   invalid_copyleft,
   trim_repo_required,
   gnu_order_required,
+  worm_refresh_required,
+  invalid_worm_action,
   choose_casualties,
   invalid_job,
   submit_job_required,
@@ -286,6 +301,9 @@ enum class EventKind {
   source_added,
   adoption_placed,
   maintainer_trained,
+  worm_moved,
+  worm_scanned,
+  subroutine_completed,
   private_card,
 };
 
@@ -321,6 +339,9 @@ struct LogEntry {
   std::size_t amount;
   std::optional<JobColumn> job_column;
   std::optional<IbmOperator> system_operator;
+  std::optional<CampusLocation> location;
+  std::optional<Module> module;
+  std::optional<Subroutine> subroutine;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -361,6 +382,7 @@ struct PlayerView {
   std::optional<StandardTurn> turn;
   std::optional<IbmQueueView> ibm_queue;
   std::optional<GnuView> gnu;
+  std::optional<WormView> worm;
   std::array<std::vector<Card>, 2> play_areas;
   bool can_draw;
   bool can_undo;
@@ -468,6 +490,12 @@ private:
     std::vector<NodeId> remaining;
   };
 
+  struct WormState {
+    WormView view;
+    std::array<std::optional<Module>, campus_node_count> hosts;
+    std::vector<Subroutine> deck;
+  };
+
   struct GameState {
     Seat active = Seat::one;
     std::array<std::vector<CardId>, 2> hands;
@@ -484,6 +512,7 @@ private:
     std::optional<StandardTurn> turn;
     std::optional<IbmQueue> ibm_queue;
     std::optional<GnuState> gnu;
+    std::optional<WormState> worm;
     std::optional<PendingCopyleft> copyleft;
     std::optional<InterruptContinuation> gnu_interrupt;
     std::optional<GnuResponse> gnu_response;
@@ -519,6 +548,9 @@ private:
     std::size_t amount = 0;
     std::optional<JobColumn> job_column = std::nullopt;
     std::optional<IbmOperator> system_operator = std::nullopt;
+    std::optional<CampusLocation> location = std::nullopt;
+    std::optional<Module> module = std::nullopt;
+    std::optional<Subroutine> subroutine = std::nullopt;
   };
 
   struct Frame {
@@ -549,6 +581,15 @@ private:
     std::size_t gnu_distributions_on_board() const;
     std::size_t gnu_reserve() const;
     GnuView view_gnu(Seat viewer) const;
+    void setup_worm(const WormSetup &setup);
+    void start_worm_init();
+    CommandStatus check_worm_phase(const Command &command) const;
+    CommandStatus refresh_worm(const WormRefresh &command);
+    CommandStatus move_worm(const WormMove &command);
+    CommandStatus scan_worm();
+    CommandStatus run_subroutine(const RunSubroutine &command);
+    std::size_t worm_ready_track(Module type) const;
+    bool exhaust_worm(Module type);
     void refill_deck();
     CommandStatus move(Seat actor, const MoveProcesses &command);
     CommandStatus start_battle(Seat actor, NodeId node);

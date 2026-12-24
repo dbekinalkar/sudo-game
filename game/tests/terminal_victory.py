@@ -3,6 +3,7 @@
 import argparse
 from contextlib import ExitStack
 from pathlib import Path
+import re
 import subprocess
 
 SEED = "42"
@@ -22,6 +23,67 @@ ROUNDS = """
 1 end|build update D1 A2 A2 A3|build update D1 B2 B4 C1|issue 15 A2|end|discard 23|discard 39|end
 2 submit 5 move|end|end|job 1 D3|job 1 C2 D3 2|job 2 D3 C2 1|job 3 D3 C2 1|job 4 C2 D3 1|job 5 D3 C2 1|job 6 D3 C2 1|job 7 C2 D3 1|end|end
 1 end|build update D2 A2 A2 A2 A3
+"""
+
+THREE_SEAT_POINTS = """
+1 setup-microsoft A1 A2 A1 B1
+2 setup-gnu
+3 setup-worm ranger F1
+1 end|build license A2 A2|end|end
+2 end|end|end|end
+3 end|end|end
+1 end|build license A3 A2 A2|end|end
+2 end|end|end|end
+3 end|end|end
+1 end|build update B1 A2|build update B2 A2 A3|end|discard 22|discard 48|end
+2 end|end|end|discard 45|end
+3 end|end|discard 32|end
+1 end|build update B3 A2 A2 A3|end|discard 8|discard 30|end
+2 end|end|end|discard 35|end
+3 end|end|discard 43|end
+1 end|build update B4 A2 A2 A3|end|discard 38|discard 12|discard 151|end
+2 end|end|end|discard 5|end
+3 end|end|discard 39|end
+1 end|build server B4 A2|build server C1 A2 A3|end|discard 46|discard 1|discard 37|end
+2 end|end|end|discard 154|end
+3 end|end|discard 6|end
+1 end|build server C1 A2 A2 A3|end|discard 29|discard 153|discard 2|end
+2 end|end|end|discard 27|end
+3 end|end|discard 50|end
+1 end|build server C2 A2 A2 A3|end|discard 28|discard 33|discard 17|end
+2 end|end|end|discard 152|end
+3 end|end|discard 20|end
+1 end|build license C2 A2 A2 A3|end|discard 19|discard 11|discard 16|end
+2 end|end|end|discard 18|end
+3 end|end|discard 31|end
+1 end|build update D1 A2 A2 A3 C2
+"""
+
+FOUR_SEAT_MONOPOLY = """
+1 setup-microsoft A1 A2 A1 B1
+3 setup-worm ranger F1
+4 setup-virus D3 Compute
+2 setup-gnu
+1 end|build license A2 A2|end|end
+3 end|end|end
+4 end|end|end|end
+2 end|end|end|end
+1 end|build license A3 A2 A2|end|end
+3 end|end|end
+4 end|end|end|end
+2 end|end|end|end
+1 end|build update B1 A2|build update B2 A2 A3|end|discard 5|discard 21|end
+3 end|end|discard 50|end
+4 end|end|end|discard 28|end
+2 end|end|end|discard 11|end
+1 end|build update B3 A2 A2 A3|end|discard 44|discard 35|end
+3 end|end|discard 47|end
+4 end|end|end|discard 45|end
+2 end|end|end|discard 38|end
+1 end|build update B4 A2 A2 A3|activate-monopoly 154|end|discard 49|discard 27|end
+3 end|end|discard 9|end
+4 end|end|end|discard 39|end
+2 end|end|end|discard 16|end
 """
 
 
@@ -116,6 +178,79 @@ def replay(executable, local_mode, client_mode=None):
         return logs
 
 
+def replay_multiplayer(executable, players, seed, rounds, connected=False):
+    factions = "factions microsoft gnu worm" + (" virus" if players == 4 else "")
+    with ExitStack() as stack:
+        if connected:
+            host = Terminal(stack, executable, "serve-setup", "0", seed)
+            host.read()
+            host.command(factions)
+            host.process.stdin.write("start\n")
+            host.process.stdin.flush()
+            for line in host.process.stdout:
+                if line.startswith("Listening on "):
+                    port = line.strip().rsplit(":", 1)[1]
+                    break
+            else:
+                raise AssertionError("Server exited before listening.")
+            terminals = {}
+            for seat in range(1, players + 1):
+                terminal = Terminal(stack, executable, "connect-tui", port)
+                assert f"Seat {seat} | SUDO lobby" in terminal.read()
+                terminals[seat] = terminal
+            for terminal in terminals.values():
+                terminal.command("ready")
+            assert "History controls belong to the host seat" in terminals[2].command("undo")
+
+            def select(seat):
+                terminal = terminals[seat]
+                screen = terminal.command("")
+                assert "BOARD" in screen and "COMMANDS" in screen
+                return terminal
+
+        else:
+            local = Terminal(stack, executable, "setup", seed)
+            local.read()
+            local.command(factions)
+            screen = local.command("start")
+            assert "BOARD" in screen and "LOG  (your seat)" in screen
+
+            def select(seat):
+                local.command(f"seat {seat}")
+                return local
+
+        for index, row in enumerate(rounds.strip().splitlines()):
+            seat, stage = row.split(maxsplit=1)
+            terminal = select(int(seat))
+            for command in stage.split("|"):
+                response = terminal.command(command)
+                assert "\nOK.\n" in response, (seat, command, response)
+                if not connected and index == 2:
+                    assert "\nOK.\n" in terminal.command("undo")
+                    revision = re.compile(r"\bRev \d+\b")
+                    assert revision.sub("Rev", terminal.command(command)) == revision.sub(
+                        "Rev", response
+                    )
+
+        logs = []
+        for seat in range(1, players + 1):
+            terminal = select(seat)
+            view = terminal.command("view")
+            terminal.command("")
+            assert "Seat 1 won." in view
+            if players == 4:
+                assert "Network Monopoly | Score marker removed" in view
+            else:
+                assert "Score (seat 1 / seat 2 / seat 3): 30 / 0 / 0" in view
+            log = terminal.command("log")
+            terminal.command("")
+            assert f"Seat {seat} drew a card" not in log
+            other = seat % players + 1
+            assert f"Seat {other} drew a card" in log
+            logs.append(log)
+        return logs
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
@@ -125,4 +260,10 @@ if __name__ == "__main__":
     assert replay(executable, "standard", "connect") == local_logs
     assert replay(executable, "tui") == local_logs
     assert replay(executable, "tui", "connect-tui") == local_logs
-    print("Both local and connected terminal interfaces reproduced the victory and seat logs.")
+    for players, seed, rounds in (
+        (3, "53", THREE_SEAT_POINTS),
+        (4, "56", FOUR_SEAT_MONOPOLY),
+    ):
+        logs = replay_multiplayer(executable, players, seed, rounds)
+        assert replay_multiplayer(executable, players, seed, rounds, connected=True) == logs
+    print("Local and connected terminals reproduced two-, three-, and four-seat victories.")

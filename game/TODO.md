@@ -95,7 +95,7 @@ The current target is a native TUI for two to four human players using the exist
   - [x] Show every seat's score, turn, and readiness. Keep the board, current seat's log, and eligible commands visible in the TUI. Keep the CLI usable for scripted checks.
   - [ ] Claim and reconnect each seat independently. Verify that hands, private choices, and log entries stay scoped to their viewers in local and connected play, including after a restart during a pending response.
     - [x] Verify four reconnectable lobby seats from a configured Standard record, including readiness, private logs, and restart during faction placement.
-  - [ ] Verify seeded three- and four-player games through victory in local and connected TUIs. Include a points win and a Monopoly win, preserve the connected undo policy, and verify undo plus resubmission gives the same result in local play. Keep existing two-seat records readable and their regression tests passing.
+  - [x] Verify seeded three- and four-player games through victory in local and connected TUIs. Include a points win and a Monopoly win, preserve the connected undo policy, and verify undo plus resubmission gives the same result in local play. Keep existing two-seat records readable and their regression tests passing.
 
 ## 6. Maps and landmarks at three and four seats
 

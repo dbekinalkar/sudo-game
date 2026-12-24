@@ -3,8 +3,78 @@
 #include "match/random.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace sudo_game {
+
+CommandStatus
+MatchSession::Frame::prepare_modifiers(Seat actor,
+                                       const ActionModifiers &modifiers) {
+  modifier_actor = actor;
+  const auto index = seat_index(actor);
+  auto &hand = state.hands[index];
+  auto &area = state.play_areas[index];
+  const auto compiled = [&](CardId id, Effect effect) {
+    return std::ranges::find(area, id) != area.end() &&
+           card_by_id(id).effect->effect == effect;
+  };
+  if (modifiers.abstraction) {
+    const auto &use = *modifiers.abstraction;
+    const auto target = static_cast<std::size_t>(use.suit);
+    const bool in_repo =
+        actor == Seat::two && state.gnu &&
+        std::ranges::find(state.gnu->repo, use.card) != state.gnu->repo.end();
+    if (target >= action_suits.size() || state.used_abstraction[index] ||
+        !compiled(use.effect, Effect::abstraction) ||
+        (!in_repo && std::ranges::find(hand, use.card) == hand.end()))
+      return CommandStatus::invalid_effect;
+    const auto printed = card_by_id(use.card).face.suit;
+    if (printed != card_by_id(use.effect).face.suit ||
+        printed == action_suits[target])
+      return CommandStatus::invalid_effect;
+    abstraction = use;
+  }
+  if (modifiers.sudo) {
+    const auto &use = *modifiers.sudo;
+    if (actor != state.active || !compiled(use.effect, Effect::sudo_override) ||
+        !faction_present(actor, use.node))
+      return CommandStatus::invalid_effect;
+    if (use.effect == use.payment) {
+      std::erase(area, use.effect);
+    } else {
+      const auto payment = std::ranges::find(hand, use.payment);
+      if (payment == hand.end())
+        return CommandStatus::card_not_in_hand;
+      const auto suit = action_suit(actor, *payment);
+      if (suit != "Root" && !state.map.matches(use.node, suit))
+        return CommandStatus::invalid_effect;
+      hand.erase(payment);
+    }
+    sudo_node = use.node;
+    events.push_back({.kind = EventKind::effect_used,
+                      .actor = actor,
+                      .card = use.effect,
+                      .battle_node = use.node});
+    discard_card(use.payment);
+    events.push_back(
+        {.kind = EventKind::discarded, .actor = actor, .card = use.payment});
+    refill_deck();
+  }
+  return CommandStatus::accepted;
+}
+
+std::string_view MatchSession::Frame::action_suit(Seat actor, CardId card) {
+  if (modifier_actor != actor || !abstraction || abstraction->card != card)
+    return card_by_id(card).face.suit;
+  if (!abstraction_used) {
+    abstraction_used = true;
+    state.used_abstraction[seat_index(actor)] = true;
+    events.push_back({.kind = EventKind::effect_used,
+                      .actor = actor,
+                      .card = abstraction->effect});
+  }
+  return action_suits[static_cast<std::size_t>(abstraction->suit)];
+}
 
 CommandStatus
 MatchSession::Frame::compile_immediate_choice(Seat actor, const Card &card,
@@ -76,7 +146,7 @@ MatchSession::Frame::hijack_process(Seat actor, const HijackProcess &command) {
   const auto payment = std::ranges::find(hand, command.payment);
   if (payment == hand.end())
     return CommandStatus::card_not_in_hand;
-  const auto suit = card_by_id(*payment).face.suit;
+  const auto suit = action_suit(actor, *payment);
   if (suit != "Root" && !state.map.matches(command.node, suit))
     return CommandStatus::invalid_effect;
 
@@ -122,7 +192,7 @@ CommandStatus MatchSession::Frame::use_worker(Seat actor,
     const auto found = std::ranges::find(hand, command.payment);
     if (found == hand.end())
       return CommandStatus::card_not_in_hand;
-    const auto suit = card_by_id(*found).face.suit;
+    const auto suit = action_suit(actor, *found);
     if (suit != "Root" && suit != card.face.suit)
       return CommandStatus::invalid_effect;
     hand.erase(found);
@@ -177,6 +247,19 @@ MatchSession::Frame::move_for_effect(Seat actor, const MoveProcesses &command) {
       node_index(command.to) >= state.board.size())
     return CommandStatus::invalid_worm_action;
   return move_worm(WormMove{command.to, false});
+}
+
+CommandStatus
+MatchSession::Frame::continue_card_action(Seat actor, const CardAction &action,
+                                          std::optional<NodeId> override_node) {
+  const auto previous_actor = std::exchange(modifier_actor, actor);
+  const auto previous_node = std::exchange(sudo_node, override_node);
+  const auto previous_use = sudo_used;
+  const auto status = take_card_action(actor, action);
+  modifier_actor = previous_actor;
+  sudo_node = previous_node;
+  sudo_used = previous_use;
+  return status;
 }
 
 bool MatchSession::Frame::can_compile_automatically(Seat actor) const {
@@ -290,7 +373,7 @@ MatchSession::Frame::orchestrate_battle(Seat actor,
   const auto payment = std::ranges::find(hand, command.payment);
   if (payment == hand.end())
     return CommandStatus::card_not_in_hand;
-  const auto suit = card_by_id(*payment).face.suit;
+  const auto suit = action_suit(actor, *payment);
   if (suit != "Root" && !state.map.matches(command.node, suit))
     return CommandStatus::invalid_effect;
   const auto &area = state.play_areas[index];
@@ -418,8 +501,8 @@ void MatchSession::Frame::advance_movement_effects() {
     const auto completed = std::move(pending);
     state.movement_effects.pop_back();
     if (completed.continuation &&
-        take_card_action(actor, *completed.continuation) !=
-            CommandStatus::accepted) {
+        continue_card_action(actor, *completed.continuation,
+                             completed.sudo_node) != CommandStatus::accepted) {
       const auto *move = std::get_if<MoveProcesses>(&*completed.continuation);
       events.push_back(
           {.kind = EventKind::compound_action_skipped,

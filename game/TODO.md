@@ -35,7 +35,7 @@ The current target is a native TUI for two to four human players using the exist
 
 ## 4. Complete the current rulesets
 
-- [ ] Add faction and deck support in verified batches, starting with GNU and the Repo, then Worm and Virus interactions.
+- [x] Complete two-seat faction and deck support for the current roster, including GNU, Worm, and Virus interactions.
   - [x] Add GNU setup, a private Repo, Commit Code, and Distribute.
   - [x] Add Clean Install, Maintainers, GNU compilation, and Sync actions.
   - [x] Add Copyleft, Community Defense, and Distribution losses.
@@ -60,8 +60,8 @@ The current target is a native TUI for two to four human players using the exist
   - [x] Resolve Retry Attack after battle responses and before the enclosing action continues.
   - [x] Resolve Follow-up Execution and Pipeline across compound actions.
   - [x] Resolve Remote Orchestration with the forced attacker retaining its choices during battle.
-  - [ ] Resolve Compute, Storage, and Network Abstraction. Verify once-per-turn suit conversion on eligible spends and reveals, including Interrupts and Root, and enforce the one-Abstraction limit.
-  - [ ] Resolve `sudo` as a rule override for one effect. Verify payment, eligible nodes, and the override's lifetime in compound actions.
+  - [x] Resolve Compute, Storage, and Network Abstraction. Verify once-per-turn suit conversion on eligible spends and reveals, including Interrupts and Root, and enforce the one-Abstraction limit.
+  - [x] Resolve `sudo` as a rule override for one effect. Verify payment, eligible nodes, and the override's lifetime in compound actions.
 - [x] Add variant map topology and the Standard placement path through Advanced Setup.
   - [x] Move rules and rendering onto the selected map and add Backbone.
   - [x] Add the remaining variant maps and their two-seat rules.

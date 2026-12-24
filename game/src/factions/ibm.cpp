@@ -107,9 +107,7 @@ IbmQueueView MatchSession::Frame::view_ibm_queue() const {
     view.cold_start_nodes = cold_start_nodes();
   for (std::size_t index = 0; index < queue.columns.size(); ++index) {
     for (const auto &job : queue.columns[index]) {
-      view.columns[index].push_back(
-          {job.card ? card_by_id(*job.card).face.suit : "Root", !job.card,
-           job.ran});
+      view.columns[index].push_back({job.suit, !job.card, job.ran});
     }
   }
   return view;
@@ -125,12 +123,13 @@ CommandStatus MatchSession::Frame::submit_job(const SubmitIbmJob &command) {
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end())
     return CommandStatus::card_not_in_hand;
-  const bool root = card_by_id(*card).face.suit == "Root";
+  const auto suit = action_suit(Seat::two, *card);
+  const bool root = suit == "Root";
   if (root && queue.submitted_root)
     return CommandStatus::invalid_job;
   queue.submitted_root |= root;
   ++queue.submitted;
-  queue.columns[index].push_back({*card});
+  queue.columns[index].push_back({*card, false, suit});
   events.push_back({.kind = EventKind::job_submitted,
                     .actor = Seat::two,
                     .card = *card,
@@ -148,7 +147,7 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
     return CommandStatus::invalid_job;
 
   auto &job = jobs[command.index];
-  const auto suit = job.card ? card_by_id(*job.card).face.suit : "Root";
+  const auto suit = job.suit;
   const auto recruit_count =
       state.standard->ibm->system_operator == IbmOperator::provisioning
           ? std::size_t{2}
@@ -168,7 +167,7 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
       return can_start_battle(Seat::two, id);
     case JobColumn::build:
       return mainframes > 0 && can_place_outside_hq(id) &&
-             ruler_at(id) == Seat::two && !has_mainframe(node) &&
+             rules_at(Seat::two, id) && !has_mainframe(node) &&
              std::ranges::any_of(
                  usable_slots(node, id, state.map), [](const auto &slot) {
                    return std::holds_alternative<std::monostate>(slot);
@@ -263,7 +262,7 @@ void MatchSession::Frame::abend() {
   std::size_t penalty = 0;
   for (auto &column : queue.columns) {
     for (const auto &job : column) {
-      if (!job.card || card_by_id(*job.card).face.suit == "Root")
+      if (job.suit == "Root")
         ++penalty;
       if (job.card)
         discard_card(*job.card);

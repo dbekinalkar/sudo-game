@@ -49,7 +49,7 @@ MatchSession::Frame::ruled_network(NodeId origin, Seat actor) const {
     for (const auto &node : state.map.nodes) {
       if (!reachable[node_index(node.id)] &&
           state.map.link_is_open(current, node.id) &&
-          ruler_at(node.id) == actor) {
+          rules_at(actor, node.id)) {
         reachable[node_index(node.id)] = true;
         frontier.push_back(node.id);
       }
@@ -75,7 +75,7 @@ CommandStatus MatchSession::Frame::build(Seat actor,
   auto &node = state.board[index];
   auto &standard = *state.standard;
   auto &pieces = standard.service_tracks[type];
-  if (pieces == 0 || ruler_at(command.node) != actor)
+  if (pieces == 0 || !rules_at(actor, command.node))
     return CommandStatus::invalid_build;
 
   const auto slots =
@@ -124,7 +124,7 @@ CommandStatus MatchSession::Frame::issue_license(Seat actor,
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end())
     return CommandStatus::card_not_in_hand;
-  const auto suit = card_by_id(*card).face.suit;
+  const auto suit = action_suit(actor, *card);
   if (suit != "Root" && !state.map.matches(command.node, suit))
     return CommandStatus::invalid_license;
 
@@ -205,7 +205,7 @@ CommandStatus MatchSession::Frame::restore(const RestoreResponse &response) {
     const auto card = std::ranges::find(hand, *response.card);
     if (card == hand.end())
       return CommandStatus::card_not_in_hand;
-    const auto suit = card_by_id(*card).face.suit;
+    const auto suit = action_suit(Seat::one, *card);
     if (suit != "Root" && !state.map.matches(pending.prompt.from, suit))
       return CommandStatus::invalid_restore;
 

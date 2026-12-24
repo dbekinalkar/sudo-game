@@ -392,9 +392,7 @@ std::string render_view(const PlayerView &view) {
           << " | Compile: " << card.recipe->cost << " x "
           << card.recipe->cost_suit;
     }
-    if (card.effect && card.effect->effect == Effect::pending) {
-      out << " | Effect pending";
-    } else if (card.effect) {
+    if (card.effect) {
       out << " | Compile:";
       for (const auto icon : card.effect->icons)
         if (!icon.empty())
@@ -1194,7 +1192,9 @@ std::string_view cli_help() {
          "quit\n"
          "Microsoft Run: march FROM TO COUNT [FROM TO COUNT], admin CARD_ID, "
          "build TYPE NODE [PAYMENT ...], issue CARD_ID NODE, roll-out [NODE "
-         "...]\n";
+         "...]\n"
+         "Action modifiers: abstract EFFECT_ID CARD_ID SUIT COMMAND | "
+         "sudo EFFECT_ID PAYMENT_ID NODE COMMAND\n";
 }
 
 static std::string execute_request(MatchSession &match, Seat viewer,
@@ -1241,6 +1241,41 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     return out.str();
   }
 
+  ActionModifiers modifiers;
+  const auto word = [&] {
+    const auto first = input.find_first_not_of(" \t");
+    input.remove_prefix(first == std::string_view::npos ? input.size() : first);
+    const auto end = input.find_first_of(" \t");
+    const auto result = input.substr(0, end);
+    input.remove_prefix(result.size());
+    return result;
+  };
+  while (input.starts_with("abstract ") || input.starts_with("sudo ")) {
+    const auto kind = word();
+    const auto effect = parse_card_id(word());
+    const auto card = parse_card_id(word());
+    const auto target = word();
+    const auto next = input.find_first_not_of(" \t");
+    input.remove_prefix(next == std::string_view::npos ? input.size() : next);
+    if (kind == "abstract") {
+      const auto suit = std::ranges::find(action_suits, target);
+      if (!effect || !card || suit == action_suits.end() ||
+          modifiers.abstraction || input.empty())
+        return "Usage: abstract EFFECT_ID CARD_ID Compute|Storage|Network|Root "
+               "COMMAND\n";
+      modifiers.abstraction = AbstractionUse{
+          *effect, *card, static_cast<ActionSuit>(suit - action_suits.begin())};
+    } else {
+      const auto node = map.find_node(target);
+      if (!effect || !card || !node || modifiers.sudo || input.empty())
+        return "Usage: sudo EFFECT_ID PAYMENT_ID NODE COMMAND\n";
+      modifiers.sudo = SudoUse{*effect, *card, *node};
+    }
+  }
+
+  const auto submit = [&](Command command) {
+    return match.submit(viewer, expected, std::move(command), modifiers);
+  };
   CommandStatus status;
   if (input.starts_with("setup-")) {
     const auto setup = parse_setup(input, map);
@@ -1248,12 +1283,12 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       return "Usage: setup-microsoft HQ LICENSE BUILD UPDATE or setup-ibm "
              "CORNER OPERATOR or setup-gnu or setup-worm PROFILE REGION\n";
     }
-    status = match.submit(viewer, expected, *setup);
+    status = submit(*setup);
   } else if (input.starts_with("place-landmark ")) {
     const auto node = map.find_node(input.substr(15));
     if (!node)
       return "Usage: place-landmark NODE\n";
-    status = match.submit(viewer, expected, PlaceLandmark{*node});
+    status = submit(PlaceLandmark{*node});
   } else if (input.starts_with("black-market ") ||
              input.starts_with("network-hub ") ||
              input.starts_with("peering-hub ")) {
@@ -1280,7 +1315,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     }
     if (fields >> id)
       return "Unexpected argument in landmark command.\n";
-    status = match.submit(viewer, expected, use);
+    status = submit(use);
   } else if (input.starts_with("keep ")) {
     std::istringstream fields{std::string(input.substr(5))};
     KeepStartingHand keep{};
@@ -1295,7 +1330,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     std::string extra;
     if (fields >> extra)
       return "Usage: keep CARD_ID CARD_ID CARD_ID\n";
-    status = match.submit(viewer, expected, keep);
+    status = submit(keep);
   } else if (input.starts_with("open-link ")) {
     std::istringstream fields{std::string(input.substr(10))};
     std::string first, second, id, extra;
@@ -1306,7 +1341,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     const auto card = parse_card_id(id);
     if (!from || !to || !card)
       return "Usage: open-link FROM TO CARD_ID\n";
-    status = match.submit(viewer, expected, OpenLink{*from, *to, *card});
+    status = submit(OpenLink{*from, *to, *card});
   } else if (input.starts_with("shuttle ")) {
     std::istringstream fields{std::string(input.substr(8))};
     auto move = read_move(fields, map);
@@ -1314,7 +1349,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     if (!move || fields >> extra)
       return "Usage: shuttle FROM TO COUNT\n";
     move->shuttle = true;
-    status = match.submit(viewer, expected, *move);
+    status = submit(*move);
   } else if (input.starts_with("virus-score ") || input.starts_with("store ") ||
              input.starts_with("infect ") || input.starts_with("replicate ")) {
     const auto split = input.find(' ');
@@ -1337,13 +1372,11 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     if (!card)
       return "Usage: infect|replicate CARD_ID NODE or virus-score|store "
              "CARD_ID\n";
-    status = match.submit(viewer, expected,
-                          VirusAction{VirusRun{kind, *card, node}});
+    status = submit(VirusAction{VirusRun{kind, *card, node}});
   } else if (input.starts_with("raid ")) {
     const auto arguments = input.substr(5);
     if (const auto node = map.find_node(arguments)) {
-      status = match.submit(viewer, expected,
-                            VirusAction{VirusRaid{*node, {}, true}});
+      status = submit(VirusAction{VirusRaid{*node, {}, true}});
     } else {
       std::istringstream fields{std::string(arguments)};
       const auto move = read_move(fields, map);
@@ -1351,14 +1384,13 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       const bool battle = static_cast<bool>(fields >> follow);
       if (!move || (battle && follow != "battle") || fields >> extra)
         return "Usage: raid NODE or raid FROM TO COUNT [battle]\n";
-      status = match.submit(viewer, expected,
-                            VirusAction{VirusRaid{move->from, move, battle}});
+      status = submit(VirusAction{VirusRaid{move->from, move, battle}});
     }
   } else if (input.starts_with("convert ")) {
     const auto node = map.find_node(input.substr(8));
     if (!node)
       return "Usage: convert NODE\n";
-    status = match.submit(viewer, expected, VirusAction{VirusConvert{*node}});
+    status = submit(VirusAction{VirusConvert{*node}});
   } else if (input.starts_with("replace ")) {
     std::istringstream fields{std::string(input.substr(8))};
     std::string target, name, extra;
@@ -1368,16 +1400,15 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     const auto slot = parse_card_id(name);
     if (!node || !slot || *slot < 1 || *slot > 3)
       return "Usage: replace NODE SLOT (1..3)\n";
-    status = match.submit(
-        viewer, expected,
+    status = submit(
         VirusAction{VirusReplace{*node, static_cast<std::size_t>(*slot - 1)}});
   } else if (input.starts_with("hop ") || input.starts_with("worm-move ")) {
     const auto name = input.substr(input.find(' ') + 1);
     const auto hop = input.starts_with("hop ");
     if (const auto node = map.find_node(name))
-      status = match.submit(viewer, expected, WormMove{*node, hop});
+      status = submit(WormMove{*node, hop});
     else if (const auto region = map.find_region(name))
-      status = match.submit(viewer, expected, WormMove{*region, hop});
+      status = submit(WormMove{*region, hop});
     else
       return "Usage: hop NODE|REGION or worm-move NODE\n";
   } else if (input.starts_with("refresh ") ||
@@ -1402,7 +1433,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
         : input.starts_with("trim-worm ")
             ? Command{WormAction{WormTrim{std::move(indices)}}}
             : Command{WormAction{WormHideout{std::move(indices)}}};
-    status = match.submit(viewer, expected, command);
+    status = submit(command);
   } else if (input.starts_with("aid ")) {
     std::istringstream fields{std::string(input.substr(4))};
     std::string payment, id, taken, extra;
@@ -1420,9 +1451,9 @@ static std::string execute_request(MatchSession &match, Seat viewer,
         return "Use the module number from market.\n";
       aid.take = static_cast<Module>(*module - 1);
     }
-    status = match.submit(viewer, expected, WormAction{aid});
+    status = submit(WormAction{aid});
   } else if (input == "steal") {
-    status = match.submit(viewer, expected, WormAction{WormSteal{}});
+    status = submit(WormAction{WormSteal{}});
   } else if (input.starts_with("salvage ") || input.starts_with("repair ")) {
     const auto index = parse_card_id(input.substr(input.find(' ') + 1));
     if (!index || !*index)
@@ -1431,7 +1462,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
         input.starts_with("salvage ")
             ? WormAction{WormSalvage{*index}}
             : WormAction{WormRepair{static_cast<std::size_t>(*index - 1)}};
-    status = match.submit(viewer, expected, command);
+    status = submit(command);
   } else if (input == "terminate" || input.starts_with("terminate ")) {
     WormTerminate command{};
     if (input.starts_with("terminate ")) {
@@ -1440,7 +1471,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
         return "Usage: terminate [slot1|slot2|slot3|license|hq]\n";
       command.target = static_cast<Casualty>(target - casualty_names.begin());
     }
-    status = match.submit(viewer, expected, WormAction{command});
+    status = submit(WormAction{command});
   } else if (input.starts_with("subroutine ")) {
     std::istringstream fields{std::string(input.substr(11))};
     std::string id, reward, extra;
@@ -1449,14 +1480,13 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     const auto index = parse_card_id(id);
     if (!index || *index == 0 || (reward != "score" && reward != "draw"))
       return "Usage: subroutine INDEX score|draw\n";
-    status = match.submit(
-        viewer, expected,
+    status = submit(
         RunSubroutine{static_cast<std::size_t>(*index - 1), reward == "draw"});
   } else if (input.starts_with("commit ")) {
     const auto card = parse_card_id(input.substr(7));
     if (!card)
       return "Usage: commit CARD_ID\n";
-    status = match.submit(viewer, expected, CommitCode{*card});
+    status = submit(CommitCode{*card});
   } else if (input.starts_with("distribute ") ||
              input.starts_with("clean-install ")) {
     const auto install = input.starts_with("clean-install ");
@@ -1479,19 +1509,18 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     const Command command =
         install ? Command{CleanInstall{*node, std::move(sources)}}
                 : Command{Distribute{*node, std::move(sources)}};
-    status = match.submit(viewer, expected, command);
+    status = submit(command);
   } else if (input.starts_with("train ")) {
     const auto card = parse_card_id(input.substr(6));
     if (!card)
       return "Usage: train CARD_ID\n";
-    status = match.submit(viewer, expected, TrainMaintainer{*card});
+    status = submit(TrainMaintainer{*card});
   } else if (input.starts_with("gnu-order ")) {
     const auto choice = std::ranges::find(gnu_response_names, input.substr(10));
     if (choice == gnu_response_names.end())
       return "Usage: gnu-order restore|copyleft|repo\n";
-    status = match.submit(viewer, expected,
-                          OrderGnuResponses{static_cast<GnuResponse>(
-                              choice - gnu_response_names.begin())});
+    status = submit(OrderGnuResponses{
+        static_cast<GnuResponse>(choice - gnu_response_names.begin())});
   } else if (input.starts_with("copyleft ")) {
     CopyleftResponse command{};
     if (input != "copyleft reveal") {
@@ -1499,7 +1528,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       if (!command.card)
         return "Usage: copyleft CARD_ID or copyleft reveal\n";
     }
-    status = match.submit(viewer, expected, command);
+    status = submit(command);
   } else if (input.starts_with("trim-repo ")) {
     std::istringstream fields{std::string(input.substr(10))};
     TrimRepo command{};
@@ -1509,29 +1538,31 @@ static std::string execute_request(MatchSession &match, Seat viewer,
         return "Usage: trim-repo CARD_ID ...\n";
       command.cards.push_back(*card);
     }
-    status = match.submit(viewer, expected, command);
+    status = submit(command);
   } else if (input.starts_with("recruit ") || input.starts_with("organize ")) {
     const auto node = map.find_node(input.substr(input.find(' ') + 1));
     if (!node)
       return "Usage: recruit NODE or organize NODE\n";
     const auto action = input.starts_with("recruit ") ? GnuSyncKind::recruit
                                                       : GnuSyncKind::organize;
-    status = match.submit(viewer, expected, GnuSyncAction{*node, action});
+    status = submit(GnuSyncAction{*node, action});
   } else if (input == "undo" || input == "redo") {
+    if (modifiers.abstraction || modifiers.sudo)
+      return "Choose a game action to modify.\n";
     if (!controls_history) {
       return "History controls belong to the host seat.\n";
     }
     status = input == "undo" ? match.undo(expected) : match.redo(expected);
   } else if (input == "draw") {
-    status = match.submit(viewer, expected, DrawCard{});
+    status = submit(DrawCard{});
   } else if (input == "end") {
-    status = match.submit(viewer, expected, EndTurn{});
+    status = submit(EndTurn{});
   } else if (input.starts_with("discard ")) {
     const auto card = parse_card_id(input.substr(8));
     if (!card) {
       return "Usage: discard CARD_ID\n";
     }
-    status = match.submit(viewer, expected, DiscardCard{*card});
+    status = submit(DiscardCard{*card});
   } else if (input == "compile" || input.starts_with("compile ")) {
     const auto command = input.starts_with("compile ")
                              ? parse_compile(input.substr(8), map)
@@ -1540,7 +1571,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       return "Usage: compile CARD_ID NODE [NODE ...] "
              "[at NODE | trade GIFT_ID TAKE_ID]\n";
     }
-    status = match.submit(viewer, expected, *command);
+    status = submit(*command);
   } else if (input == "move" || input.starts_with("move ")) {
     std::istringstream fields{input.size() > 5 ? std::string(input.substr(5))
                                                : ""};
@@ -1550,22 +1581,22 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       return "Usage: move FROM TO COUNT, with Campus node names such as A1 "
              "A2.\n";
     }
-    status = match.submit(viewer, expected, *move);
+    status = submit(*move);
   } else if (input.starts_with("march ")) {
     const auto march = parse_march(input.substr(6), map);
     if (!march)
       return "Usage: march FROM TO COUNT [FROM TO COUNT]\n";
-    status = match.submit(viewer, expected, *march);
+    status = submit(*march);
   } else if (input.starts_with("admin ")) {
     const auto card = parse_card_id(input.substr(6));
     if (!card)
       return "Usage: admin CARD_ID\n";
-    status = match.submit(viewer, expected, RunAsAdministrator{*card});
+    status = submit(RunAsAdministrator{*card});
   } else if (input.starts_with("init-order ")) {
     const auto card = parse_card_id(input.substr(11));
     if (!card)
       return "Usage: init-order CARD_ID\n";
-    status = match.submit(viewer, expected, SelectInitEffect{*card});
+    status = submit(SelectInitEffect{*card});
   } else if (input.starts_with("worker ") ||
              input.starts_with("link-module ")) {
     const bool linking = input.starts_with("link-module ");
@@ -1596,12 +1627,9 @@ static std::string execute_request(MatchSession &match, Seat viewer,
         return usage;
       effect_action = StartBattle{*node};
     }
-    status = linking ? match.submit(viewer, expected,
-                                    UseDynamicLinking{
-                                        *id, static_cast<Module>(*cost - 1),
-                                        effect_action})
-                     : match.submit(viewer, expected,
-                                    UseWorker{*id, *cost, effect_action});
+    status = linking ? submit(UseDynamicLinking{
+                           *id, static_cast<Module>(*cost - 1), effect_action})
+                     : submit(UseWorker{*id, *cost, effect_action});
   } else if (input.starts_with("batch ")) {
     const auto arguments = input.substr(6);
     constexpr auto usage =
@@ -1610,8 +1638,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       const auto node = map.find_node(arguments.substr(5));
       if (!node)
         return usage;
-      status =
-          match.submit(viewer, expected, BatchMove{WormMove{*node, false}});
+      status = submit(BatchMove{WormMove{*node, false}});
     } else {
       const bool shuttle = arguments.starts_with("shuttle ");
       std::istringstream fields{
@@ -1621,7 +1648,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       if (!move || fields >> extra)
         return usage;
       move->shuttle = shuttle;
-      status = match.submit(viewer, expected, BatchMove{*move});
+      status = submit(BatchMove{*move});
     }
   } else if (input.starts_with("orchestrate ")) {
     std::istringstream fields{std::string(input.substr(12))};
@@ -1634,10 +1661,8 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     const auto node = map.find_node(name);
     if (!payment || !node)
       return usage;
-    status = match.submit(
-        viewer, expected,
-        OrchestrateBattle{*payment, *node,
-                          attacker == "1" ? Seat::one : Seat::two});
+    status = submit(OrchestrateBattle{*payment, *node,
+                                      attacker == "1" ? Seat::one : Seat::two});
   } else if (input.starts_with("hijack ")) {
     std::istringstream fields{std::string(input.substr(7))};
     std::string card, payment, name, extra;
@@ -1649,8 +1674,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     const auto node = map.find_node(name);
     if (!effect || !cost || !node)
       return usage;
-    status =
-        match.submit(viewer, expected, HijackProcess{*effect, *cost, *node});
+    status = submit(HijackProcess{*effect, *cost, *node});
   } else if (input.starts_with("effect-cards ")) {
     std::istringstream fields{std::string(input.substr(13))};
     std::string id;
@@ -1665,12 +1689,12 @@ static std::string execute_request(MatchSession &match, Seat viewer,
         return "Usage: effect-cards EFFECT_ID CARD_ID ...\n";
       command.cards.push_back(*card);
     }
-    status = match.submit(viewer, expected, command);
+    status = submit(command);
   } else if (input.starts_with("gift ")) {
     const auto card = parse_card_id(input.substr(5));
     if (!card)
       return "Usage: gift CARD_ID\n";
-    status = match.submit(viewer, expected, ExchangeGift{*card});
+    status = submit(ExchangeGift{*card});
   } else if (input.starts_with("use ")) {
     std::istringstream fields{std::string(input.substr(4))};
     std::string id;
@@ -1692,50 +1716,50 @@ static std::string execute_request(MatchSession &match, Seat viewer,
           return "Usage: use CARD_ID [NODE [TO COUNT]]\n";
       }
     }
-    status = match.submit(viewer, expected, effect);
+    status = submit(effect);
   } else if (input.starts_with("build ")) {
     const auto build = parse_build(input.substr(6), map);
     if (!build)
       return "Usage: build license|server|update NODE [PAYMENT ...]\n";
-    status = match.submit(viewer, expected, *build);
+    status = submit(*build);
   } else if (input.starts_with("issue ")) {
     const auto issue = parse_issue(input.substr(6), map);
     if (!issue)
       return "Usage: issue CARD_ID NODE\n";
-    status = match.submit(viewer, expected, *issue);
+    status = submit(*issue);
   } else if (input.starts_with("licenses ")) {
     PlaceInitLicenses allocation{};
     std::istringstream fields{std::string(input.substr(9))};
     if (!read_nodes(fields, allocation.nodes, map))
       return "Usage: licenses NODE [NODE ...]\n";
-    status = match.submit(viewer, expected, allocation);
+    status = submit(allocation);
   } else if (input.starts_with("submit ")) {
     const auto job = parse_job_submission(input.substr(7));
     if (!job)
       return "Usage: submit CARD_ID recruit|move|battle|build\n";
-    status = match.submit(viewer, expected, *job);
+    status = submit(*job);
   } else if (input.starts_with("job ")) {
     const auto job = parse_run_job(input.substr(4), map);
     if (!job)
       return "Usage: job INDEX [NODE [TO COUNT]]\n";
-    status = match.submit(viewer, expected, *job);
+    status = submit(*job);
   } else if (input.starts_with("cold-start ")) {
     const auto node = map.find_node(input.substr(11));
     if (!node)
       return "Usage: cold-start NODE\n";
-    status = match.submit(viewer, expected, ColdStart{*node});
+    status = submit(ColdStart{*node});
   } else if (input.starts_with("operator ")) {
     const auto choice = parse_operator(input.substr(9));
     if (!choice)
       return "Usage: operator compiler|provisioning|strike|salvage\n";
-    status = match.submit(viewer, expected, ChooseIbmOperator{*choice});
+    status = submit(ChooseIbmOperator{*choice});
   } else if (input == "roll-out" || input.starts_with("roll-out ")) {
     RollOut roll_out{};
     std::istringstream fields{input.size() > 9 ? std::string(input.substr(9))
                                                : ""};
     if (!read_nodes(fields, roll_out.nodes, map))
       return "Usage: roll-out [NODE ...]\n";
-    status = match.submit(viewer, expected, roll_out);
+    status = submit(roll_out);
   } else if (input == "battle" || input.starts_with("battle ")) {
     const auto node = input.starts_with("battle ")
                           ? map.find_node(input.substr(7))
@@ -1743,20 +1767,19 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     if (!node) {
       return "Usage: battle NODE, with a Campus node name such as C1.\n";
     }
-    status = match.submit(viewer, expected, StartBattle{*node});
+    status = submit(StartBattle{*node});
   } else if (input == "storage-order 1" || input == "storage-order 2") {
-    status = match.submit(
-        viewer, expected,
-        OrderStorageHub{input.back() == '1' ? Seat::one : Seat::two});
+    status =
+        submit(OrderStorageHub{input.back() == '1' ? Seat::one : Seat::two});
   } else if (input == "storage-hub") {
-    status = match.submit(viewer, expected, ChooseStorageHub{true});
+    status = submit(ChooseStorageHub{true});
   } else if (input == "retry-attack") {
-    status = match.submit(viewer, expected, ResolveRetryAttack{true});
+    status = submit(ResolveRetryAttack{true});
   } else if (input.starts_with("follow-up ")) {
     const auto card = parse_card_id(input.substr(10));
     if (!card)
       return "Usage: follow-up CARD_ID\n";
-    status = match.submit(viewer, expected, ResolveMovementEffect{card, {}});
+    status = submit(ResolveMovementEffect{card, {}});
   } else if (input.starts_with("pipeline ")) {
     std::istringstream fields{std::string(input.substr(9))};
     std::string id, first, extra;
@@ -1773,9 +1796,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       const auto node = map.find_node(first);
       if (!node)
         return usage;
-      status =
-          match.submit(viewer, expected,
-                       ResolveMovementEffect{card, WormMove{*node, false}});
+      status = submit(ResolveMovementEffect{card, WormMove{*node, false}});
     } else {
       const bool shuttle = first == "shuttle";
       if (!shuttle) {
@@ -1787,8 +1808,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       if (!move || fields >> extra)
         return usage;
       move->shuttle = shuttle;
-      status =
-          match.submit(viewer, expected, ResolveMovementEffect{card, *move});
+      status = submit(ResolveMovementEffect{card, *move});
     }
   } else if (input == "pass") {
     const auto view = match.view_for(viewer);
@@ -1800,25 +1820,25 @@ static std::string execute_request(MatchSession &match, Seat viewer,
         : view.retry_attack    ? Command{ResolveRetryAttack{}}
         : view.movement_effect ? Command{ResolveMovementEffect{}}
                                : Command{BattleResponse{}};
-    status = match.submit(viewer, expected, response);
+    status = submit(response);
   } else if (input.starts_with("pre-roll ")) {
     const auto card = parse_card_id(input.substr(9));
     if (!card)
       return "Usage: pre-roll CARD_ID\n";
-    status = match.submit(viewer, expected, SelectBeforeRoll{*card});
+    status = submit(SelectBeforeRoll{*card});
   } else if (input.starts_with("watchdog ")) {
     const auto choice = input.substr(9);
     const auto card = parse_card_id(choice);
     if (!card && choice != "return")
       return "Usage: watchdog return|PAYMENT_ID\n";
-    status = match.submit(viewer, expected, ResolveWatchdog{card});
+    status = submit(ResolveWatchdog{card});
   } else if (input.starts_with("deploy ")) {
     std::istringstream fields{std::string(input.substr(7))};
     const auto move = read_move(fields, map);
     std::string extra;
     if (!move || fields >> extra)
       return "Usage: deploy FROM TO COUNT\n";
-    status = match.submit(viewer, expected, ResolveDeployment{move});
+    status = submit(ResolveDeployment{move});
   } else if (input.starts_with("effects ") ||
              input.starts_with("aggressive ")) {
     const bool aggressive = input.starts_with("aggressive ");
@@ -1844,24 +1864,23 @@ static std::string execute_request(MatchSession &match, Seat viewer,
                           : "Usage: effects CARD_ID [CARD_ID ...]\n";
       response.cards.push_back(*card);
     }
-    status = aggressive ? match.submit(viewer, expected,
-                                       ChooseAggressiveExecution{
-                                           payment, std::move(response)})
-                        : match.submit(viewer, expected, response);
+    status =
+        aggressive
+            ? submit(ChooseAggressiveExecution{payment, std::move(response)})
+            : submit(response);
   } else if (input == "effect-order 1" || input == "effect-order 2") {
-    status = match.submit(
-        viewer, expected,
-        OrderBattleEffects{input.back() == '1' ? Seat::one : Seat::two});
+    status =
+        submit(OrderBattleEffects{input.back() == '1' ? Seat::one : Seat::two});
   } else if (input.starts_with("restore-next ")) {
     const auto node = map.find_node(input.substr(13));
     if (!node)
       return "Usage: restore-next NODE\n";
-    status = match.submit(viewer, expected, ChooseRestoreNode{*node});
+    status = submit(ChooseRestoreNode{*node});
   } else if (input.starts_with("restore ")) {
     const auto card = parse_card_id(input.substr(8));
     if (!card)
       return "Usage: restore CARD_ID\n";
-    status = match.submit(viewer, expected, RestoreResponse{card});
+    status = submit(RestoreResponse{card});
   } else if (input.starts_with("casualties ")) {
     ChooseCasualties choices{};
     std::istringstream fields{std::string(input.substr(11))};
@@ -1872,19 +1891,19 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       choices.pieces.push_back(
           static_cast<Casualty>(found - casualty_names.begin()));
     }
-    status = match.submit(viewer, expected, choices);
+    status = submit(choices);
   } else if (input.starts_with("exception ")) {
     const auto cost = input.substr(10);
     const auto payment = parse_card_id(cost);
     if (!payment && cost != "spend")
       return "Usage: exception spend|PAYMENT_ID\n";
-    status = match.submit(viewer, expected, PlayExceptionHandler{payment});
+    status = submit(PlayExceptionHandler{payment});
   } else if (input.starts_with("interrupt ")) {
     const auto card = parse_card_id(input.substr(10));
     if (!card) {
       return "Usage: interrupt CARD_ID\n";
     }
-    status = match.submit(viewer, expected, BattleResponse{card});
+    status = submit(BattleResponse{card});
   } else {
     return "Unknown command. Enter help for available commands.\n";
   }

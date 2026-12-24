@@ -91,7 +91,7 @@ CommandStatus MatchSession::Frame::use_landmark(Seat actor,
   } else {
     if (command.cards.size() != 1 || !command.target ||
         !state.map.link_is_open(*site, *command.target) ||
-        ruler_at(*site) != actor ||
+        !rules_at(actor, *site) ||
         (actor == Seat::two && !can_place_outside_hq(*command.target)))
       return CommandStatus::invalid_landmark;
   }
@@ -103,7 +103,7 @@ CommandStatus MatchSession::Frame::use_landmark(Seat actor,
     const auto found = std::ranges::find(hand, card);
     if (found == hand.end())
       return CommandStatus::card_not_in_hand;
-    const auto suit = card_by_id(card).face.suit;
+    const auto suit = action_suit(actor, card);
     const auto target = command.target.value_or(*site);
     if (suit != "Root" && !state.map.matches(target, suit))
       return CommandStatus::invalid_landmark;

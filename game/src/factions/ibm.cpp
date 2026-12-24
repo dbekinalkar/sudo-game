@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <numeric>
 
 namespace sudo_game {
 namespace {
@@ -65,9 +66,10 @@ bool MatchSession::Frame::can_place_outside_hq(NodeId id) const {
 }
 
 std::vector<NodeId> MatchSession::Frame::cold_start_nodes() const {
+  const auto ibm = state.standard->seat_for(Faction::ibm).value();
   const auto track = static_cast<std::size_t>(ServiceType::mainframe);
   if (state.standard->service_tracks[track] == 0 ||
-      available_processes(Seat::two) < 3 ||
+      available_processes(ibm) < 3 ||
       std::ranges::any_of(state.board, has_mainframe))
     return {};
 
@@ -82,7 +84,8 @@ std::vector<NodeId> MatchSession::Frame::cold_start_nodes() const {
                                    slot);
                              }))
       continue;
-    const auto total = node.processes[0] + node.processes[1];
+    const auto total = std::accumulate(node.processes.begin(),
+                                       node.processes.end(), std::size_t{});
     if (total < fewest) {
       choices.clear();
       fewest = total;
@@ -102,7 +105,7 @@ IbmQueueView MatchSession::Frame::view_ibm_queue() const {
                     queue.submitted,
                     queue.running,
                     queue.choosing_operator};
-  if (state.turn && state.active == Seat::two &&
+  if (state.turn && state.faction_for(state.active) == Faction::ibm &&
       state.turn->phase == Phase::init && queue.submitted > 0)
     view.cold_start_nodes = cold_start_nodes();
   for (std::size_t index = 0; index < queue.columns.size(); ++index) {
@@ -114,8 +117,9 @@ IbmQueueView MatchSession::Frame::view_ibm_queue() const {
 }
 
 CommandStatus MatchSession::Frame::submit_job(const SubmitIbmJob &command) {
+  const auto ibm = state.standard->seat_for(Faction::ibm).value();
   auto &queue = *state.ibm_queue;
-  auto &hand = state.hands[1];
+  auto &hand = state.hands[seat_index(ibm)];
   const auto index = column_index(command.column);
   if (index >= queue.columns.size() || queue.submitted == 2 ||
       queue.cold_started)
@@ -123,7 +127,7 @@ CommandStatus MatchSession::Frame::submit_job(const SubmitIbmJob &command) {
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end())
     return CommandStatus::card_not_in_hand;
-  const auto suit = action_suit(Seat::two, *card);
+  const auto suit = action_suit(ibm, *card);
   const bool root = suit == "Root";
   if (root && queue.submitted_root)
     return CommandStatus::invalid_job;
@@ -131,7 +135,7 @@ CommandStatus MatchSession::Frame::submit_job(const SubmitIbmJob &command) {
   ++queue.submitted;
   queue.columns[index].push_back({*card, false, suit});
   events.push_back({.kind = EventKind::job_submitted,
-                    .actor = Seat::two,
+                    .actor = ibm,
                     .card = *card,
                     .job_column = command.column});
   hand.erase(card);
@@ -139,6 +143,7 @@ CommandStatus MatchSession::Frame::submit_job(const SubmitIbmJob &command) {
 }
 
 CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
+  const auto ibm = state.standard->seat_for(Faction::ibm).value();
   const auto column = next_job_column();
   if (!column)
     return CommandStatus::invalid_job;
@@ -162,12 +167,12 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
     switch (*column) {
     case JobColumn::recruit:
       return can_place_outside_hq(id) && has_mainframe(node) &&
-             available_processes(Seat::two) >= recruit_count;
+             available_processes(ibm) >= recruit_count;
     case JobColumn::battle:
-      return can_start_battle(Seat::two, id);
+      return can_start_battle(ibm, id);
     case JobColumn::build:
-      return mainframes > 0 && can_place_outside_hq(id) &&
-             rules_at(Seat::two, id) && !has_mainframe(node) &&
+      return mainframes > 0 && can_place_outside_hq(id) && rules_at(ibm, id) &&
+             !has_mainframe(node) &&
              std::ranges::any_of(
                  usable_slots(node, id, state.map), [](const auto &slot) {
                    return std::holds_alternative<std::monostate>(slot);
@@ -175,7 +180,7 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
     case JobColumn::move:
       return std::ranges::any_of(
           state.map.nodes, [&](const CampusNode &destination) {
-            return validate_move(Seat::two, {id, destination.id, 1}) ==
+            return validate_move(ibm, {id, destination.id, 1}) ==
                    CommandStatus::accepted;
           });
     }
@@ -191,7 +196,7 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
   if (*column == JobColumn::move) {
     if (!command.move || command.node ||
         !matches(command.move->from, suit, state.map) ||
-        move(Seat::two, *command.move) != CommandStatus::accepted)
+        move(ibm, *command.move) != CommandStatus::accepted)
       return CommandStatus::invalid_job;
   } else {
     if (!command.node || command.move || !valid_node(*command.node))
@@ -199,11 +204,11 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
     const auto id = *command.node;
     auto &node = state.board[node_index(id)];
     if (*column == JobColumn::battle) {
-      start_battle(Seat::two, id);
+      start_battle(ibm, id);
     } else if (*column == JobColumn::recruit) {
-      node.processes[1] += recruit_count;
+      node.processes[seat_index(ibm)] += recruit_count;
       events.push_back({.kind = EventKind::processes_recruited,
-                        .actor = Seat::two,
+                        .actor = ibm,
                         .card = {},
                         .battle_node = id,
                         .amount = recruit_count});
@@ -212,10 +217,10 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
           usable_slots(node, id, state.map), [](const auto &slot) {
             return std::holds_alternative<std::monostate>(slot);
           });
-      *free = Service{Seat::two, ServiceType::mainframe};
+      *free = Service{ibm, ServiceType::mainframe};
       --mainframes;
       events.push_back({.kind = EventKind::service_built,
-                        .actor = Seat::two,
+                        .actor = ibm,
                         .card = {},
                         .battle_node = id,
                         .service = ServiceType::mainframe});
@@ -224,13 +229,14 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
 
   job.ran = true;
   events.push_back({.kind = EventKind::job_ran,
-                    .actor = Seat::two,
+                    .actor = ibm,
                     .card = {},
                     .job_column = *column});
   return CommandStatus::accepted;
 }
 
 CommandStatus MatchSession::Frame::cold_start(const ColdStart &command) {
+  const auto ibm = state.standard->seat_for(Faction::ibm).value();
   const auto choices = cold_start_nodes();
   if (std::ranges::find(choices, command.node) == choices.end())
     return CommandStatus::cold_start_required;
@@ -239,18 +245,18 @@ CommandStatus MatchSession::Frame::cold_start(const ColdStart &command) {
       usable_slots(node, command.node, state.map), [](const auto &slot) {
         return std::holds_alternative<std::monostate>(slot);
       });
-  *free = Service{Seat::two, ServiceType::mainframe};
+  *free = Service{ibm, ServiceType::mainframe};
   --state.standard
         ->service_tracks[static_cast<std::size_t>(ServiceType::mainframe)];
-  node.processes[1] += 3;
+  node.processes[seat_index(ibm)] += 3;
   state.ibm_queue->cold_started = true;
   events.push_back({.kind = EventKind::service_built,
-                    .actor = Seat::two,
+                    .actor = ibm,
                     .card = {},
                     .battle_node = command.node,
                     .service = ServiceType::mainframe});
   events.push_back({.kind = EventKind::processes_recruited,
-                    .actor = Seat::two,
+                    .actor = ibm,
                     .card = {},
                     .battle_node = command.node,
                     .amount = 3});
@@ -258,6 +264,7 @@ CommandStatus MatchSession::Frame::cold_start(const ColdStart &command) {
 }
 
 void MatchSession::Frame::abend() {
+  const auto ibm = state.standard->seat_for(Faction::ibm).value();
   auto &queue = *state.ibm_queue;
   std::size_t penalty = 0;
   for (auto &column : queue.columns) {
@@ -269,8 +276,8 @@ void MatchSession::Frame::abend() {
     }
     column.clear();
   }
-  const auto lost = std::min(state.scores[1], penalty);
-  state.scores[1] -= lost;
+  const auto lost = std::min(state.scores[seat_index(ibm)], penalty);
+  state.scores[seat_index(ibm)] -= lost;
   queue.operators[static_cast<std::size_t>(
       state.standard->ibm->system_operator)] = false;
   if (std::ranges::none_of(queue.operators,
@@ -278,7 +285,7 @@ void MatchSession::Frame::abend() {
     queue.operators.fill(true);
   queue.choosing_operator = true;
   events.push_back({.kind = EventKind::system_abend,
-                    .actor = Seat::two,
+                    .actor = ibm,
                     .card = {},
                     .amount = lost});
   refill_deck();
@@ -286,6 +293,7 @@ void MatchSession::Frame::abend() {
 
 CommandStatus
 MatchSession::Frame::choose_operator(const ChooseIbmOperator &command) {
+  const auto ibm = state.standard->seat_for(Faction::ibm).value();
   auto &queue = *state.ibm_queue;
   const auto index = static_cast<std::size_t>(command.choice);
   if (index >= queue.operators.size() || !queue.operators[index])
@@ -294,7 +302,7 @@ MatchSession::Frame::choose_operator(const ChooseIbmOperator &command) {
   add_system_jobs();
   queue.choosing_operator = false;
   events.push_back({.kind = EventKind::operator_changed,
-                    .actor = Seat::two,
+                    .actor = ibm,
                     .card = {},
                     .system_operator = command.choice});
   return end_phase(true);

@@ -315,7 +315,7 @@ void MatchSession::Frame::resolve_rolled_battle(
   const auto defender =
       worm_defender ? worm_exploits() : node.processes[defender_index];
   const bool strike =
-      state.ibm_queue && prompt.attacker == Seat::two &&
+      state.ibm_queue && state.faction_for(prompt.attacker) == Faction::ibm &&
       state.standard->ibm->system_operator == IbmOperator::strike;
   const auto attack_hits =
       (modifiers.firewall[defender_index] ? 0 : std::min(rolls[0], attacker)) +
@@ -480,7 +480,7 @@ void MatchSession::Frame::start_turn() {
   state.used_effects[seat_index(state.active)].clear();
   state.used_abstraction.fill(false);
   refresh_services(state.active);
-  if (state.gnu && state.active == Seat::two) {
+  if (state.gnu && state.faction_for(state.active) == Faction::gnu) {
     state.gnu->activated.fill(false);
     state.gnu->sync_drew = false;
     state.gnu->distributed_this_init = false;
@@ -572,19 +572,21 @@ bool MatchSession::Frame::rules_at(Seat actor, NodeId node) const {
 }
 
 void MatchSession::Frame::finish_init_start() {
-  if (state.active == Seat::two) {
-    if (state.virus) {
+  const auto faction = state.faction_for(state.active);
+  if (faction != Faction::microsoft) {
+    if (faction == Faction::virus) {
       start_virus_init();
       return;
     }
-    if (state.worm) {
+    if (faction == Faction::worm) {
       start_worm_init();
       return;
     }
-    if (state.ibm_queue)
+    if (faction == Faction::ibm && state.ibm_queue)
       reset_ibm_turn();
-    if (!state.gnu && state.hands[1].empty() && !state.deck.empty())
-      draw(Seat::two);
+    if (faction != Faction::gnu &&
+        state.hands[seat_index(state.active)].empty() && !state.deck.empty())
+      draw(state.active);
     return;
   }
   if (state.interactive_licenses) {
@@ -661,20 +663,21 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
       std::holds_alternative<UseLandmark>(command))
     return turn.phase == Phase::run ? CommandStatus::accepted
                                     : CommandStatus::wrong_phase;
-  if (state.gnu && state.active == Seat::two)
+  if (state.gnu && state.faction_for(state.active) == Faction::gnu)
     return check_gnu_phase(command);
-  if (state.worm && state.active == Seat::two)
+  if (state.worm && state.faction_for(state.active) == Faction::worm)
     return check_worm_phase(command);
-  if (state.virus && state.active == Seat::two)
+  if (state.virus && state.faction_for(state.active) == Faction::virus)
     return check_virus_phase(command);
-  if (state.ibm_queue && state.active == Seat::two) {
+  if (state.ibm_queue && state.faction_for(state.active) == Faction::ibm) {
     const auto &queue = *state.ibm_queue;
     if (std::holds_alternative<SubmitIbmJob>(command))
       return turn.phase == Phase::init ? CommandStatus::accepted
                                        : CommandStatus::wrong_phase;
     if (std::holds_alternative<ColdStart>(command))
       return turn.phase == Phase::init &&
-                     (queue.submitted != 0 || state.hands[1].empty())
+                     (queue.submitted != 0 ||
+                      state.hands[seat_index(state.active)].empty())
                  ? CommandStatus::accepted
                  : CommandStatus::wrong_phase;
     if (std::holds_alternative<ChooseIbmOperator>(command))
@@ -707,7 +710,8 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
   }
   if (std::holds_alternative<RunAsAdministrator>(command))
     return CommandStatus::accepted;
-  return state.active == Seat::one && turn.actions_spent >= turn.action_limit
+  return state.faction_for(state.active) == Faction::microsoft &&
+                 turn.actions_spent >= turn.action_limit
              ? CommandStatus::action_limit
              : CommandStatus::accepted;
 }
@@ -732,13 +736,15 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
     close_phase_offer();
     return CommandStatus::accepted;
   }
-  if (state.worm && state.active == Seat::two && turn.phase == Phase::init &&
-      state.worm->view.refresh_pending)
+  if (state.worm && state.faction_for(state.active) == Faction::worm &&
+      turn.phase == Phase::init && state.worm->view.refresh_pending)
     return CommandStatus::worm_refresh_required;
-  if (state.ibm_queue && state.active == Seat::two && !abended) {
+  if (state.ibm_queue && state.faction_for(state.active) == Faction::ibm &&
+      !abended) {
     auto &queue = *state.ibm_queue;
     if (turn.phase == Phase::init) {
-      if (queue.submitted == 0 && !state.hands[1].empty())
+      if (queue.submitted == 0 &&
+          !state.hands[seat_index(state.active)].empty())
         return CommandStatus::submit_job_required;
       if (!cold_start_nodes().empty())
         return CommandStatus::cold_start_required;
@@ -754,15 +760,19 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
     }
   }
   if (turn.phase == Phase::sync) {
-    if (state.virus && state.active == Seat::two && !state.virus->sync_drew) {
+    if (state.virus && state.faction_for(state.active) == Faction::virus &&
+        !state.virus->sync_drew) {
       state.virus->sync_drew = true;
       finish_sync_start();
       return CommandStatus::accepted;
     }
-    if (state.worm_actions && state.active == Seat::two &&
-        state.hands[1].size() <= hand_limit && worm_trim_count())
+    if (state.worm_actions &&
+        state.faction_for(state.active) == Faction::worm &&
+        state.hands[seat_index(state.active)].size() <= hand_limit &&
+        worm_trim_count())
       return CommandStatus::worm_trim_required;
-    if (state.gnu_distributions && state.gnu && state.active == Seat::two &&
+    if (state.gnu_distributions && state.gnu &&
+        state.faction_for(state.active) == Faction::gnu &&
         !state.gnu->sync_drew) {
       state.gnu->sync_drew = true;
       finish_sync_start();
@@ -802,15 +812,16 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
                     .actor = state.active,
                     .card = {},
                     .phase = turn.phase});
-  if (state.virus && state.active == Seat::two)
+  if (state.virus && state.faction_for(state.active) == Faction::virus)
     return_virus_reveals();
   if (state.timed_effects &&
       has_effect(state.active, Effect::process_migration))
     turn.phase_offer = Effect::process_migration;
   else if (has_effect(state.active, Effect::free_trial))
     turn.phase_offer = Effect::free_trial;
-  else if (state.active == Seat::one ||
-           (!state.virus && (!state.gnu_distributions || !state.gnu)))
+  else if (state.faction_for(state.active) != Faction::virus &&
+           (!state.gnu_distributions ||
+            state.faction_for(state.active) != Faction::gnu))
     finish_sync_start();
   return CommandStatus::accepted;
 }
@@ -836,18 +847,19 @@ void MatchSession::Frame::close_phase_offer() {
   if (phase == Phase::init)
     offer_init_effects();
   if (phase == Phase::sync &&
-      (state.active == Seat::one ||
-       (!state.virus && (!state.gnu_distributions || !state.gnu))))
+      state.faction_for(state.active) != Faction::virus &&
+      (!state.gnu_distributions ||
+       state.faction_for(state.active) != Faction::gnu))
     finish_sync_start();
 }
 
 void MatchSession::Frame::finish_sync_start() {
   const auto &tracks = state.standard->service_tracks;
   std::size_t draws = 1;
-  if (state.active == Seat::two && state.virus) {
+  if (state.faction_for(state.active) == Faction::virus && state.virus) {
     for (const auto hosts : virus_hosts())
       draws += hosts >= 2;
-  } else if (state.active == Seat::two && state.worm) {
+  } else if (state.faction_for(state.active) == Faction::worm && state.worm) {
     auto &worm = state.worm->view;
     if (std::holds_alternative<RegionId>(*worm.pawn)) {
       for (auto &module : worm.modules) {
@@ -858,17 +870,20 @@ void MatchSession::Frame::finish_sync_start() {
       }
     }
     draws += worm_ready_track(Module::cache);
-  } else if (state.active == Seat::two && state.gnu) {
+  } else if (state.faction_for(state.active) == Faction::gnu && state.gnu) {
     draws += gnu_distributions_on_board();
-  } else if (state.active == Seat::two) {
+  } else if (state.faction_for(state.active) == Faction::ibm) {
     constexpr std::array<std::size_t, 7> points{0, 1, 2, 3, 4, 4, 5};
     const auto uncovered =
         points.size() -
         tracks[static_cast<std::size_t>(ServiceType::mainframe)];
-    if (uncovered > 0)
-      score({0, points[uncovered - 1]});
+    if (uncovered > 0) {
+      SeatCounts awards{};
+      awards[seat_index(state.active)] = points[uncovered - 1];
+      score(awards);
+    }
     draws += (uncovered > 2) + (uncovered > 5);
-  } else if (state.active == Seat::one) {
+  } else if (state.faction_for(state.active) == Faction::microsoft) {
     constexpr std::size_t track_size = 6;
     const auto uncovered =
         track_size -
@@ -1128,7 +1143,8 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   const bool compiler_operator =
       state.standard && state.standard->ibm &&
       state.standard->ibm->system_operator == IbmOperator::compiler;
-  const bool ibm = free ? actor == Seat::two && state.ibm_queue.has_value()
+  const bool ibm = free ? state.faction_for(actor) == Faction::ibm &&
+                              state.ibm_queue.has_value()
                         : !selected.empty() &&
                               selected.front()->type == ServiceType::mainframe;
   const auto base_points = ibm && !compiler_operator ? 1 : recipe->points;
@@ -1621,14 +1637,16 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (!correct_faction)
       return CommandStatus::invalid_setup;
   }
-  if (virus_action &&
-      (!current.state.virus || !current.state.turn || actor != Seat::two))
+  if (virus_action && (!current.state.virus || !current.state.turn ||
+                       current.state.faction_for(actor) != Faction::virus))
     return CommandStatus::wrong_phase;
   if ((worm_refresh || worm_move || worm_scan || subroutine || worm_action) &&
-      (!current.state.worm || !current.state.turn || actor != Seat::two))
+      (!current.state.worm || !current.state.turn ||
+       current.state.faction_for(actor) != Faction::worm))
     return CommandStatus::wrong_phase;
   if ((commit || distribute || install || train || gnu_sync) &&
-      (!current.state.gnu || !current.state.turn || actor != Seat::two))
+      (!current.state.gnu || !current.state.turn ||
+       current.state.faction_for(actor) != Faction::gnu))
     return CommandStatus::wrong_phase;
   if (licenses && !current.state.turn)
     return CommandStatus::wrong_phase;
@@ -1639,13 +1657,16 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   if (compile_choice && version_ < immediate_choice_record_version)
     return CommandStatus::invalid_effect;
   if ((submit_job || run_job || cold_start || ibm_operator) &&
-      (!current.state.turn || !current.state.ibm_queue || actor != Seat::two))
+      (!current.state.turn || !current.state.ibm_queue ||
+       current.state.faction_for(actor) != Faction::ibm))
     return CommandStatus::wrong_phase;
-  if ((admin || march) && (!current.state.turn || actor != Seat::one))
+  if ((admin || march) &&
+      (!current.state.turn ||
+       current.state.faction_for(actor) != Faction::microsoft))
     return CommandStatus::wrong_phase;
   if ((build || issue || roll_out) &&
       (!current.state.turn || !current.state.faction_actions ||
-       actor != Seat::one))
+       current.state.faction_for(actor) != Faction::microsoft))
     return CommandStatus::wrong_phase;
   const auto *response = std::get_if<BattleResponse>(&command);
   const auto *handler = std::get_if<PlayExceptionHandler>(&command);

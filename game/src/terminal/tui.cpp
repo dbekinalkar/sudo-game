@@ -7,6 +7,7 @@
 #include <charconv>
 #include <iomanip>
 #include <iostream>
+#include <numeric>
 #include <sstream>
 
 #ifndef _WIN32
@@ -29,6 +30,8 @@ std::string command_panel(const PlayerView &view) {
   const auto only = [&](Seat seat, std::string commands) {
     return view.viewer == seat ? commands : waiting_for(seat);
   };
+  const auto faction =
+      view.standard ? view.standard->faction_for(view.viewer) : std::nullopt;
   if (view.winner)
     return "Match complete.";
   if (view.landmark_setup) {
@@ -38,16 +41,19 @@ std::string command_panel(const PlayerView &view) {
   }
   if (view.standard && view.standard->waiting) {
     const auto seat = *view.standard->waiting;
-    if (seat == Seat::two && view.gnu)
+    switch (view.standard->faction_for(seat).value()) {
+    case Faction::microsoft:
+      return only(seat, "setup-microsoft HQ LICENSE BUILD UPDATE");
+    case Faction::ibm:
+      return only(seat,
+                  "setup-ibm CORNER compiler|provisioning|strike|salvage");
+    case Faction::gnu:
       return only(seat, "setup-gnu");
-    if (seat == Seat::two && view.worm)
+    case Faction::worm:
       return only(seat, "setup-worm thief|recycler|ranger F1..F7");
-    if (seat == Seat::two && view.virus)
+    case Faction::virus:
       return only(seat, "setup-virus CORNER Compute|Storage|Network");
-    return only(seat,
-                seat == Seat::one
-                    ? "setup-microsoft HQ LICENSE BUILD UPDATE"
-                    : "setup-ibm CORNER compiler|provisioning|strike|salvage");
+    }
   }
   if (view.starting_hands_ready) {
     return (*view.starting_hands_ready)[seat_index(view.viewer)]
@@ -59,7 +65,7 @@ std::string command_panel(const PlayerView &view) {
   if (view.storage_hub) {
     const auto &hub = *view.storage_hub;
     if (!hub.responder)
-      return only(view.active, "Storage Hub | storage-order 1|2");
+      return only(view.active, "Storage Hub | storage-order SEAT");
     return only(*hub.responder, "storage-hub  |  pass");
   }
   if (view.gnu && !view.gnu->response_choices.empty()) {
@@ -76,7 +82,8 @@ std::string command_panel(const PlayerView &view) {
                       "  |  copyleft CARD_ID  |  copyleft reveal");
   }
   if (view.worm && view.worm->damage_required)
-    return only(Seat::two, "worm-damage INDEX ... (module indices in view)");
+    return only(view.standard->seat_for(Faction::worm).value(),
+                "worm-damage INDEX ... (module indices in view)");
   if (view.before_roll) {
     const auto &prompt = *view.before_roll;
     if (prompt.selected) {
@@ -99,7 +106,7 @@ std::string command_panel(const PlayerView &view) {
     choices << view.map.node(prompt.node).name << " rolled " << prompt.rolls[0]
             << '/' << prompt.rolls[1] << "  |  ";
     if (!prompt.responder)
-      return only(view.active, choices.str() + "effect-order 1|2");
+      return only(view.active, choices.str() + "effect-order SEAT");
     choices << (prompt.aggressive == prompt.responder
                     ? "aggressive return|PAYMENT_ID [OTHER_EFFECT_ID ...] ("
                     : "pass  |  effects CARD_ID ... (");
@@ -112,7 +119,7 @@ std::string command_panel(const PlayerView &view) {
     return only(view.casualties->victim,
                 "casualties PIECE ... (labels in view)");
   if (view.restore)
-    return only(Seat::one,
+    return only(view.standard->seat_for(Faction::microsoft).value(),
                 "Restore from " +
                     std::string(view.map.node(view.restore->from).name) +
                     "  |  pass  |  restore CARD_ID");
@@ -136,17 +143,17 @@ std::string command_panel(const PlayerView &view) {
       if (card_by_id(card).effect->effect == Effect::follow_up_execution)
         commands += "follow-up " + std::to_string(card) + "  |  ";
       else
-        commands +=
-            "pipeline " + std::to_string(card) +
-            (view.viewer == Seat::two && view.worm ? " worm NODE  |  "
-                                                   : " FROM TO COUNT  |  ");
+        commands += "pipeline " + std::to_string(card) +
+                    (faction == Faction::worm ? " worm NODE  |  "
+                                              : " FROM TO COUNT  |  ");
     }
     return only(prompt.actor, commands + "pass");
   }
   if (view.viewer != view.active)
     return waiting_for(view.active);
   if (!view.turn)
-    return "move FROM TO COUNT  |  battle NODE  |  compile CARD_ID NODE ...\n"
+    return "move FROM TO COUNT  |  battle NODE [DEFENDER_SEAT]  |  compile "
+           "CARD_ID NODE ...\n"
            "draw  |  discard CARD_ID  |  end";
   if (view.turn->phase_offer) {
     switch (*view.turn->phase_offer) {
@@ -158,7 +165,7 @@ std::string command_panel(const PlayerView &view) {
       return "Remote Orchestration | orchestrate PAYMENT_ID NODE 1|2\n"
              "end if no battle is possible";
     case Effect::batch_processing:
-      return view.viewer == Seat::two && view.worm
+      return faction == Faction::worm
                  ? "Batch Processing | batch worm NODE"
                  : "Batch Processing | batch FROM TO COUNT";
     case Effect::data_synchronization:
@@ -205,12 +212,12 @@ std::string command_panel(const PlayerView &view) {
         run_effects += "worker " + std::to_string(card.id) +
                        " PAYMENT_ID move FROM TO COUNT | battle NODE\n";
       if (card.effect->effect == Effect::dynamic_linking &&
-          (view.viewer == Seat::one || !view.worm))
+          faction != Faction::worm)
         run_effects += "link-module " + std::to_string(card.id) +
                        " MODULE_INDEX move FROM TO COUNT | battle NODE\n";
     }
   }
-  if (view.viewer == Seat::two && view.gnu) {
+  if (faction == Faction::gnu) {
     switch (view.turn->phase) {
     case Phase::init:
       return "clean-install NODE SOURCE_ID SOURCE_ID  |  use CARD_ID\n"
@@ -223,13 +230,13 @@ std::string command_panel(const PlayerView &view) {
       if (!view.gnu->sync_drew) {
         if (view.turn->actions_spent >= view.gnu->maintainers)
           return "end to draw";
-        return "move FROM TO COUNT  |  battle NODE\n"
+        return "move FROM TO COUNT  |  battle NODE [DEFENDER_SEAT]\n"
                "recruit NODE  |  organize NODE  |  end to draw";
       }
       break;
     }
   }
-  if (view.viewer == Seat::two && view.worm) {
+  if (faction == Faction::worm) {
     if (view.turn->phase == Phase::init) {
       if (view.worm->refresh_pending)
         return "refresh INDEX ... (module indices in view)";
@@ -242,7 +249,7 @@ std::string command_panel(const PlayerView &view) {
                                ? "salvage CARD_ID"
                                : "hideout [INDEX ...]";
       return run_effects +
-             "worm-move NODE  |  scan  |  battle NODE  |  "
+             "worm-move NODE  |  scan  |  battle NODE [DEFENDER_SEAT]  |  "
              "terminate [PIECE]\n"
              "subroutine INDEX score|draw  |  aid INDEX CARD_ID "
              "[MODULE_ID]\n" +
@@ -251,7 +258,7 @@ std::string command_panel(const PlayerView &view) {
     if (view.worm->trim_required && view.hand.size() <= 5)
       return "trim-worm INDEX ... (module indices in view)";
   }
-  if (view.viewer == Seat::two && view.virus) {
+  if (faction == Faction::virus) {
     switch (view.turn->phase) {
     case Phase::init:
       return "raid NODE  |  raid FROM TO COUNT [battle]  |  convert NODE\n"
@@ -267,7 +274,7 @@ std::string command_panel(const PlayerView &view) {
   }
   if (view.turn->phase == Phase::sync)
     return view.hand.size() > 5 ? "discard CARD_ID (down to five)" : "end";
-  if (view.viewer == Seat::two && view.ibm_queue) {
+  if (faction == Faction::ibm && view.ibm_queue) {
     const auto &queue = *view.ibm_queue;
     if (queue.choosing_operator)
       return "operator NAME (choices in view)";
@@ -296,7 +303,7 @@ std::string command_panel(const PlayerView &view) {
           : std::string{};
   return run_effects + start +
          "use CARD_ID [NODE]  |  admin CARD_ID\n"
-         "march FROM TO COUNT [FROM TO COUNT]  |  battle NODE\n"
+         "march FROM TO COUNT [FROM TO COUNT]  |  battle NODE [DEFENDER_SEAT]\n"
          "build TYPE NODE [PAYMENT ...]  |  issue CARD_ID NODE  |  roll-out  | "
          " end";
 }
@@ -305,8 +312,10 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
   const auto index = node_index(printed.id);
   const auto &node = view.board[index];
   std::ostringstream row;
-  row << printed.name << ' ' << printed.suit.front() << ' ' << node.processes[0]
-      << '/' << node.processes[1] << "  ";
+  row << printed.name << ' ' << printed.suit.front() << ' ';
+  for (std::size_t seat = 0; seat < view.turn_order.count; ++seat)
+    row << (seat ? "/" : "") << node.processes[seat];
+  row << "  ";
   constexpr std::array types{"B", "M", "L", "W", "D", "I"};
   for (std::size_t slot = 0; slot < printed.expansion_slots; ++slot) {
     if (const auto *service = std::get_if<Service>(&node.slots[slot]))
@@ -386,8 +395,10 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
   constexpr int board_width = 42;
   std::ostringstream out;
   out << "SUDO  |  Seat " << seat_number(view.viewer) << "  |  Turn "
-      << seat_number(view.active) << "  |  Score " << view.scores[0] << '/'
-      << view.scores[1] << "  |  Rev " << view.revision;
+      << seat_number(view.active) << "  |  Score ";
+  for (std::size_t seat = 0; seat < view.turn_order.count; ++seat)
+    out << (seat ? "/" : "") << view.scores[seat];
+  out << "  |  Rev " << view.revision;
   if (view.winner)
     out << "  |  Seat " << seat_number(*view.winner) << " won.";
   else if (view.turn) {
@@ -400,7 +411,8 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
     out << "  |  Virus " << virus_suit_name(view.virus->target)
         << (view.virus->exposed ? "*" : "");
   const auto crash_dumps =
-      view.crash_dump_processes[0] + view.crash_dump_processes[1];
+      std::accumulate(view.crash_dump_processes.begin(),
+                      view.crash_dump_processes.end(), std::size_t{});
   if (crash_dumps)
     out << "  |  Crash Dumps " << crash_dumps;
   out << '\n'
@@ -421,7 +433,9 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
       out << ' ' << entries[entry];
     out << '\n';
   }
-  out << "B Build  M Mainframe  L License  W Update  H Host  * Used  R1/R2 "
+  out << "B Build  M Mainframe  L License  W Update  H Host  * Used  R1–R"
+      << view.turn_order.count
+      << " "
          "Rule";
   if (view.gnu)
     out << "  D Dist.  A Adopted";
@@ -458,7 +472,7 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
 }
 
 void run_terminal(const std::function<std::string(std::string_view)> &request,
-                  bool local) {
+                  std::size_t local_seats) {
   struct AlternateScreen {
     AlternateScreen() {
       std::cout << "\x1b[?1049h";
@@ -477,7 +491,9 @@ void run_terminal(const std::function<std::string(std::string_view)> &request,
     for (std::string line; std::getline(frame, line);)
       visible << fit(line, width) << '\n';
     paint(visible.str(), fit(status, width));
-    std::cout << (local ? "seat 1/2 to switch  |  " : "") << "> ";
+    if (local_seats)
+      std::cout << "seat 1-" << local_seats << " to switch  |  ";
+    std::cout << "> ";
     if (!std::getline(std::cin, input) || input == "quit")
       break;
     status.clear();
@@ -500,14 +516,18 @@ void run_local_terminal(MatchSession &match, const SaveMatch &save) {
   auto viewer = match.view_for(Seat::one).active;
   run_terminal(
       [&](std::string_view input) {
-        if (input == "seat 1" || input == "seat 2") {
-          viewer = input.back() == '1' ? Seat::one : Seat::two;
+        if (input.starts_with("seat ")) {
+          const auto seat =
+              parse_seat_number(input.substr(5), match.player_count());
+          if (!seat)
+            return std::string{"Choose a participating seat."};
+          viewer = *seat;
           return std::string{};
         }
         return handle_request(match, viewer, match.revision(), true, input,
                               save);
       },
-      true);
+      match.player_count());
 }
 
 bool configure_terminal_match(MatchConfiguration &configuration,

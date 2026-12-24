@@ -689,6 +689,9 @@ public:
   Revision revision() const {
     return revision_;
   }
+  std::size_t player_count() const {
+    return frames_[cursor_].state.turn_order.count;
+  }
   PlayerView view_for(Seat viewer) const;
   std::vector<LogEntry> log_for(Seat viewer) const;
 

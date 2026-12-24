@@ -51,6 +51,11 @@ FactionRoster legacy_roster(MatchMode mode) {
   return {};
 }
 
+std::string_view faction_name(Faction faction) {
+  constexpr std::array names{"Microsoft", "IBM", "GNU", "Worm", "Virus"};
+  return names.at(static_cast<std::size_t>(faction));
+}
+
 std::optional<Faction> StandardSetup::faction_for(Seat seat) const {
   return factions.at(seat_index(seat));
 }
@@ -202,9 +207,10 @@ std::string_view job_name(JobColumn job) {
   return names.at(static_cast<std::size_t>(job));
 }
 
-std::size_t process_reserve(const CampusBoard &board, Seat seat) {
+std::size_t process_reserve(const CampusBoard &board, Seat seat,
+                            Faction faction) {
   const auto index = seat_index(seat);
-  std::size_t reserve = seat == Seat::one ? 25 : 20;
+  std::size_t reserve = faction == Faction::microsoft ? 25 : 20;
   for (const auto &node : board)
     reserve -= node.processes[index];
   return reserve;

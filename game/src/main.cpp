@@ -198,8 +198,9 @@ int main(int argc, char **argv) {
 #endif
 #ifdef SUDO_GAME_NETWORK
       if (server_mode) {
-        const auto codes =
-            storage ? std::optional{storage->seat_codes()} : std::nullopt;
+        const auto players = match.player_count();
+        const auto codes = storage ? std::optional{storage->seat_codes(players)}
+                                   : std::nullopt;
         sudo_game::run_server(parse_number<std::uint16_t>(argv[2]), match, save,
                               codes, interactive_setup);
         return 0;

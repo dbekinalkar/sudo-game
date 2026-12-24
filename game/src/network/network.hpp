@@ -6,7 +6,7 @@
 
 namespace sudo_game {
 
-using SeatCodes = std::array<std::string, 2>;
+using SeatCodes = std::vector<std::string>;
 
 void run_server(std::uint16_t port, MatchSession &match, const SaveMatch &save,
                 const std::optional<SeatCodes> &codes = {}, bool lobby = false);

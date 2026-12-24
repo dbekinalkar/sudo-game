@@ -564,7 +564,7 @@ TEST_CASE("Standard Setup commits faction choices, pieces, and Root jobs") {
   const auto first = match.view_for(Seat::two);
   CHECK(first.standard->waiting == Seat::two);
   CHECK(first.board[node_index(NodeId::d3)].processes[0] == 0);
-  CHECK(process_reserve(first.board, Seat::one) == 14);
+  CHECK(process_reserve(first.board, Seat::one, Faction::microsoft) == 14);
   CHECK(first.standard->license_supply == 8);
   CHECK(first.standard->service_tracks ==
         std::array<std::size_t, 4>{5, 0, 5, 5});
@@ -583,7 +583,7 @@ TEST_CASE("Standard Setup commits faction choices, pieces, and Root jobs") {
   CHECK(ready.standard->service_tracks[static_cast<std::size_t>(
             ServiceType::mainframe)] == 6);
   CHECK(ready.board[node_index(NodeId::d3)].processes[1] == 6);
-  CHECK(process_reserve(ready.board, Seat::two) == 14);
+  CHECK(process_reserve(ready.board, Seat::two, Faction::ibm) == 14);
   CHECK(
       std::ranges::any_of(match.log_for(Seat::one), [](const LogEntry &entry) {
         return entry.phase == Phase::init;

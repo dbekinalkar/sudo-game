@@ -17,6 +17,7 @@ enum class Faction { microsoft, ibm, gnu, worm, virus };
 
 using FactionRoster = SeatArray<std::optional<Faction>>;
 FactionRoster legacy_roster(MatchMode mode);
+std::string_view faction_name(Faction faction);
 
 enum class IbmOperator { compiler, provisioning, strike, salvage };
 enum class JobColumn { recruit, move, battle, build };
@@ -65,6 +66,7 @@ struct StandardSetup {
 std::optional<IbmOperator> parse_operator(std::string_view name);
 std::string_view operator_name(IbmOperator system_operator);
 std::string_view job_name(JobColumn job);
-std::size_t process_reserve(const CampusBoard &board, Seat seat);
+std::size_t process_reserve(const CampusBoard &board, Seat seat,
+                            Faction faction);
 
 }  // namespace sudo_game

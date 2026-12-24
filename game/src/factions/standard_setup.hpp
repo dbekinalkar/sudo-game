@@ -13,6 +13,11 @@ enum class MatchMode {
   microsoft_worm,
   microsoft_virus
 };
+enum class Faction { microsoft, ibm, gnu, worm, virus };
+
+using FactionRoster = SeatArray<std::optional<Faction>>;
+FactionRoster legacy_roster(MatchMode mode);
+
 enum class IbmOperator { compiler, provisioning, strike, salvage };
 enum class JobColumn { recruit, move, battle, build };
 
@@ -37,6 +42,7 @@ using SetupCommand =
 
 struct StandardSetup {
   std::optional<Seat> waiting;
+  FactionRoster factions;
   std::optional<MicrosoftSetup> microsoft;
   std::optional<IbmSetup> ibm;
   bool gnu = false;
@@ -49,8 +55,10 @@ struct StandardSetup {
   std::array<std::size_t, campus_node_count> licenses{};
   bool operator==(const StandardSetup &) const = default;
 
+  std::optional<Faction> faction_for(Seat seat) const;
+  std::optional<Seat> seat_for(Faction faction) const;
   bool apply(Seat actor, const SetupCommand &command, CampusBoard &board,
-             const BoardMap &map);
+             const BoardMap &map, const SeatOrder &order, bool legacy_corners);
   void set_operator(IbmOperator system_operator);
 };
 

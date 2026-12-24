@@ -35,15 +35,70 @@ bool place_service(CampusBoard &board, NodeId node, Service service,
 
 }  // namespace
 
+FactionRoster legacy_roster(MatchMode mode) {
+  switch (mode) {
+  case MatchMode::prototype:
+    return {};
+  case MatchMode::standard:
+    return {Faction::microsoft, Faction::ibm};
+  case MatchMode::microsoft_gnu:
+    return {Faction::microsoft, Faction::gnu};
+  case MatchMode::microsoft_worm:
+    return {Faction::microsoft, Faction::worm};
+  case MatchMode::microsoft_virus:
+    return {Faction::microsoft, Faction::virus};
+  }
+  return {};
+}
+
+std::optional<Faction> StandardSetup::faction_for(Seat seat) const {
+  return factions.at(seat_index(seat));
+}
+
+std::optional<Seat> StandardSetup::seat_for(Faction faction) const {
+  const auto seat = std::ranges::find(factions, faction);
+  if (seat == factions.end())
+    return std::nullopt;
+  return static_cast<Seat>(seat - factions.begin());
+}
+
 bool StandardSetup::apply(Seat actor, const SetupCommand &command,
-                          CampusBoard &board, const BoardMap &map) {
+                          CampusBoard &board, const BoardMap &map,
+                          const SeatOrder &order, bool legacy_corners) {
   if (waiting != actor)
     return false;
+  const auto faction = faction_for(actor);
+  const auto player = seat_index(actor);
+  std::array homes{microsoft ? std::optional{microsoft->headquarters}
+                             : std::nullopt,
+                   ibm ? std::optional{ibm->home} : std::nullopt,
+                   virus ? std::optional{virus->home} : std::nullopt};
+  const auto open_corner = [&](NodeId node) {
+    return map.opposite_corner(node).has_value() &&
+           std::ranges::find(homes, node) == homes.end();
+  };
+  const auto preferred_corner = [&](NodeId node) {
+    if (!open_corner(node))
+      return false;
+    bool has_preferred = false;
+    for (const auto home : homes) {
+      if (home) {
+        const auto opposite = map.opposite_corner(*home);
+        if (opposite && open_corner(*opposite)) {
+          if (node == opposite)
+            return true;
+          has_preferred = true;
+        }
+      }
+    }
+    return !has_preferred;
+  };
   auto candidate = board;
   if (const auto *choice = std::get_if<MicrosoftSetup>(&command)) {
     const auto opposite = map.opposite_corner(choice->headquarters);
-    if (actor != Seat::one || microsoft || !opposite ||
-        (virus && virus->home != opposite))
+    if (faction != Faction::microsoft || microsoft || !opposite ||
+        (legacy_corners ? virus && virus->home != opposite
+                        : !open_corner(choice->headquarters)))
       return false;
     for (std::size_t index = 0; index < microsoft_services.size(); ++index) {
       const auto node = choice->services[index];
@@ -56,7 +111,7 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
     }
     for (const auto &node : map.nodes) {
       if (node.id != *opposite)
-        ++candidate[node_index(node.id)].processes[0];
+        ++candidate[node_index(node.id)].processes[player];
     }
     microsoft = *choice;
     for (const auto service : microsoft_services) {
@@ -64,21 +119,22 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
     }
   } else if (const auto *ibm_choice = std::get_if<IbmSetup>(&command)) {
     const auto index = static_cast<std::size_t>(ibm_choice->system_operator);
-    if (actor != Seat::two || ibm || gnu || worm || virus ||
-        index >= operator_jobs.size() ||
+    if (faction != Faction::ibm || ibm || index >= operator_jobs.size() ||
         !map.opposite_corner(ibm_choice->home) ||
-        (microsoft &&
-         map.opposite_corner(microsoft->headquarters) != ibm_choice->home) ||
+        (legacy_corners
+             ? microsoft && map.opposite_corner(microsoft->headquarters) !=
+                                ibm_choice->home
+             : !preferred_corner(ibm_choice->home)) ||
         !place_service(candidate, ibm_choice->home,
                        {actor, ServiceType::mainframe}, map)) {
       return false;
     }
-    candidate[node_index(ibm_choice->home)].processes[1] = 6;
+    candidate[node_index(ibm_choice->home)].processes[player] = 6;
     ibm = *ibm_choice;
     set_operator(ibm_choice->system_operator);
     service_tracks[static_cast<std::size_t>(ServiceType::mainframe)] = 6;
   } else if (const auto *choice = std::get_if<WormSetup>(&command)) {
-    if (actor != Seat::two || ibm || gnu || worm || virus ||
+    if (faction != Faction::worm || worm ||
         static_cast<std::size_t>(choice->profile) >
             static_cast<std::size_t>(WormProfile::ranger) ||
         static_cast<std::size_t>(choice->region) >=
@@ -87,30 +143,40 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
       return false;
     worm = true;
   } else if (const auto *choice = std::get_if<VirusSetup>(&command)) {
-    if (actor != Seat::two || ibm || gnu || worm || virus ||
+    if (faction != Faction::virus || virus ||
         !map.opposite_corner(choice->home) ||
         static_cast<std::size_t>(choice->target) >
             static_cast<std::size_t>(VirusSuit::network) ||
-        (microsoft &&
-         map.opposite_corner(microsoft->headquarters) != choice->home) ||
+        (legacy_corners
+             ? microsoft &&
+                   map.opposite_corner(microsoft->headquarters) != choice->home
+             : !preferred_corner(choice->home)) ||
         !place_service(candidate, choice->home,
                        {actor, ServiceType::infected_host}, map))
       return false;
-    candidate[node_index(choice->home)].processes[1] = 4;
+    candidate[node_index(choice->home)].processes[player] = 4;
     for (const auto &node : map.nodes) {
       if (map.link_is_open(choice->home, node.id))
-        candidate[node_index(node.id)].processes[1] = 1;
+        candidate[node_index(node.id)].processes[player] = 1;
     }
     virus = *choice;
   } else {
-    if (actor != Seat::two || ibm || gnu || worm || virus)
+    if (faction != Faction::gnu || gnu)
       return false;
     gnu = true;
   }
   board = candidate;
-  waiting = microsoft && (ibm || gnu || worm || virus)
+  const auto ready = [&](Seat seat) {
+    const auto assigned = faction_for(seat);
+    return (assigned == Faction::microsoft && microsoft) ||
+           (assigned == Faction::ibm && ibm) ||
+           (assigned == Faction::gnu && gnu) ||
+           (assigned == Faction::worm && worm) ||
+           (assigned == Faction::virus && virus);
+  };
+  waiting = std::ranges::all_of(order.participating(), ready)
                 ? std::nullopt
-                : std::optional{opponent(actor)};
+                : std::optional{order.next(actor)};
   return true;
 }
 

@@ -28,6 +28,42 @@ TEST_CASE("Node control considers every seat and honors faction priorities") {
   CHECK(node.ruler(priority, {}) == Seat::two);
 }
 
+TEST_CASE("Standard placement follows the assigned factions and seat order") {
+  const BoardMap map;
+  CampusBoard board{};
+  const SeatOrder order{{Seat::two, Seat::four, Seat::one, Seat::three}, 4};
+  StandardSetup setup;
+  setup.factions = {Faction::ibm, Faction::microsoft, Faction::gnu,
+                    Faction::virus};
+  setup.waiting = order.seats.front();
+  const auto place = [&](Seat seat, SetupCommand command) {
+    return setup.apply(seat, command, board, map, order, false);
+  };
+  const auto microsoft =
+      MicrosoftSetup{NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}};
+  const auto opposite = map.opposite_corner(microsoft.headquarters);
+  REQUIRE(opposite);
+  const auto other_corner = NodeId::a3;
+  REQUIRE((map.opposite_corner(other_corner) && other_corner != *opposite));
+
+  CHECK_FALSE(place(Seat::one, microsoft));
+  CHECK_FALSE(place(Seat::two, GnuSetup{}));
+  REQUIRE(place(Seat::two, microsoft));
+  CHECK(setup.seat_for(Faction::microsoft) == Seat::two);
+  CHECK(board[node_index(microsoft.headquarters)].processes[1] == 1);
+  CHECK(board[node_index(*opposite)].processes[1] == 0);
+  CHECK(setup.waiting == Seat::four);
+  CHECK_FALSE(place(Seat::four, VirusSetup{other_corner, VirusSuit::compute}));
+  REQUIRE(place(Seat::four, VirusSetup{*opposite, VirusSuit::compute}));
+  CHECK(board[node_index(*opposite)].processes[3] == 4);
+  CHECK_FALSE(place(Seat::one, IbmSetup{*opposite, IbmOperator::salvage}));
+  REQUIRE(place(Seat::one, IbmSetup{other_corner, IbmOperator::salvage}));
+  CHECK(board[node_index(other_corner)].processes[0] == 6);
+  CHECK(setup.waiting == Seat::three);
+  REQUIRE(place(Seat::three, GnuSetup{}));
+  CHECK_FALSE(setup.waiting);
+}
+
 TEST_CASE("Base deck setup is seeded and gives each seat a private hand") {
   const MatchSession match(42);
   const MatchSession repeated(42);

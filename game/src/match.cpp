@@ -3,6 +3,7 @@
 #include "random.hpp"
 
 #include <algorithm>
+#include <stdexcept>
 #include <utility>
 
 namespace sudo_game {
@@ -31,7 +32,8 @@ constexpr std::uint32_t worm_action_record_version = 20;
 constexpr std::uint32_t virus_record_version = 21;
 constexpr std::uint32_t backbone_record_version = 22;
 constexpr std::uint32_t fixed_maps_record_version = 23;
-constexpr std::uint32_t record_version = 24;
+constexpr std::uint32_t outage_record_version = 24;
+constexpr std::uint32_t record_version = 25;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -76,6 +78,36 @@ void MatchSession::Frame::draw(Seat actor) {
   state.hands[seat_index(actor)].push_back(card);
   events.push_back({EventKind::drew, actor, card, actor});
   refill_deck();
+}
+
+CommandStatus
+MatchSession::Frame::keep_starting_hand(Seat actor,
+                                        const KeepStartingHand &command) {
+  const auto index = seat_index(actor);
+  auto &hand = state.hands[index];
+  std::vector<CardId> kept;
+  std::vector<CardId> returned;
+  for (const auto card : hand) {
+    if (std::ranges::find(command.cards, card) != command.cards.end())
+      kept.push_back(card);
+    else
+      returned.push_back(card);
+  }
+  if (kept.size() != command.cards.size())
+    return CommandStatus::invalid_starting_hand;
+  hand = std::move(kept);
+  auto &choices = *state.starting_hands;
+  choices[index] = std::move(returned);
+  events.push_back(
+      {.kind = EventKind::starting_hand_kept, .actor = actor, .card = {}});
+  if (choices[0] && choices[1]) {
+    for (const auto &cards : choices)
+      state.deck.insert(state.deck.end(), cards->begin(), cards->end());
+    shuffle(state.deck, random);
+    state.starting_hands.reset();
+    start_turn();
+  }
+  return CommandStatus::accepted;
 }
 
 CommandStatus
@@ -907,12 +939,19 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
 
 MatchSession::MatchSession(std::uint32_t seed, MatchMode mode, MapKind map,
                            OutageLayout outage)
-    : MatchSession(seed, record_version, mode, map, outage) {
+    : MatchSession(seed, MatchConfiguration{mode, map, outage}) {
+}
+
+MatchSession::MatchSession(std::uint32_t seed, MatchConfiguration configuration)
+    : MatchSession(seed, record_version, configuration) {
 }
 
 MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
-                           MatchMode mode, MapKind map, OutageLayout outage)
-    : version_(version), seed_(seed), mode_(mode), map_(map), outage_(outage) {
+                           MatchConfiguration configuration)
+    : version_(version), seed_(seed), configuration_(configuration) {
+  const auto [mode, map, outage, advanced] = configuration;
+  if (advanced && mode == MatchMode::prototype)
+    throw std::invalid_argument("Advanced Setup needs a faction matchup.");
   Frame initial{{}, std::mt19937{seed}, {}, {}};
   const bool with_services = version >= infrastructure_record_version;
   initial.state.map = BoardMap(map, initial.random, outage);
@@ -923,6 +962,8 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
   }
   initial.state.active =
       bounded_draw(initial.random, 2) == 0 ? Seat::one : Seat::two;
+  if (advanced)
+    initial.state.starting_hands.emplace();
   if (mode != MatchMode::prototype) {
     initial.state.standard.emplace().waiting = initial.state.active;
     initial.state.faction_actions = version >= microsoft_record_version;
@@ -954,7 +995,8 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
   shuffle(initial.state.deck, initial.random);
   for (const auto seat :
        {initial.state.active, opponent(initial.state.active)}) {
-    for (std::size_t index = 0; index < starting_hand; ++index) {
+    for (std::size_t index = 0; index < (advanced ? 5 : starting_hand);
+         ++index) {
       initial.draw(seat);
     }
   }
@@ -993,6 +1035,10 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.module_market,
       state.compiled_modules,
       state.standard,
+      state.starting_hands && !state.standard->waiting
+          ? std::optional{std::array{(*state.starting_hands)[0].has_value(),
+                                     (*state.starting_hands)[1].has_value()}}
+          : std::nullopt,
       state.turn,
       state.ibm_queue ? std::optional{frames_[cursor_].view_ibm_queue()}
                       : std::nullopt,
@@ -1071,6 +1117,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::match_finished;
   }
   const auto *setup = std::get_if<SetupCommand>(&command);
+  const auto *keep = std::get_if<KeepStartingHand>(&command);
   const auto *open_link = std::get_if<OpenLink>(&command);
   const auto *admin = std::get_if<RunAsAdministrator>(&command);
   const auto *march = std::get_if<March>(&command);
@@ -1104,6 +1151,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       current.state.standard ? current.state.standard->waiting : std::nullopt;
   if (waiting && !setup)
     return CommandStatus::setup_required;
+  const bool choosing_hands = current.state.starting_hands && !waiting;
+  if (choosing_hands && !keep)
+    return CommandStatus::starting_hand_required;
+  if (keep && !choosing_hands)
+    return CommandStatus::wrong_phase;
   if (open_link && !current.state.turn)
     return CommandStatus::wrong_phase;
   if (setup && !waiting)
@@ -1148,6 +1200,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   if (waiting) {
     if (actor != *waiting)
       return CommandStatus::wrong_turn;
+  } else if (choosing_hands) {
+    if ((*current.state.starting_hands)[seat_index(actor)])
+      return CommandStatus::invalid_starting_hand;
   } else if (current.state.worm && current.state.worm->view.damage_required) {
     if (!worm_damage || actor != Seat::two)
       return CommandStatus::worm_damage_required;
@@ -1232,11 +1287,16 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       for (int source = 0; source < 3; ++source)
         next.draw_source();
     }
-    if (!state.standard->waiting && version_ >= phase_record_version) {
+    if (!state.standard->waiting && !state.starting_hands &&
+        version_ >= phase_record_version) {
       next.start_turn();
-    } else if (!state.standard->waiting) {
+    } else if (!state.standard->waiting && !state.starting_hands) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
+  } else if (keep) {
+    const auto status = next.keep_starting_hand(actor, *keep);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (open_link) {
     const auto status = next.open_link(actor, *open_link);
     if (status != CommandStatus::accepted)
@@ -1424,7 +1484,8 @@ CommandStatus MatchSession::redo(Revision expected) {
 }
 
 MatchRecord MatchSession::record() const {
-  MatchRecord result{version_, seed_, {}, cursor_, mode_, map_, outage_};
+  const auto [mode, map, outage, advanced] = configuration_;
+  MatchRecord result{version_, seed_, {}, cursor_, mode, map, outage, advanced};
   for (std::size_t index = 1; index < frames_.size(); ++index) {
     result.commands.push_back(*frames_[index].play);
   }
@@ -1456,6 +1517,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != virus_record_version &&
        record.version != backbone_record_version &&
        record.version != fixed_maps_record_version &&
+       record.version != outage_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||
@@ -1475,14 +1537,17 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
       (record.map != MapKind::campus && record.map != MapKind::backbone &&
        record.version < fixed_maps_record_version) ||
       (record.map == MapKind::outage &&
-       (record.version < record_version || !record.outage.valid())) ||
+       (record.version < outage_record_version || !record.outage.valid())) ||
       static_cast<std::size_t>(record.map) >
           static_cast<std::size_t>(MapKind::outage) ||
+      (record.advanced && (record.version < record_version ||
+                           record.mode == MatchMode::prototype)) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;
   }
-  MatchSession session{record.seed, record.version, record.mode, record.map,
-                       record.outage};
+  MatchSession session{record.seed, record.version,
+                       MatchConfiguration{record.mode, record.map,
+                                          record.outage, record.advanced}};
   for (const auto &play : record.commands) {
     if ((card_only && std::holds_alternative<MoveProcesses>(play.command)) ||
         (pre_battle &&

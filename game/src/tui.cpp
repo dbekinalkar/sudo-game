@@ -43,6 +43,11 @@ std::string command_panel(const PlayerView &view) {
                     ? "setup-microsoft HQ LICENSE BUILD UPDATE"
                     : "setup-ibm CORNER compiler|provisioning|strike|salvage");
   }
+  if (view.starting_hands_ready) {
+    return (*view.starting_hands_ready)[seat_index(view.viewer)]
+               ? "Waiting for the other seat to select a starting hand."
+               : "keep CARD_ID CARD_ID CARD_ID";
+  }
   if (view.gnu && !view.gnu->response_choices.empty()) {
     if (view.gnu->response_choices.size() > 1)
       return only(view.active,
@@ -366,9 +371,8 @@ void run_terminal(const std::function<std::string(std::string_view)> &request,
   }
 }
 
-void run_local_terminal(std::uint32_t seed, MatchMode mode, MapKind map,
-                        OutageLayout outage) {
-  MatchSession match(seed, mode, map, outage);
+void run_local_terminal(std::uint32_t seed, MatchConfiguration configuration) {
+  MatchSession match(seed, configuration);
   auto viewer = match.view_for(Seat::one).active;
   run_terminal(
       [&](std::string_view input) {

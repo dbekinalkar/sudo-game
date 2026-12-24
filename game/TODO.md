@@ -44,7 +44,8 @@ Work through one playable slice at a time. Check off a slice after its rule test
 - [ ] Add variant map topology and Advanced Setup, including drafting and private starting-hand choices.
   - [x] Move rules and rendering onto the selected map and add Backbone.
   - [x] Add the remaining variant maps and their two-seat rules.
-  - [ ] Add Advanced Setup drafting and private hand selection.
+  - [x] Add Advanced Setup with Standard faction placement and private hand selection.
+  - [ ] Add faction drafting once there are three eligible militant factions.
 - [ ] Add landmarks and complete hirelings. Schedule bots as their rules become available.
 - [ ] Add durable match records, reconnectable player seats, and an explicit multiplayer undo policy.
 - [ ] Defer browser play until after the native TUI and rules milestones.

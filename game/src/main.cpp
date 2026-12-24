@@ -26,7 +26,7 @@ template <typename Number> Number parse_number(std::string_view text) {
 }
 
 void usage() {
-  std::cout << "Usage (prefix local or server modes with --map "
+  std::cout << "Usage (optional --advanced and --map "
                "campus|backbone|switchboard|firewall|partition|outage):\n"
             << "  sudo_game [local [SEED]]\n"
             << "  sudo_game standard [SEED]\n";
@@ -56,6 +56,7 @@ int main(int argc, char **argv) {
   try {
     auto map = sudo_game::MapKind::campus;
     sudo_game::OutageLayout outage{};
+    bool advanced = false;
     while (argc > 1) {
       const std::string_view option = argv[1];
       if (option == "--map") {
@@ -69,6 +70,10 @@ int main(int argc, char **argv) {
         map = *selected;
         argv += 2;
         argc -= 2;
+      } else if (option == "--advanced") {
+        advanced = true;
+        ++argv;
+        --argc;
       } else if (option == "--outage") {
         if (argc < 5)
           throw std::invalid_argument(
@@ -89,7 +94,8 @@ int main(int argc, char **argv) {
       usage();
       return 0;
     }
-    auto scenario = sudo_game::MatchMode::prototype;
+    auto scenario = advanced ? sudo_game::MatchMode::standard
+                             : sudo_game::MatchMode::prototype;
     if (mode == "standard" || mode == "serve-standard" || mode == "tui")
       scenario = sudo_game::MatchMode::standard;
     else if (mode == "gnu" || mode == "serve-gnu" || mode == "tui-gnu")
@@ -98,6 +104,8 @@ int main(int argc, char **argv) {
       scenario = sudo_game::MatchMode::microsoft_worm;
     else if (mode == "virus" || mode == "serve-virus" || mode == "tui-virus")
       scenario = sudo_game::MatchMode::microsoft_virus;
+    const sudo_game::MatchConfiguration configuration{scenario, map, outage,
+                                                      advanced};
 #ifdef SUDO_GAME_TERMINAL
     if ((mode == "tui" || mode == "tui-gnu" || mode == "tui-worm" ||
          mode == "tui-virus") &&
@@ -105,7 +113,7 @@ int main(int argc, char **argv) {
       sudo_game::run_local_terminal(argc == 3
                                         ? parse_number<std::uint32_t>(argv[2])
                                         : std::random_device{}(),
-                                    scenario, map, outage);
+                                    configuration);
       return 0;
     }
 #endif
@@ -114,11 +122,11 @@ int main(int argc, char **argv) {
         argc <= 3) {
       std::cout << sudo_game::title() << ' ' << sudo_game::map_name(map)
                 << (scenario != sudo_game::MatchMode::prototype
-                        ? " Standard Setup\n"
+                        ? (advanced ? " Advanced Setup\n" : " Standard Setup\n")
                         : " prototype\n");
       sudo_game::run_local(argc == 3 ? parse_number<std::uint32_t>(argv[2])
                                      : std::random_device{}(),
-                           scenario, map, outage);
+                           configuration);
       return 0;
     }
 #ifdef SUDO_GAME_NETWORK
@@ -128,7 +136,7 @@ int main(int argc, char **argv) {
       sudo_game::run_server(parse_number<std::uint16_t>(argv[2]),
                             argc == 4 ? parse_number<std::uint32_t>(argv[3])
                                       : std::random_device{}(),
-                            scenario, map, outage);
+                            configuration);
       return 0;
     }
     if ((mode == "connect" || mode == "connect-tui") && argc == 3) {

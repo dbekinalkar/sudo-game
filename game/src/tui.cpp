@@ -373,6 +373,10 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
   if (view.virus && view.standard->virus)
     out << "  |  Virus " << virus_suit_name(view.virus->target)
         << (view.virus->exposed ? "*" : "");
+  const auto crash_dumps =
+      view.crash_dump_processes[0] + view.crash_dump_processes[1];
+  if (crash_dumps)
+    out << "  |  Crash Dumps " << crash_dumps;
   out << '\n'
       << std::left << std::setw(board_width) << "BOARD  (processes by seat)"
       << " | LOG  (your seat)\n";

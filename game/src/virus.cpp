@@ -30,6 +30,9 @@ std::string_view virus_suit_name(VirusSuit suit) {
 }
 
 void MatchSession::Frame::discard_card(CardId card) {
+  if (const auto effect = card_by_id(card).effect;
+      effect && effect->effect == Effect::crash_dumps)
+    state.crash_dump_processes.fill(0);
   if (state.virus)
     state.virus->log.push_back(card);
   else
@@ -69,7 +72,8 @@ void MatchSession::Frame::return_virus_reveals() {
 }
 
 std::size_t MatchSession::Frame::virus_reserve() const {
-  auto reserve = std::size_t{25} - state.virus->samples;
+  auto reserve =
+      std::size_t{25} - state.virus->samples - state.crash_dump_processes[1];
   for (const auto &node : state.board)
     reserve -= node.processes[1];
   return reserve;
@@ -258,7 +262,7 @@ CommandStatus MatchSession::Frame::virus_convert(const VirusConvert &command) {
                     .card = {},
                     .battle_node = command.node,
                     .amount = 1});
-  queue_restore(command.node, 1);
+  queue_restore(command.node, 1, {}, true);
   return CommandStatus::accepted;
 }
 

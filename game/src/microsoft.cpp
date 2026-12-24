@@ -144,9 +144,8 @@ CommandStatus MatchSession::Frame::roll_out(Seat actor,
                                             const RollOut &command) {
   if (state.turn->rolled_out)
     return CommandStatus::invalid_roll_out;
-  const auto plan =
-      placement_plan(state.board, ServiceType::windows_update,
-                     process_reserve(state.board, actor), command.nodes);
+  const auto plan = placement_plan(state.board, ServiceType::windows_update,
+                                   available_processes(actor), command.nodes);
   if (!plan)
     return CommandStatus::invalid_roll_out;
   for (std::size_t index = 0; index < plan->size(); ++index) {
@@ -188,11 +187,14 @@ bool MatchSession::Frame::place_init_licenses(
 
 bool MatchSession::Frame::queue_restore(
     NodeId node, std::size_t count,
-    std::optional<InterruptContinuation> continuation) {
+    std::optional<InterruptContinuation> continuation, bool was_replaced) {
   if (!state.faction_actions || state.winner || count == 0 ||
-      !state.standard->microsoft || state.standard->headquarters_destroyed)
+      !state.standard->microsoft || state.standard->headquarters_destroyed) {
+    if (!was_replaced)
+      collect_crash_dump(Seat::one, count);
     return false;
-  state.restore = PendingRestore{{node, count}, continuation};
+  }
+  state.restore = PendingRestore{{node, count}, continuation, was_replaced};
   return true;
 }
 
@@ -217,7 +219,8 @@ CommandStatus MatchSession::Frame::restore(const RestoreResponse &response) {
                       .amount = pending.prompt.count});
     hand.erase(card);
     refill_deck();
-  }
+  } else if (!pending.was_replaced)
+    collect_crash_dump(Seat::one, pending.prompt.count);
   state.restore.reset();
   if (pending.continuation)
     finish_interrupt(*pending.continuation);

@@ -81,6 +81,7 @@ enum class Effect {
   exception_handler,
   dynamic_linking,
   privilege_claim,
+  crash_dumps,
   pending,
 };
 

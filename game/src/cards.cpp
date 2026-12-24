@@ -186,7 +186,7 @@ constexpr std::array extensions_definitions{
                    1,
                    false,
                    {},
-                   EffectRecipe{Effect::pending, {"Network", "Network"}}},
+                   EffectRecipe{Effect::crash_dumps, {"Network", "Network"}}},
     CardDefinition{"Privilege Escalation",
                    "Root",
                    1,

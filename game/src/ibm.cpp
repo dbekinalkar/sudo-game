@@ -67,7 +67,7 @@ bool MatchSession::Frame::can_place_outside_hq(NodeId id) const {
 std::vector<NodeId> MatchSession::Frame::cold_start_nodes() const {
   const auto track = static_cast<std::size_t>(ServiceType::mainframe);
   if (state.standard->service_tracks[track] == 0 ||
-      process_reserve(state.board, Seat::two) < 3 ||
+      available_processes(Seat::two) < 3 ||
       std::ranges::any_of(state.board, has_mainframe))
     return {};
 
@@ -163,7 +163,7 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
     switch (*column) {
     case JobColumn::recruit:
       return can_place_outside_hq(id) && has_mainframe(node) &&
-             process_reserve(state.board, Seat::two) >= recruit_count;
+             available_processes(Seat::two) >= recruit_count;
     case JobColumn::battle:
       return can_start_battle(Seat::two, id);
     case JobColumn::build:

@@ -400,17 +400,19 @@ void MatchSession::Frame::advance_damage() {
       state.storage_hub = PendingStorageHub{
           {id, *hub, responder, {microsoft_losses, eligible_rivals}},
           microsoft_losses,
+          rival_losses,
           virus_samples,
           resolved.continuation};
       return;
     }
   }
-  finish_battle_losses(id, microsoft_losses, virus_samples,
+  finish_battle_losses(id, microsoft_losses, rival_losses, virus_samples,
                        resolved.continuation);
 }
 
 void MatchSession::Frame::finish_battle_losses(
-    NodeId node, std::size_t microsoft_losses, std::size_t virus_samples,
+    NodeId node, std::size_t microsoft_losses, std::size_t rival_losses,
+    std::size_t virus_samples,
     std::optional<InterruptContinuation> continuation) {
   if (virus_samples) {
     state.virus->samples += virus_samples;
@@ -419,6 +421,7 @@ void MatchSession::Frame::finish_battle_losses(
                       .card = {},
                       .amount = virus_samples});
   }
+  collect_crash_dump(Seat::two, rival_losses - virus_samples);
   if (!queue_restore(node, microsoft_losses, continuation) && continuation)
     finish_interrupt(*continuation);
 }
@@ -447,8 +450,10 @@ MatchSession::Frame::choose_storage_hub(Seat actor,
                       .landmark = LandmarkKind::storage_hub});
     if (actor == Seat::one)
       pending.microsoft_losses = 0;
-    else
+    else {
+      pending.rival_losses = 0;
       pending.virus_samples = 0;
+    }
   }
   count = 0;
   if (pending.prompt.counts[seat_index(opponent(actor))]) {
@@ -457,7 +462,8 @@ MatchSession::Frame::choose_storage_hub(Seat actor,
     const auto resolved = pending;
     state.storage_hub.reset();
     finish_battle_losses(resolved.prompt.from, resolved.microsoft_losses,
-                         resolved.virus_samples, resolved.continuation);
+                         resolved.rival_losses, resolved.virus_samples,
+                         resolved.continuation);
   }
   return CommandStatus::accepted;
 }

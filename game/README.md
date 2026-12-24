@@ -122,6 +122,8 @@ Use `link-module EFFECT_ID MODULE_INDEX move FROM TO COUNT` or `link-module EFFE
 
 Privilege Claim discards at the end of Sync. Two-seat setup removes Monopoly cards, so there is none to take.
 
+Crash Dumps holds removed processes from either seat that would otherwise return to supply. At the start of the card owner's Init, it scores one point per five held processes and releases all held processes.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

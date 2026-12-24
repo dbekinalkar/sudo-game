@@ -50,13 +50,20 @@ std::string render_view(const PlayerView &view) {
             : view.worm  ? "Worm"
             : view.virus ? "Virus"
                          : "IBM")
-        << "): " << process_reserve(view.board, Seat::one) - restoring << " / "
+        << "): "
+        << process_reserve(view.board, Seat::one) - restoring -
+               view.crash_dump_processes[0]
+        << " / "
         << (view.gnu    ? std::to_string(view.gnu->reserve)
             : view.worm ? "-"
             : view.virus
                 ? std::to_string(view.virus->reserve)
-                : std::to_string(process_reserve(view.board, Seat::two)))
+                : std::to_string(process_reserve(view.board, Seat::two) -
+                                 view.crash_dump_processes[1]))
         << '\n';
+    if (view.crash_dump_processes[0] || view.crash_dump_processes[1])
+      out << "Crash Dumps (processes by seat): " << view.crash_dump_processes[0]
+          << " / " << view.crash_dump_processes[1] << '\n';
     if (setup.waiting && !view.landmark_setup) {
       out << "Standard setup | Waiting for seat " << seat_number(*setup.waiting)
           << (*setup.waiting == Seat::one ? " (Microsoft)\n"
@@ -844,6 +851,8 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
       write_card(out, *entry.card);
       if (entry.module)
         out << " by exhausting " << module_name(*entry.module);
+      if (entry.amount)
+        out << " and scored " << entry.amount;
       break;
     case EventKind::private_card:
       out << "Private card: ";
@@ -939,6 +948,10 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
       } else {
         out << " revealed their hand for Build Automation";
       }
+      break;
+    case EventKind::crash_dump_collected:
+      out << "Crash Dumps held " << entry.amount << " process(es) from seat "
+          << seat_number(*entry.actor);
       break;
     case EventKind::interrupt_recovered:
       out << "Seat " << seat_number(*entry.actor) << " recovered ";

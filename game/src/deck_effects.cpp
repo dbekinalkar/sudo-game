@@ -91,7 +91,7 @@ MatchSession::Frame::hijack_process(Seat actor, const HijackProcess &command) {
                     .card = command.payment,
                     .battle_node = command.node});
   if (actor == Seat::two)
-    queue_restore(command.node, 1);
+    queue_restore(command.node, 1, {}, true);
   return CommandStatus::accepted;
 }
 
@@ -241,6 +241,30 @@ void MatchSession::Frame::resolve_privilege_claim(Seat actor) {
   refill_deck();
 }
 
+void MatchSession::Frame::collect_crash_dump(Seat owner, std::size_t count) {
+  if (!count || (!has_effect(Seat::one, Effect::crash_dumps) &&
+                 !has_effect(Seat::two, Effect::crash_dumps)))
+    return;
+  state.crash_dump_processes[seat_index(owner)] += count;
+  events.push_back({.kind = EventKind::crash_dump_collected,
+                    .actor = owner,
+                    .card = {},
+                    .amount = count});
+}
+
+void MatchSession::Frame::resolve_crash_dumps(Seat actor, CardId card) {
+  const auto total =
+      state.crash_dump_processes[0] + state.crash_dump_processes[1];
+  ProcessCounts points{};
+  points[seat_index(actor)] = total / 5;
+  events.push_back({.kind = EventKind::effect_used,
+                    .actor = actor,
+                    .card = card,
+                    .amount = points[seat_index(actor)]});
+  state.crash_dump_processes.fill(0);
+  score(points);
+}
+
 void MatchSession::Frame::offer_init_effects() {
   auto &turn = *state.turn;
   if (turn.init_effects.size() == 1) {
@@ -261,6 +285,12 @@ MatchSession::Frame::select_init_effect(const SelectInitEffect &command) {
   if (effect == Effect::backbone_telemetry) {
     resolve_backbone_telemetry();
     offer_init_effects();
+  } else if (effect == Effect::crash_dumps) {
+    resolve_crash_dumps(state.active, command.card);
+    if (state.winner)
+      turn.init_effects.clear();
+    else
+      offer_init_effects();
   } else {
     turn.phase_offer = effect;
   }

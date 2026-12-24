@@ -47,7 +47,8 @@ constexpr std::uint32_t before_roll_record_version = 35;
 constexpr std::uint32_t exception_handler_record_version = 36;
 constexpr std::uint32_t dynamic_linking_record_version = 37;
 constexpr std::uint32_t privilege_claim_record_version = 38;
-constexpr std::uint32_t record_version = privilege_claim_record_version;
+constexpr std::uint32_t crash_dumps_record_version = 39;
+constexpr std::uint32_t record_version = crash_dumps_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -481,7 +482,7 @@ void MatchSession::Frame::start_turn() {
     if (effect == Effect::data_synchronization || effect == Effect::zero_day ||
         effect == Effect::data_broker || effect == Effect::virtual_lan ||
         effect == Effect::backbone_telemetry ||
-        effect == Effect::build_automation)
+        effect == Effect::build_automation || effect == Effect::crash_dumps)
       state.turn->init_effects.push_back(card);
   }
   offer_init_effects();
@@ -904,6 +905,10 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       break;
     case Effect::privilege_claim:
       if (state.record_version < privilege_claim_record_version)
+        return CommandStatus::invalid_effect;
+      break;
+    case Effect::crash_dumps:
+      if (state.record_version < crash_dumps_record_version)
         return CommandStatus::invalid_effect;
       break;
     case Effect::zero_day:
@@ -1353,6 +1358,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.before_roll ? std::optional{state.before_roll->prompt}
                         : std::nullopt,
       state.exhausted_modules,
+      state.crash_dump_processes,
   };
   for (const auto &node : state.map.nodes)
     view.rulers[node_index(node.id)] = frames_[cursor_].ruler_at(node.id);
@@ -1941,6 +1947,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != before_roll_record_version &&
        record.version != exception_handler_record_version &&
        record.version != dynamic_linking_record_version &&
+       record.version != privilege_claim_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

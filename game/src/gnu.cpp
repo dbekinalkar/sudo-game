@@ -56,7 +56,8 @@ std::size_t MatchSession::Frame::gnu_distributions_on_board() const {
 
 std::size_t MatchSession::Frame::gnu_reserve() const {
   constexpr std::size_t gnu_supply = 10;
-  auto reserve = gnu_supply - state.gnu->maintainers;
+  auto reserve =
+      gnu_supply - state.gnu->maintainers - state.crash_dump_processes[1];
   for (const auto &node : state.board)
     reserve -= node.processes[1];
   return reserve;

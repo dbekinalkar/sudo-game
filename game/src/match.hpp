@@ -487,6 +487,7 @@ enum class EventKind {
   package_gifted,
   process_hijacked,
   hand_revealed,
+  crash_dump_collected,
 };
 
 struct IbmJobView {
@@ -581,6 +582,7 @@ struct PlayerView {
   std::array<std::optional<Seat>, campus_node_count> rulers;
   std::optional<BeforeRollPrompt> before_roll;
   std::array<ModuleCounts, 2> exhausted_modules;
+  ProcessCounts crash_dump_processes;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -645,11 +647,13 @@ private:
   struct PendingRestore {
     RestorePrompt prompt;
     std::optional<InterruptContinuation> continuation;
+    bool was_replaced = false;
   };
 
   struct PendingStorageHub {
     StorageHubPrompt prompt;
     std::size_t microsoft_losses;
+    std::size_t rival_losses;
     std::size_t virus_samples;
     std::optional<InterruptContinuation> continuation;
   };
@@ -755,6 +759,7 @@ private:
     ModuleCounts module_market{};
     std::array<ModuleCounts, 2> compiled_modules{};
     std::array<ModuleCounts, 2> exhausted_modules{};
+    ProcessCounts crash_dump_processes{};
     std::array<std::vector<CardId>, 2> play_areas;
     std::array<std::vector<CardId>, 2> used_effects;
     std::optional<StandardSetup> standard;
@@ -838,7 +843,7 @@ private:
                                      const ChooseStorageHub &command);
     void
     finish_battle_losses(NodeId node, std::size_t microsoft_losses,
-                         std::size_t virus_samples,
+                         std::size_t rival_losses, std::size_t virus_samples,
                          std::optional<InterruptContinuation> continuation);
     void discard_card(CardId card);
     void draw_source();
@@ -939,6 +944,8 @@ private:
     bool can_compile_automatically(Seat actor) const;
     void finish_build_automation(Seat actor);
     void resolve_privilege_claim(Seat actor);
+    void collect_crash_dump(Seat owner, std::size_t count);
+    void resolve_crash_dumps(Seat actor, CardId card);
     CommandStatus compile_immediate_choice(Seat actor, const Card &card,
                                            const CompileChoice &choice);
     CommandStatus hijack_process(Seat actor, const HijackProcess &command);
@@ -961,7 +968,8 @@ private:
     bool place_init_licenses(const PlaceInitLicenses &command);
     CommandStatus roll_out(Seat actor, const RollOut &command);
     bool queue_restore(NodeId node, std::size_t count,
-                       std::optional<InterruptContinuation> continuation = {});
+                       std::optional<InterruptContinuation> continuation = {},
+                       bool was_replaced = false);
     void finish_interrupt(const InterruptContinuation &continuation);
     CommandStatus restore(const RestoreResponse &response);
     void resolve_node_failure(Seat actor, CardId card, std::string_view suit);

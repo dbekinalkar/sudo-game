@@ -80,6 +80,7 @@ enum class Effect {
   rapid_deployment,
   exception_handler,
   dynamic_linking,
+  privilege_claim,
   pending,
 };
 

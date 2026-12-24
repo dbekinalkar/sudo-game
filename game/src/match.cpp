@@ -46,7 +46,8 @@ constexpr std::uint32_t aggressive_record_version = 34;
 constexpr std::uint32_t before_roll_record_version = 35;
 constexpr std::uint32_t exception_handler_record_version = 36;
 constexpr std::uint32_t dynamic_linking_record_version = 37;
-constexpr std::uint32_t record_version = dynamic_linking_record_version;
+constexpr std::uint32_t privilege_claim_record_version = 38;
+constexpr std::uint32_t record_version = privilege_claim_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -713,6 +714,7 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
     }
     if (state.hands[seat_index(state.active)].size() > hand_limit)
       return CommandStatus::hand_limit;
+    resolve_privilege_claim(state.active);
     if (state.map.relay && ruler_at(*state.map.relay) == state.active) {
       std::array<std::size_t, 2> points{};
       points[seat_index(state.active)] = 1;
@@ -898,6 +900,10 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       break;
     case Effect::dynamic_linking:
       if (state.record_version < dynamic_linking_record_version)
+        return CommandStatus::invalid_effect;
+      break;
+    case Effect::privilege_claim:
+      if (state.record_version < privilege_claim_record_version)
         return CommandStatus::invalid_effect;
       break;
     case Effect::zero_day:
@@ -1934,6 +1940,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != aggressive_record_version &&
        record.version != before_roll_record_version &&
        record.version != exception_handler_record_version &&
+       record.version != dynamic_linking_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

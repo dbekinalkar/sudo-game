@@ -169,13 +169,16 @@ MatchSession::Frame::check_virus_phase(const Command &command) const {
   return CommandStatus::wrong_phase;
 }
 
-CommandStatus MatchSession::Frame::virus_action(const VirusAction &command) {
+CommandStatus MatchSession::Frame::virus_action(const VirusAction &command,
+                                                std::optional<Seat> target) {
+  if (const auto *raid = std::get_if<VirusRaid>(&command))
+    return virus_raid(*raid, target);
+  if (const auto *convert = std::get_if<VirusConvert>(&command))
+    return virus_convert(*convert, target);
+  if (target)
+    return CommandStatus::invalid_target;
   if (const auto *action = std::get_if<VirusRun>(&command))
     return virus_run(*action);
-  if (const auto *raid = std::get_if<VirusRaid>(&command))
-    return virus_raid(*raid);
-  if (const auto *convert = std::get_if<VirusConvert>(&command))
-    return virus_convert(*convert);
   return virus_replace(std::get<VirusReplace>(command));
 }
 
@@ -239,13 +242,15 @@ CommandStatus MatchSession::Frame::virus_run(const VirusRun &command) {
   return CommandStatus::accepted;
 }
 
-CommandStatus MatchSession::Frame::virus_raid(const VirusRaid &command) {
+CommandStatus MatchSession::Frame::virus_raid(const VirusRaid &command,
+                                              std::optional<Seat> defender) {
   const auto virus_seat = state.standard->seat_for(Faction::virus).value();
   auto &virus = *state.virus;
   const auto cost = virus.exposed ? 1U : 2U;
   if (node_index(command.source) >= state.board.size() ||
       state.map.node(command.source).suit != virus_suit_name(virus.target) ||
-      virus.samples < cost || (!command.move && !command.battle))
+      virus.samples < cost || (!command.move && !command.battle) ||
+      (defender && !command.battle))
     return CommandStatus::invalid_virus_action;
   auto target = command.source;
   if (command.move) {
@@ -255,18 +260,21 @@ CommandStatus MatchSession::Frame::virus_raid(const VirusRaid &command) {
     target = command.move->to;
   }
   if (command.battle) {
-    if (!can_start_battle(virus_seat, target))
+    if (!can_start_battle(virus_seat, target, defender))
       return CommandStatus::invalid_virus_action;
-    if (!state.movement_effects.empty())
+    if (!state.movement_effects.empty()) {
       state.movement_effects.back().continuation = StartBattle{target};
-    else
-      start_battle(virus_seat, target);
+      state.movement_effects.back().continuation_target = defender;
+    } else {
+      start_battle(virus_seat, target, defender);
+    }
   }
   virus.samples -= cost;
   return CommandStatus::accepted;
 }
 
-CommandStatus MatchSession::Frame::virus_convert(const VirusConvert &command) {
+CommandStatus MatchSession::Frame::virus_convert(const VirusConvert &command,
+                                                 std::optional<Seat> target) {
   const auto virus_seat = state.standard->seat_for(Faction::virus).value();
   auto &virus = *state.virus;
   const auto cost = virus.exposed ? 1U : 2U;
@@ -277,7 +285,8 @@ CommandStatus MatchSession::Frame::virus_convert(const VirusConvert &command) {
   auto &node = state.board[node_index(command.node)];
   std::optional<Seat> victim;
   for (const auto seat : state.turn_order.participating()) {
-    if (seat == virus_seat || node.processes[seat_index(seat)] == 0)
+    if (seat == virus_seat || (target && target != seat) ||
+        node.processes[seat_index(seat)] == 0)
       continue;
     if (victim)
       return CommandStatus::invalid_virus_action;

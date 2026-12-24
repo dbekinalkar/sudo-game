@@ -113,6 +113,7 @@ FIELDS(TakeMonopoly, v.card, v.payment)
 FIELDS(ActivateMonopoly, v.card, v.partner)
 FIELDS(ClaimMonopoly, v.card, v.activate)
 FIELDS(DraftFaction, v.faction)
+FIELDS(TargetedAction, v.target, v.action)
 #undef FIELDS
 
 template <bool Reading> class RecordStream {

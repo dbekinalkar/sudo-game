@@ -176,7 +176,7 @@ bool MatchSession::Frame::place_init_licenses(
     standard.licenses[index] += count;
     standard.license_supply -= count;
     events.push_back({.kind = EventKind::init_licenses_placed,
-                      .actor = Seat::one,
+                      .actor = state.active,
                       .card = {},
                       .battle_node = static_cast<NodeId>(index),
                       .amount = count});

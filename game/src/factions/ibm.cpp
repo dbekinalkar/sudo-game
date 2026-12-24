@@ -142,11 +142,14 @@ CommandStatus MatchSession::Frame::submit_job(const SubmitIbmJob &command) {
   return CommandStatus::accepted;
 }
 
-CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
+CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command,
+                                           std::optional<Seat> target) {
   const auto ibm = state.standard->seat_for(Faction::ibm).value();
   const auto column = next_job_column();
   if (!column)
     return CommandStatus::invalid_job;
+  if (target && column != JobColumn::battle)
+    return CommandStatus::invalid_target;
   auto &jobs = state.ibm_queue->columns[column_index(*column)];
   if (command.index >= jobs.size() || jobs[command.index].ran)
     return CommandStatus::invalid_job;
@@ -169,7 +172,9 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
       return can_place_outside_hq(id) && has_mainframe(node) &&
              available_processes(ibm) >= recruit_count;
     case JobColumn::battle:
-      return can_start_battle(ibm, id);
+      return std::ranges::any_of(
+          state.turn_order.participating(),
+          [&](Seat seat) { return can_start_battle(ibm, id, seat); });
     case JobColumn::build:
       return mainframes > 0 && can_place_outside_hq(id) && rules_at(ibm, id) &&
              !has_mainframe(node) &&
@@ -204,7 +209,8 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
     const auto id = *command.node;
     auto &node = state.board[node_index(id)];
     if (*column == JobColumn::battle) {
-      start_battle(ibm, id);
+      if (start_battle(ibm, id, target) != CommandStatus::accepted)
+        return CommandStatus::invalid_job;
     } else if (*column == JobColumn::recruit) {
       node.processes[seat_index(ibm)] += recruit_count;
       events.push_back({.kind = EventKind::processes_recruited,

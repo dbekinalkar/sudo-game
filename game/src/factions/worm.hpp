@@ -39,6 +39,7 @@ struct WormView {
   bool refresh_pending;
   bool hopped;
   WormTrust trust = WormTrust::neutral;
+  SeatArray<WormTrust> relationships{};
   std::size_t damage_required = 0;
   std::size_t trim_required = 0;
   bool operator==(const WormView &) const = default;

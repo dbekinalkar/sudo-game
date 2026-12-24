@@ -22,7 +22,7 @@ MatchSession::Frame::prepare_modifiers(Seat actor,
     const auto &use = *modifiers.abstraction;
     const auto target = static_cast<std::size_t>(use.suit);
     const bool in_repo =
-        actor == Seat::two && state.gnu &&
+        state.faction_for(actor) == Faction::gnu && state.gnu &&
         std::ranges::find(state.gnu->repo, use.card) != state.gnu->repo.end();
     if (target >= action_suits.size() || state.used_abstraction[index] ||
         !compiled(use.effect, Effect::abstraction) ||
@@ -83,7 +83,8 @@ MatchSession::Frame::compile_immediate_choice(Seat actor, const Card &card,
   if (card.effect->effect == Effect::process_fork) {
     const auto *node = std::get_if<NodeId>(&choice);
     if (!node || !faction_present(actor, *node) ||
-        (actor != Seat::one && !can_place_outside_hq(*node)))
+        (state.faction_for(actor) != Faction::microsoft &&
+         !can_place_outside_hq(*node)))
       return CommandStatus::invalid_effect;
     const auto count = std::min<std::size_t>(2, available_processes(actor));
     state.board[node_index(*node)].processes[index] += count;
@@ -137,7 +138,8 @@ MatchSession::Frame::hijack_process(Seat actor, const HijackProcess &command) {
       card_by_id(command.effect).effect->effect != Effect::process_hijacking ||
       std::ranges::find(used, command.effect) != used.end() ||
       available_processes(actor) == 0 ||
-      (actor == Seat::two && !can_place_outside_hq(command.node)))
+      (state.faction_for(actor) != Faction::microsoft &&
+       !can_place_outside_hq(command.node)))
     return CommandStatus::invalid_effect;
   auto &processes = state.board[node_index(command.node)].processes;
   if (processes[rival] == 0)
@@ -160,7 +162,7 @@ MatchSession::Frame::hijack_process(Seat actor, const HijackProcess &command) {
                     .actor = actor,
                     .card = command.payment,
                     .battle_node = command.node});
-  if (actor == Seat::two)
+  if (state.faction_for(opponent(actor)) == Faction::microsoft)
     queue_restore(command.node, 1, {}, true);
   return CommandStatus::accepted;
 }
@@ -230,18 +232,20 @@ MatchSession::Frame::use_dynamic_linking(Seat actor,
   return take_card_action(actor, command.action);
 }
 
-CommandStatus MatchSession::Frame::take_card_action(Seat actor,
-                                                    const CardAction &action) {
+CommandStatus
+MatchSession::Frame::take_card_action(Seat actor, const CardAction &action,
+                                      std::optional<Seat> target) {
   if (const auto *movement = std::get_if<MoveProcesses>(&action))
     return move_for_effect(actor, *movement);
-  if (state.worm && actor == Seat::two && !exhaust_worm(Module::exploit))
+  if (state.faction_for(actor) == Faction::worm &&
+      !exhaust_worm(Module::exploit))
     return CommandStatus::invalid_worm_action;
-  return start_battle(actor, std::get<StartBattle>(action).node);
+  return start_battle(actor, std::get<StartBattle>(action).node, target);
 }
 
 CommandStatus
 MatchSession::Frame::move_for_effect(Seat actor, const MoveProcesses &command) {
-  if (!state.worm || actor != Seat::two)
+  if (!state.worm || state.faction_for(actor) != Faction::worm)
     return move(actor, command);
   if (command.count != 1 || command.shuttle || !worm_at(command.from) ||
       node_index(command.to) >= state.board.size())
@@ -251,11 +255,12 @@ MatchSession::Frame::move_for_effect(Seat actor, const MoveProcesses &command) {
 
 CommandStatus
 MatchSession::Frame::continue_card_action(Seat actor, const CardAction &action,
-                                          std::optional<NodeId> override_node) {
+                                          std::optional<NodeId> override_node,
+                                          std::optional<Seat> target) {
   const auto previous_actor = std::exchange(modifier_actor, actor);
   const auto previous_node = std::exchange(sudo_node, override_node);
   const auto previous_use = sudo_used;
-  const auto status = take_card_action(actor, action);
+  const auto status = take_card_action(actor, action, target);
   modifier_actor = previous_actor;
   sudo_node = previous_node;
   sudo_used = previous_use;
@@ -271,7 +276,8 @@ bool MatchSession::Frame::can_compile_automatically(Seat actor) const {
       const auto node =
           std::ranges::find_if(state.map.nodes, [&](const CampusNode &item) {
             return faction_present(actor, item.id) &&
-                   (actor == Seat::one || can_place_outside_hq(item.id));
+                   (state.faction_for(actor) == Faction::microsoft ||
+                    can_place_outside_hq(item.id));
           });
       if (node == state.map.nodes.end())
         continue;
@@ -421,7 +427,7 @@ bool MatchSession::Frame::battle_responses_pending() const {
 bool MatchSession::Frame::can_take_battle(Seat attacker, NodeId node) const {
   if (!can_start_battle(attacker, node))
     return false;
-  return attacker != Seat::two || !state.worm ||
+  return state.faction_for(attacker) != Faction::worm || !state.worm ||
          std::ranges::any_of(state.worm->view.modules,
                              [](const WormModule &module) {
                                return module.type == Module::exploit &&
@@ -502,8 +508,9 @@ void MatchSession::Frame::advance_movement_effects() {
     const auto completed = std::move(pending);
     state.movement_effects.pop_back();
     if (completed.continuation &&
-        continue_card_action(actor, *completed.continuation,
-                             completed.sudo_node) != CommandStatus::accepted) {
+        continue_card_action(
+            actor, *completed.continuation, completed.sudo_node,
+            completed.continuation_target) != CommandStatus::accepted) {
       const auto *move = std::get_if<MoveProcesses>(&*completed.continuation);
       events.push_back(
           {.kind = EventKind::compound_action_skipped,
@@ -550,7 +557,7 @@ CommandStatus MatchSession::Frame::resolve_movement_effect(
     return move_for_effect(actor, *move);
   }
   const auto &move = std::get<WormMove>(*command.move);
-  if (actor != Seat::two || !state.worm || move.hop ||
+  if (state.faction_for(actor) != Faction::worm || !state.worm || move.hop ||
       !std::holds_alternative<NodeId>(move.to) ||
       (destination != state.worm->view.pawn && destination != move.to) ||
       node_index(std::get<NodeId>(move.to)) >= state.board.size())
@@ -559,7 +566,7 @@ CommandStatus MatchSession::Frame::resolve_movement_effect(
 }
 
 bool MatchSession::Frame::can_batch_move() const {
-  if (state.worm && state.active == Seat::two) {
+  if (state.worm && state.faction_for(state.active) == Faction::worm) {
     return std::ranges::any_of(state.map.nodes, [&](const CampusNode &node) {
       Frame probe{state, random, {}, {}};
       return probe.move_worm({node.id, false}) == CommandStatus::accepted;
@@ -609,8 +616,8 @@ CommandStatus MatchSession::Frame::batch_move(const BatchMove &command) {
   } else {
     const auto &worm_move = std::get<WormMove>(command.move);
     const auto *node = std::get_if<NodeId>(&worm_move.to);
-    if (!state.worm || actor != Seat::two || worm_move.hop || !node ||
-        node_index(*node) >= state.board.size())
+    if (!state.worm || state.faction_for(actor) != Faction::worm ||
+        worm_move.hop || !node || node_index(*node) >= state.board.size())
       return CommandStatus::invalid_worm_action;
     destination = *node;
     status = move_worm(worm_move);

@@ -295,6 +295,11 @@ struct ClaimMonopoly {
 struct DraftFaction {
   Faction faction;
 };
+using TargetableAction = std::variant<WormAction, VirusAction, RunIbmJob>;
+struct TargetedAction {
+  Seat target;
+  TargetableAction action;
+};
 
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
@@ -311,7 +316,7 @@ using Command = std::variant<
     ResolveWatchdog, ResolveDeployment, PlayExceptionHandler, UseDynamicLinking,
     OrchestrateBattle, BatchMove, ResolveRetryAttack, ResolveMovementEffect,
     StartTargetedBattle, TakeMonopoly, ActivateMonopoly, ClaimMonopoly,
-    DraftFaction>;
+    DraftFaction, TargetedAction>;
 
 enum class ActionSuit { compute, storage, network, root };
 constexpr std::array<std::string_view, 4> action_suits{"Compute", "Storage",
@@ -407,6 +412,7 @@ enum class CommandStatus {
   no_redo,
   invalid_monopoly,
   draft_pick_required,
+  invalid_target,
 };
 
 enum class BattleWindow { defender_interrupt, attacker_counter };
@@ -607,6 +613,7 @@ struct LogEntry {
   std::optional<LandmarkKind> landmark;
   std::optional<Seat> battle_defender;
   std::optional<Faction> drafted_faction;
+  std::optional<Seat> affected_seat;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -804,6 +811,7 @@ private:
     std::optional<CardAction> continuation;
     bool closes_phase_offer = false;
     std::optional<NodeId> sudo_node;
+    std::optional<Seat> continuation_target = std::nullopt;
   };
   struct SuspendedBeforeRoll {
     std::size_t parent_depth;
@@ -853,7 +861,7 @@ private:
     WormView view;
     std::array<std::optional<Module>, campus_node_count> hosts;
     std::vector<Subroutine> deck;
-    std::size_t aids = 0;
+    SeatCounts aids{};
   };
 
   struct VirusState {
@@ -965,6 +973,7 @@ private:
     std::optional<std::string_view> shown_suit = std::nullopt;
     std::optional<Seat> battle_defender = std::nullopt;
     std::optional<Faction> drafted_faction = std::nullopt;
+    std::optional<Seat> affected_seat = std::nullopt;
   };
 
   struct Frame {
@@ -988,6 +997,8 @@ private:
     CommandStatus place_landmark(const PlaceLandmark &command);
     CommandStatus use_landmark(Seat actor, const UseLandmark &command);
     bool faction_present(Seat actor, NodeId node) const;
+    std::optional<Seat> nearby_opponent(Seat actor, NodeId node,
+                                        std::optional<Seat> chosen) const;
     std::optional<Seat> ruler_at(NodeId node) const;
     bool rules_at(Seat actor, NodeId node) const;
     CommandStatus prepare_modifiers(Seat actor,
@@ -1040,17 +1051,19 @@ private:
     std::vector<std::size_t> undamaged_worm_modules() const;
     CommandStatus choose_worm_damage(const ChooseWormDamage &command);
     void damage_worm_modules(const std::vector<std::size_t> &modules);
-    std::size_t worm_notoriety(std::size_t processes, std::size_t other_pieces,
-                               bool in_battle);
+    std::size_t worm_notoriety(Seat victim, std::size_t processes,
+                               std::size_t other_pieces, bool in_battle);
     bool microsoft_present(NodeId node) const;
-    CommandStatus aid_worm(const WormAid &command);
+    CommandStatus aid_worm(const WormAid &command, std::optional<Seat> target);
     CommandStatus repair_worm(const WormRepair &command);
-    CommandStatus steal_worm();
+    CommandStatus steal_worm(std::optional<Seat> target);
     CommandStatus salvage_worm(const WormSalvage &command);
     CommandStatus hideout_worm(const WormHideout &command);
-    CommandStatus terminate_worm(const WormTerminate &command);
+    CommandStatus terminate_worm(const WormTerminate &command,
+                                 std::optional<Seat> victim);
     CommandStatus trim_worm(const WormTrim &command);
-    CommandStatus worm_action(const WormAction &command);
+    CommandStatus worm_action(const WormAction &command,
+                              std::optional<Seat> target);
     bool worm_module_on_track(std::size_t index) const;
     std::size_t worm_trim_count() const;
     void repair_worm_module(std::size_t index);
@@ -1058,10 +1071,13 @@ private:
     void start_virus_init();
     void return_virus_reveals();
     CommandStatus check_virus_phase(const Command &command) const;
-    CommandStatus virus_action(const VirusAction &command);
+    CommandStatus virus_action(const VirusAction &command,
+                               std::optional<Seat> target);
     CommandStatus virus_run(const VirusRun &command);
-    CommandStatus virus_raid(const VirusRaid &command);
-    CommandStatus virus_convert(const VirusConvert &command);
+    CommandStatus virus_raid(const VirusRaid &command,
+                             std::optional<Seat> target);
+    CommandStatus virus_convert(const VirusConvert &command,
+                                std::optional<Seat> target);
     CommandStatus virus_replace(const VirusReplace &command);
     std::size_t virus_reserve() const;
     std::array<std::size_t, 3> virus_hosts() const;
@@ -1137,9 +1153,11 @@ private:
     CommandStatus use_worker(Seat actor, const UseWorker &command);
     CommandStatus use_dynamic_linking(Seat actor,
                                       const UseDynamicLinking &command);
-    CommandStatus take_card_action(Seat actor, const CardAction &action);
+    CommandStatus take_card_action(Seat actor, const CardAction &action,
+                                   std::optional<Seat> target = {});
     CommandStatus continue_card_action(Seat actor, const CardAction &action,
-                                       std::optional<NodeId> override_node);
+                                       std::optional<NodeId> override_node,
+                                       std::optional<Seat> target = {});
     void score(SeatArray<std::size_t> points);
     void refresh_services(Seat actor);
     void start_turn();
@@ -1181,7 +1199,7 @@ private:
                                 MovementRule rule = MovementRule::normal) const;
     IbmQueueView view_ibm_queue() const;
     CommandStatus submit_job(const SubmitIbmJob &command);
-    CommandStatus run_job(const RunIbmJob &command);
+    CommandStatus run_job(const RunIbmJob &command, std::optional<Seat> target);
     CommandStatus cold_start(const ColdStart &command);
     CommandStatus choose_operator(const ChooseIbmOperator &command);
     CommandStatus use_effect(Seat actor, const UseEffect &command);

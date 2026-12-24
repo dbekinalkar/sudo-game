@@ -64,6 +64,21 @@ bool MatchSession::Frame::faction_present(Seat actor, NodeId node) const {
   return state.board[index].occupied_by(actor);
 }
 
+std::optional<Seat>
+MatchSession::Frame::nearby_opponent(Seat actor, NodeId node,
+                                     std::optional<Seat> chosen) const {
+  std::optional<Seat> result;
+  for (const auto seat : state.turn_order.participating()) {
+    if (seat == actor || (chosen && chosen != seat) ||
+        !faction_present(seat, node))
+      continue;
+    if (result)
+      return std::nullopt;
+    result = seat;
+  }
+  return result;
+}
+
 std::size_t MatchSession::Frame::available_processes(Seat actor) const {
   const auto faction = state.faction_for(actor).value_or(
       actor == Seat::one ? Faction::microsoft : Faction::ibm);

@@ -1,6 +1,7 @@
 #include "network.hpp"
 
 #include "cli.hpp"
+#include "tui.hpp"
 
 #include <asio.hpp>
 
@@ -117,13 +118,13 @@ private:
   int seats_claimed_ = 0;
 };
 
-Revision read_response(tcp::socket &socket, asio::streambuf &input) {
+std::string read_response(tcp::socket &socket, asio::streambuf &input,
+                          Revision &revision) {
   asio::read_until(socket, input, '\n');
   std::istream stream(&input);
   std::string header;
   std::getline(stream, header);
   std::istringstream fields(header);
-  Revision revision{};
   std::size_t size{};
   std::string extra;
   if (!(fields >> revision >> size) || fields >> extra ||
@@ -135,8 +136,7 @@ Revision read_response(tcp::socket &socket, asio::streambuf &input) {
   }
   std::string body(size, '\0');
   stream.read(body.data(), static_cast<std::streamsize>(size));
-  std::cout << body;
-  return revision;
+  return body;
 }
 
 }  // namespace
@@ -147,23 +147,31 @@ void run_server(std::uint16_t port, std::uint32_t seed, MatchMode mode) {
   io.run();
 }
 
-void run_client(std::uint16_t port) {
+void run_client(std::uint16_t port, bool terminal) {
   asio::io_context io;
   tcp::socket socket(io);
   socket.connect(local_endpoint(port));
   asio::streambuf input(response_limit + request_limit);
-  auto revision = read_response(socket, input);
+  Revision revision{};
+  const auto initial = read_response(socket, input, revision);
+  const auto request = [&](std::string_view command) -> std::string {
+    const auto line =
+        std::to_string(revision) + ' ' + std::string(command) + '\n';
+    if (line.size() > request_limit)
+      return "Command is too long.\n";
+    asio::write(socket, asio::buffer(line));
+    return read_response(socket, input, revision);
+  };
+  if (terminal) {
+    run_terminal(request, false);
+    return;
+  }
+  std::cout << initial;
   std::cout << cli_help();
   std::string command;
   while (std::cout << "> " && std::getline(std::cin, command) &&
          command != "quit") {
-    const auto line = std::to_string(revision) + ' ' + command + '\n';
-    if (line.size() > request_limit) {
-      std::cout << "Command is too long.\n";
-      continue;
-    }
-    asio::write(socket, asio::buffer(line));
-    revision = read_response(socket, input);
+    std::cout << request(command);
   }
 }
 

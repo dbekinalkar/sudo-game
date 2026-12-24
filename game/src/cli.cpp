@@ -1,5 +1,9 @@
 #include "cli.hpp"
 
+#ifdef SUDO_GAME_TERMINAL
+#include "tui.hpp"
+#endif
+
 #include <algorithm>
 #include <charconv>
 #include <iostream>
@@ -692,6 +696,12 @@ std::string_view cli_help() {
 
 std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
                            bool controls_history, std::string_view input) {
+#ifdef SUDO_GAME_TERMINAL
+  if (input == "screen") {
+    return render_terminal(match.view_for(viewer),
+                           render_log(match.log_for(viewer)), controls_history);
+  }
+#endif
   if (input == "help") {
     return std::string(cli_help());
   }

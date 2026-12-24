@@ -56,6 +56,17 @@ class Terminal:
 
 
 def replay(executable, local_mode, client_mode=None):
+    tui = local_mode == "tui"
+
+    def inspect(terminal, command):
+        result = terminal.command(command)
+        if not tui:
+            return result
+        terminal.command("")
+        return result.removeprefix("\x1b[H\x1b[2J").removesuffix(
+            "\nEnter to return\n"
+        )
+
     with ExitStack() as stack:
         if client_mode:
             server = Terminal(stack, executable, "serve-standard", "0", SEED)
@@ -65,12 +76,15 @@ def replay(executable, local_mode, client_mode=None):
             terminals = {}
             for seat in ("1", "2"):
                 terminal = Terminal(stack, executable, client_mode, port)
-                terminal.read()
+                first_screen = terminal.read()
+                if tui:
+                    assert "BOARD" in first_screen and "LOG  (your seat)" in first_screen
+                    assert "COMMANDS" in first_screen
                 terminals[seat] = terminal
 
             def select(seat):
                 terminal = terminals[seat]
-                terminal.command("view")
+                terminal.command("" if tui else "view")
                 return terminal
 
         else:
@@ -86,14 +100,15 @@ def replay(executable, local_mode, client_mode=None):
             terminal = select(seat)
             for command in stage.split("|"):
                 result = terminal.command(command)
-                assert result.startswith("OK.\n"), (seat, command, result)
+                accepted = "\nOK.\n" in result if tui else result.startswith("OK.\n")
+                assert accepted, (seat, command, result)
 
         logs = []
         for seat in ("1", "2"):
             terminal = select(seat)
-            assert "Seat 1 won." in terminal.command("view")
+            assert "Seat 1 won." in inspect(terminal, "view")
             assert "The match has a winner." in terminal.command("end")
-            logs.append(terminal.command("log"))
+            logs.append(inspect(terminal, "log"))
         assert "Seat 2 drew Firewall" not in logs[0]
         assert "Seat 2 drew Firewall" in logs[1]
         assert "Seat 1 drew Process Migration" in logs[0]
@@ -108,4 +123,6 @@ if __name__ == "__main__":
     executable = str(options.executable.resolve())
     local_logs = replay(executable, "standard")
     assert replay(executable, "standard", "connect") == local_logs
-    print("Local and connected CLIs reproduced the same victory and seat logs.")
+    assert replay(executable, "tui") == local_logs
+    assert replay(executable, "tui", "connect-tui") == local_logs
+    print("Both local and connected terminal interfaces reproduced the victory and seat logs.")

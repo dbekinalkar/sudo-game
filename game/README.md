@@ -30,7 +30,9 @@ This writes `build/compile_commands.json`. Use the Conan preset above to provide
 
 ## Play in the terminal
 
-Run `sudo_game setup` for an interactive two-player setup. Choose the deck with `deck base`, `deck extensions`, or `deck automation` before entering `start` to shuffle and deal. The setup screen also accepts map, seed, rules, matchup, and landmark choices. Use `sudo_game serve-setup PORT` to configure a hosted match. Connected players see the rules and seat status in the lobby, then each enters `ready` to start. With `--record PATH`, an in-progress match resumes using its stored configuration.
+Run `sudo_game setup` to configure a local match in the TUI. Enter `players 2`, `players 3`, or `players 4` to use the default factions, or assign factions in seat order with a command such as `factions gnu microsoft ibm virus`. The screen shows Reach and the recommendation for that player count. Use `deck base`, `deck extensions`, or `deck automation` before entering `start` to shuffle and deal. Enter `seat N` to switch views locally.
+
+Use `sudo_game serve-setup PORT` to configure a hosted match. Each connected player enters `ready` in the lobby. With `--record PATH`, the server restores the stored configuration and each player can reconnect using the same seat code.
 
 Run `./build/native/build/Debug/sudo_game tui 42` for a standalone Standard match. The screen shows the Campus board, the current seat's recent log, hand, and available commands. Use `seat 1` and `seat 2` to change seats. Enter a command at the prompt or press Enter on an empty line to refresh. Use `view`, `log`, or `jobs` for the full details and press Enter again to return to the board.
 
@@ -100,7 +102,9 @@ Campus is the default. Prefix the play or server mode with `--map backbone` to u
 
 ### Advanced Setup
 
-Use `sudo_game --advanced tui 42` to draw five cards per seat and use the Standard faction placement procedure. After setup, each seat enters `keep CARD_ID CARD_ID CARD_ID`. The two returned cards stay private and are shuffled into the deck when both seats have chosen. This uses the Standard faction placement option from Advanced Setup. Faction drafting remains pending.
+Use `sudo_game --advanced tui 42` to draw five cards per seat with Standard faction placement. For an Advanced draft at three or four seats, enter `draft 3` or `draft 4` from interactive setup. Optionally list the eligible factions, for example `draft 3 microsoft ibm gnu virus`. The draft proceeds in reverse turn order. Use `draft FACTION` to pick an unlocked card, then complete its placement before the next seat chooses.
+
+After placement, each seat enters `keep CARD_ID CARD_ID CARD_ID`. The two returned cards stay private and are shuffled into the deck after every seat has chosen.
 
 Use `--landmarks 1` or `--landmarks 2` to add optional landmarks before faction setup. The assigned seat uses `place-landmark NODE` before the first cards are dealt. Use `board` for landmark locations. Run actions include `black-market CARD_ID CARD_ID`, `network-hub CARD_ID`, and `peering-hub CARD_ID NODE`. At a Storage Hub prompt, enter `storage-hub` to place the offered processes or `pass`. If both seats have losses, the active seat first enters `storage-order 1` or `storage-order 2`.
 
@@ -124,7 +128,7 @@ As defender with Exception Handler compiled, enter `exception spend` to spend th
 
 Use `link-module EFFECT_ID MODULE_INDEX move FROM TO COUNT` or `link-module EFFECT_ID MODULE_INDEX battle NODE` once per Run. Find module indices and exhausted copies in `market`. Exhaustion persists at the end of the turn.
 
-Privilege Claim discards at the end of Sync. Two-seat setup removes Monopoly cards, so there is none to take.
+With three or four seats, use `take-monopoly CARD_ID PAYMENT_ID` during Run to take an available card, and `activate-monopoly CARD_ID` when eligible. Use `claim-monopoly CARD_ID [activate]` when Privilege Claim prompts at the end of Sync. Two-seat setup removes the four Monopoly cards.
 
 Crash Dumps holds removed processes from either seat that would otherwise return to supply. At the start of the card owner's Init, it scores one point per five held processes and releases all held processes.
 

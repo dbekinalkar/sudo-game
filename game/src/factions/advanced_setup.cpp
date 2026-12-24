@@ -128,4 +128,128 @@ std::vector<NodeId> preferred_homelands(const BoardMap &map,
   return {};
 }
 
+bool StandardSetup::apply_advanced(Seat actor, const SetupCommand &command,
+                                   CampusBoard &board, const BoardMap &map,
+                                   const SeatOrder &order) {
+  if (waiting != actor)
+    return false;
+  const auto faction = faction_for(actor);
+  const auto seat = seat_index(actor);
+  const auto usable = [&](NodeId id) {
+    if (node_index(id) >= board.size() ||
+        std::ranges::find(homelands, id) != homelands.end())
+      return false;
+    const auto &slots = board[node_index(id)].slots;
+    return std::ranges::any_of(
+        std::span(slots).first(map.node(id).expansion_slots),
+        [](const auto &slot) {
+          return std::holds_alternative<std::monostate>(slot);
+        });
+  };
+  const auto can_avoid_enemy = [&](NodeId id) {
+    return std::ranges::none_of(
+        homelands, [&](NodeId enemy) { return map.link_is_open(id, enemy); });
+  };
+  std::vector<NodeId> candidates;
+  for (const auto &node : map.nodes) {
+    if (usable(node.id))
+      candidates.push_back(node.id);
+  }
+
+  if (const auto *choice = std::get_if<MicrosoftSetup>(&command)) {
+    if (faction != Faction::microsoft || microsoft ||
+        std::ranges::find(choice->services, choice->headquarters) ==
+            choice->services.end())
+      return false;
+    const auto connected = [&](const std::array<NodeId, 3> &homes) {
+      const auto [a, b, c] = homes;
+      if (a == b || a == c || b == c || !std::ranges::all_of(homes, usable))
+        return false;
+      const auto links = map.link_is_open(a, b) + map.link_is_open(a, c) +
+                         map.link_is_open(b, c);
+      return links >= 2;
+    };
+    if (!connected(choice->services))
+      return false;
+    const auto distance_rank =
+        std::ranges::count_if(choice->services, can_avoid_enemy);
+    for (std::size_t first = 0; first < candidates.size(); ++first) {
+      for (std::size_t second = first + 1; second < candidates.size();
+           ++second) {
+        for (std::size_t third = second + 1; third < candidates.size();
+             ++third) {
+          const std::array homes{candidates[first], candidates[second],
+                                 candidates[third]};
+          if (std::ranges::count_if(homes, can_avoid_enemy) > distance_rank &&
+              connected(homes))
+            return false;
+        }
+      }
+    }
+    if (distance_rank != 0 && !can_avoid_enemy(choice->headquarters))
+      return false;
+    for (std::size_t index = 0; index < microsoft_services.size(); ++index) {
+      place_service(board, choice->services[index],
+                    {actor, microsoft_services[index]}, map);
+      service_tracks[static_cast<std::size_t>(microsoft_services[index])] = 5;
+    }
+    for (const auto &node : map.nodes)
+      ++board[node_index(node.id)].processes[seat];
+    for (const auto home : choice->services)
+      ++board[node_index(home)].processes[seat];
+    microsoft = *choice;
+    homelands.insert(homelands.end(), choice->services.begin(),
+                     choice->services.end());
+    return true;
+  }
+  if (const auto *choice = std::get_if<IbmSetup>(&command)) {
+    if (faction != Faction::ibm || ibm ||
+        static_cast<std::size_t>(choice->system_operator) >
+            static_cast<std::size_t>(IbmOperator::salvage))
+      return false;
+    std::erase_if(candidates, [&](NodeId node) { return !map.edge(node); });
+    const auto allowed = preferred_homelands(map, candidates, homelands, 2);
+    if (std::ranges::find(allowed, choice->home) == allowed.end())
+      return false;
+    place_service(board, choice->home, {actor, ServiceType::mainframe}, map);
+    board[node_index(choice->home)].processes[seat] = 6;
+    ibm = *choice;
+    set_operator(choice->system_operator);
+    service_tracks[static_cast<std::size_t>(ServiceType::mainframe)] = 6;
+    homelands.push_back(choice->home);
+    return true;
+  }
+  if (const auto *choice = std::get_if<VirusSetup>(&command)) {
+    if (faction != Faction::virus || virus ||
+        static_cast<std::size_t>(choice->target) >
+            static_cast<std::size_t>(VirusSuit::network))
+      return false;
+    const auto neighbors = [&](NodeId home) {
+      std::vector<NodeId> result;
+      for (const auto &node : map.nodes) {
+        if (map.link_is_open(home, node.id) &&
+            (!microsoft || node.id != microsoft->headquarters))
+          result.push_back(node.id);
+      }
+      return result;
+    };
+    std::erase_if(candidates,
+                  [&](NodeId node) { return neighbors(node).empty(); });
+    const auto allowed = preferred_homelands(map, candidates, homelands, 1);
+    if (std::ranges::find(allowed, choice->home) == allowed.end())
+      return false;
+    const auto adjoining = neighbors(choice->home);
+    place_service(board, choice->home, {actor, ServiceType::infected_host},
+                  map);
+    board[node_index(choice->home)].processes[seat] = 4;
+    for (std::size_t process = 0; process < 3; ++process)
+      ++board[node_index(adjoining[process % adjoining.size()])]
+            .processes[seat];
+    virus = *choice;
+    homelands.push_back(choice->home);
+    return true;
+  }
+  return apply(actor, command, board, map, order, false);
+}
+
 }  // namespace sudo_game

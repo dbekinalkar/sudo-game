@@ -71,16 +71,16 @@ The current target is a native TUI for two to four human players using the exist
 
 ## 5. Game setup and up to four players
 
-- [ ] Add a pre-match setup flow in the local TUI and multiplayer lobby.
+- [x] Add a pre-match setup flow in the local TUI and multiplayer lobby.
   - [x] Configure the map, seed, Standard or Advanced Setup, faction matchup, and optional landmarks for a two-seat TUI or hosted match.
   - [x] Choose the Base, Extensions, or Automation deck during setup, before shuffling and dealing. Reuse the deck options available through launch flags. See [Advanced Setup A.2](../design/ADVANCED_SETUP.md#law-105).
   - [x] Persist the two-seat configuration for replay and reconnects.
   - [x] Show setup choices and seat readiness to players in the multiplayer lobby.
-  - [ ] Add a player count choice for two, three, or four seats. Configure faction assignments for Standard Setup or eligible factions for Advanced Setup. Display [Reach recommendations](../design/LAW.md#law-57) as guidance.
-  - [ ] Apply setup in rule order. Validate board and faction choices, seed seating and setup order, deal the correct deck and starting hand, and make each Advanced keep-three choice private. Store the player count, seat assignments, and setup choices in the match record. [Standard Setup](../design/LAW.md#law-49) · [Advanced Setup](../design/ADVANCED_SETUP.md)
+  - [x] Add a player count choice for two, three, or four seats. Configure faction assignments for Standard Setup or eligible factions for Advanced Setup. Display [Reach recommendations](../design/LAW.md#law-57) as guidance.
+  - [x] Apply setup in rule order. Validate board and faction choices, seed seating and setup order, deal the correct deck and starting hand, and make each Advanced keep-three choice private. Store the player count, seat assignments, and setup choices in the match record. [Standard Setup](../design/LAW.md#law-49) · [Advanced Setup](../design/ADVANCED_SETUP.md)
     - [x] Validate Standard faction placement against the seat roster, open corners, and setup order.
     - [x] Create seeded three- and four-seat Standard matches in the engine. Verify private starting hands and replay the configured roster and placement order from a saved record.
-  - [ ] Implement the Advanced draft for three and four seats with the supported roster. Verify eligibility, the guaranteed militant card, a pool of one more card than players, the locked last insurgent, and reverse-order selection with immediate setup. Verify homeland distance fallback, Worm profile assignment, and setup steps that wait until all picks are made. The two-seat draft depends on the first eligible expansion militant in section 7. [Draft rules](../design/ADVANCED_SETUP.md#law-119)
+  - [x] Implement the Advanced draft for three and four seats with the supported roster. Verify eligibility, the guaranteed militant card, a pool of one more card than players, the locked last insurgent, reverse-order selection with immediate setup, homeland distance fallback, Worm profile assignment, and the keep-three step after all picks. The two-seat draft depends on the first eligible expansion militant in section 7. [Draft rules](../design/ADVANCED_SETUP.md#law-119)
     - [x] Implement and test seeded pool creation, locked picks, Worm profiles, the reverse-order placement gate, and homeland distance fallback in the setup module.
 - [ ] Expand the shared rules and existing faction matchups.
   - [ ] Separate seat identity, faction identity, and turn order. Track inventories, control strength, action limits, and response ownership for every seat. Verify Microsoft, IBM, GNU, Worm, and Virus when assigned to different seats.

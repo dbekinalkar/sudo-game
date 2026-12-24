@@ -18,6 +18,8 @@ enum class Faction { microsoft, ibm, gnu, worm, virus };
 using FactionRoster = SeatArray<std::optional<Faction>>;
 FactionRoster legacy_roster(MatchMode mode);
 std::string_view faction_name(Faction faction);
+std::optional<Faction> parse_faction(std::string_view name);
+std::size_t faction_reach(Faction faction);
 
 enum class IbmOperator { compiler, provisioning, strike, salvage };
 enum class JobColumn { recruit, move, battle, build };
@@ -54,13 +56,24 @@ struct StandardSetup {
   std::size_t license_supply = 8;
   bool headquarters_destroyed = false;
   std::array<std::size_t, campus_node_count> licenses{};
+  std::vector<NodeId> homelands;
   bool operator==(const StandardSetup &) const = default;
 
   std::optional<Faction> faction_for(Seat seat) const;
   std::optional<Seat> seat_for(Faction faction) const;
   bool apply(Seat actor, const SetupCommand &command, CampusBoard &board,
              const BoardMap &map, const SeatOrder &order, bool legacy_corners);
+  bool apply_advanced(Seat actor, const SetupCommand &command,
+                      CampusBoard &board, const BoardMap &map,
+                      const SeatOrder &order);
   void set_operator(IbmOperator system_operator);
+
+private:
+  static bool place_service(CampusBoard &board, NodeId node, Service service,
+                            const BoardMap &map);
+  static constexpr std::array<ServiceType, 3> microsoft_services{
+      ServiceType::license_server, ServiceType::build_server,
+      ServiceType::windows_update};
 };
 
 std::optional<IbmOperator> parse_operator(std::string_view name);

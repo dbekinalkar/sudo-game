@@ -17,6 +17,7 @@ constexpr std::string_view old_magic = "SUDO-MATCH-1";
 constexpr std::string_view landmark_magic = "SUDO-MATCH-2";
 constexpr std::string_view magic = "SUDO-MATCH-3";
 constexpr std::string_view roster_magic = "SUDO-MATCH-4";
+constexpr std::string_view draft_magic = "SUDO-MATCH-5";
 constexpr std::size_t max_vector_size = 100000;
 constexpr std::size_t max_values = 4000000;
 
@@ -28,6 +29,7 @@ constexpr std::size_t max_values = 4000000;
 FIELDS(MatchRecord, v.version, v.seed, v.commands, v.cursor, v.mode, v.map,
        v.outage, v.advanced, v.deck, v.revision)
 FIELDS(OutageLayout, v.brown, v.dark_green, v.light_green)
+FIELDS(AdvancedSeats, v.players, v.eligible)
 FIELDS(ActionModifiers, v.abstraction, v.sudo)
 FIELDS(AbstractionUse, v.effect, v.card, v.suit)
 FIELDS(SudoUse, v.effect, v.payment, v.node)
@@ -110,6 +112,7 @@ FIELDS(StartTargetedBattle, v.node, v.defender)
 FIELDS(TakeMonopoly, v.card, v.payment)
 FIELDS(ActivateMonopoly, v.card, v.partner)
 FIELDS(ClaimMonopoly, v.card, v.activate)
+FIELDS(DraftFaction, v.faction)
 #undef FIELDS
 
 template <bool Reading> class RecordStream {
@@ -233,24 +236,34 @@ private:
 }  // namespace
 
 bool write_match_record(std::ostream &output, MatchRecord record) {
-  output << (record.factions ? roster_magic : magic) << '\n';
+  if (record.factions && record.draft)
+    return false;
+  output << (record.draft      ? draft_magic
+             : record.factions ? roster_magic
+                               : magic)
+         << '\n';
   RecordStream<false> archive(output);
   return archive.value(record) && archive.value(record.landmarks) &&
          (!record.factions || archive.value(*record.factions)) &&
+         (!record.draft || archive.value(*record.draft)) &&
          static_cast<bool>(output << '\n');
 }
 
 std::optional<MatchRecord> read_match_record(std::istream &input) {
   std::string header;
   input.width(24);
-  if (!(input >> header) || (header != roster_magic && header != magic &&
-                             header != landmark_magic && header != old_magic))
+  if (!(input >> header) ||
+      (header != draft_magic && header != roster_magic && header != magic &&
+       header != landmark_magic && header != old_magic))
     return std::nullopt;
   MatchRecord record{};
-  RecordStream<true> archive(input, header == roster_magic || header == magic);
+  RecordStream<true> archive(input, header == draft_magic ||
+                                        header == roster_magic ||
+                                        header == magic);
   if (!archive.value(record) ||
       (header != old_magic && !archive.value(record.landmarks)) ||
-      (header == roster_magic && !archive.value(record.factions.emplace())))
+      (header == roster_magic && !archive.value(record.factions.emplace())) ||
+      (header == draft_magic && !archive.value(record.draft.emplace())))
     return std::nullopt;
   input >> std::ws;
   if (!input.eof() || input.bad())

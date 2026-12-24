@@ -59,14 +59,21 @@ std::string render_view(const PlayerView &view) {
       restoring += pending.count;
     const auto players = view.turn_order.count;
     out << "Process reserves (";
-    for (std::size_t index = 0; index < players; ++index)
-      out << (index ? " / " : "") << faction_name(*setup.factions[index]);
+    for (std::size_t index = 0; index < players; ++index) {
+      const auto faction = setup.factions[index];
+      out << (index ? " / " : "")
+          << (faction ? faction_name(*faction) : "Unassigned");
+    }
     out << "): ";
     for (std::size_t index = 0; index < players; ++index) {
       const auto seat = static_cast<Seat>(index);
-      const auto faction = *setup.factions[index];
+      const auto faction = setup.factions[index];
       out << (index ? " / " : "");
-      switch (faction) {
+      if (!faction) {
+        out << '-';
+        continue;
+      }
+      switch (*faction) {
       case Faction::gnu:
         out << view.gnu->reserve;
         break;
@@ -78,7 +85,7 @@ std::string render_view(const PlayerView &view) {
         break;
       case Faction::ibm:
       case Faction::microsoft:
-        out << process_reserve(view.board, seat, faction) -
+        out << process_reserve(view.board, seat, *faction) -
                    view.crash_dump_processes[index] -
                    (faction == Faction::microsoft ? restoring : 0);
         break;
@@ -91,29 +98,48 @@ std::string render_view(const PlayerView &view) {
       write_counts(out, view.crash_dump_processes, players);
       out << '\n';
     }
-    if (setup.waiting && !view.landmark_setup) {
+    if (view.draft && !view.draft->pending_placement) {
+      out << "Advanced draft | Seat " << seat_number(view.draft->seat)
+          << " chooses with draft FACTION\n";
+      for (const auto &card : view.draft->pool) {
+        out << "  " << faction_name(card.faction);
+        if (card.worm_profile)
+          out << " (" << worm_profile_name(*card.worm_profile) << ')';
+        if (card.locked)
+          out << " | locked until a militant is chosen";
+        out << '\n';
+      }
+    } else if (setup.waiting && !view.landmark_setup) {
       const auto faction = setup.faction_for(*setup.waiting).value();
-      out << "Standard setup | Waiting for seat " << seat_number(*setup.waiting)
-          << " (" << faction_name(faction) << ")\n";
+      out << (view.draft ? "Advanced placement" : "Standard setup")
+          << " | Waiting for seat " << seat_number(*setup.waiting) << " ("
+          << faction_name(faction) << ")\n";
       if (view.viewer == setup.waiting) {
         switch (faction) {
         case Faction::microsoft:
-          out << "Choose a corner HQ and three service locations with "
-                 "setup-microsoft HQ LICENSE BUILD UPDATE.\n";
+          out << (view.draft
+                      ? "Choose three connected homelands. The HQ must be "
+                        "in one of them.\n"
+                      : "Choose a corner HQ and its service locations.\n")
+              << "Use setup-microsoft HQ LICENSE BUILD UPDATE.\n";
           break;
         case Faction::ibm:
-          out << "Choose a corner and an operator (compiler, "
-                 "provisioning, strike, salvage) with setup-ibm CORNER "
-                 "OPERATOR.\n";
+          out << (view.draft ? "Choose an edge homeland. "
+                             : "Choose an open corner. ")
+              << "Use setup-ibm NODE OPERATOR.\n";
           break;
         case Faction::gnu:
           out << "Enter setup-gnu to draw the starting Repo.\n";
           break;
         case Faction::worm:
-          out << "Choose setup-worm thief|recycler|ranger F1..F7.\n";
+          out << "Choose setup-worm "
+              << (view.draft ? worm_profile_name(
+                                   *view.draft->pending_placement->worm_profile)
+                             : "thief|recycler|ranger")
+              << " REGION.\n";
           break;
         case Faction::virus:
-          out << "Choose setup-virus CORNER Compute|Storage|Network.\n";
+          out << "Choose setup-virus NODE Compute|Storage|Network.\n";
           break;
         }
       }
@@ -1074,6 +1100,10 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
                                                       : " activated ");
       write_card(out, *entry.card);
       break;
+    case EventKind::faction_drafted:
+      out << "Seat " << seat_number(*entry.actor) << " drafted "
+          << faction_name(*entry.drafted_faction);
+      break;
     case EventKind::interrupt_recovered:
       out << "Seat " << seat_number(*entry.actor) << " recovered ";
       write_card(out, *entry.card);
@@ -1183,6 +1213,9 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_monopoly:
     return "Choose an available Monopoly, matching payment, or eligible "
            "activation.";
+  case CommandStatus::draft_pick_required:
+    return "The drafting seat must choose an unlocked faction before placing "
+           "it.";
   case CommandStatus::invalid_adoption:
     return "Choose a node eligible for a GNU Adoption token.";
   case CommandStatus::invalid_distribution:
@@ -1405,6 +1438,11 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     if (fields >> id)
       return "Unexpected argument in landmark command.\n";
     status = submit(use);
+  } else if (input.starts_with("draft ")) {
+    const auto faction = parse_faction(input.substr(6));
+    if (!faction)
+      return "Usage: draft microsoft|ibm|gnu|worm|virus\n";
+    status = submit(DraftFaction{*faction});
   } else if (input.starts_with("keep ")) {
     std::istringstream fields{std::string(input.substr(5))};
     KeepStartingHand keep{};

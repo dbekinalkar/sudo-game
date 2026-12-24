@@ -105,6 +105,10 @@ std::string lobby_configuration(const MatchRecord &record, std::size_t count) {
   if (record.factions) {
     for (std::size_t seat = 0; seat < count; ++seat)
       out << (seat ? " / " : "") << faction_name(*(*record.factions)[seat]);
+  } else if (record.draft) {
+    out << "Draft eligible";
+    for (const auto faction : record.draft->eligible)
+      out << ' ' << faction_name(faction);
   } else {
     out << "Microsoft vs. " << opponent;
   }

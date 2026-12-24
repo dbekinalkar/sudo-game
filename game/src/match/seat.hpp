@@ -35,6 +35,14 @@ struct SeatOrder {
     return seats[0];
   }
 
+  Seat previous(Seat current) const {
+    for (std::size_t index = 0; index < count; ++index) {
+      if (seats[index] == current)
+        return seats[(index + count - 1) % count];
+    }
+    return seats[0];
+  }
+
   bool operator==(const SeatOrder &) const = default;
 };
 

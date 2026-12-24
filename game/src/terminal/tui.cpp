@@ -39,20 +39,37 @@ std::string command_panel(const PlayerView &view) {
     return only(placer, "Place " + std::string(landmark_name(kind)) +
                             " with place-landmark NODE");
   }
+  if (view.draft && !view.draft->pending_placement) {
+    std::string choices = "draft FACTION";
+    for (const auto &card : view.draft->pool) {
+      choices += "  |  " + std::string(faction_name(card.faction));
+      if (card.worm_profile)
+        choices +=
+            " (" + std::string(worm_profile_name(*card.worm_profile)) + ")";
+      if (card.locked)
+        choices += " locked";
+    }
+    return only(view.draft->seat, choices);
+  }
   if (view.standard && view.standard->waiting) {
     const auto seat = *view.standard->waiting;
     switch (view.standard->faction_for(seat).value()) {
     case Faction::microsoft:
       return only(seat, "setup-microsoft HQ LICENSE BUILD UPDATE");
     case Faction::ibm:
-      return only(seat,
-                  "setup-ibm CORNER compiler|provisioning|strike|salvage");
+      return only(seat, "setup-ibm NODE compiler|provisioning|strike|salvage");
     case Faction::gnu:
       return only(seat, "setup-gnu");
     case Faction::worm:
-      return only(seat, "setup-worm thief|recycler|ranger F1..F7");
+      return only(seat,
+                  "setup-worm " +
+                      (view.draft
+                           ? std::string(worm_profile_name(
+                                 *view.draft->pending_placement->worm_profile))
+                           : "thief|recycler|ranger") +
+                      " REGION");
     case Faction::virus:
-      return only(seat, "setup-virus CORNER Compute|Storage|Network");
+      return only(seat, "setup-virus NODE Compute|Storage|Network");
     }
   }
   if (view.starting_hands_ready) {
@@ -563,7 +580,10 @@ bool configure_terminal_match(MatchConfiguration &configuration,
   const auto help = [] {
     std::cout << "deck base|extensions|automation\n"
                  "map campus|backbone|switchboard|firewall|partition|outage\n"
-                 "opponent ibm|gnu|worm|virus\n"
+                 "opponent ibm|gnu|worm|virus  |  players 2|3|4\n"
+                 "factions FACTION FACTION [FACTION ...]\n"
+                 "draft 3|4 [ELIGIBLE_FACTION ...]\n"
+                 "Factions: microsoft ibm gnu worm virus\n"
                  "rules standard|advanced  |  landmarks 0|1|2\n"
                  "seed NUMBER|random  |  outage 10|11 6|8 12|13\n"
                  "start  help  quit\n";
@@ -574,9 +594,32 @@ bool configure_terminal_match(MatchConfiguration &configuration,
     const auto matchup = std::ranges::find_if(matchups, [&](const auto &item) {
       return item.second == configuration.mode;
     });
-    std::cout << "2 players | Microsoft vs. " << matchup->first << " | "
-              << (configuration.advanced ? "Advanced" : "Standard") << " | "
-              << map_name(configuration.map) << " | "
+    if (configuration.draft) {
+      std::cout << configuration.draft->players << " players | Draft eligible";
+      for (const auto faction : configuration.draft->eligible)
+        std::cout << ' ' << faction_name(faction);
+    } else if (configuration.factions) {
+      std::size_t players = 0;
+      std::size_t reach = 0;
+      for (const auto faction : *configuration.factions) {
+        if (faction) {
+          ++players;
+          reach += faction_reach(*faction);
+        }
+      }
+      constexpr std::array recommended{17, 18, 21};
+      std::cout << players << " players";
+      for (const auto faction : *configuration.factions) {
+        if (faction)
+          std::cout << " | " << faction_name(*faction);
+      }
+      std::cout << " | Reach " << reach << " (recommended "
+                << recommended.at(players - 2) << "+)";
+    } else {
+      std::cout << "2 players | Microsoft vs. " << matchup->first;
+    }
+    std::cout << " | " << (configuration.advanced ? "Advanced" : "Standard")
+              << " | " << map_name(configuration.map) << " | "
               << deck_name(configuration.deck) << " deck | "
               << configuration.landmarks << " landmarks | Seed "
               << (seed ? std::to_string(*seed) : "random");
@@ -615,6 +658,49 @@ bool configure_terminal_match(MatchConfiguration &configuration,
       }
       continue;
     }
+    if (command == "factions" || command == "draft") {
+      std::size_t players = 0;
+      if (command == "draft" &&
+          (!(fields >> players) || players < 3 || players > max_seats)) {
+        std::cout << "Choose draft 3 or draft 4.\n";
+        continue;
+      }
+      std::vector<Faction> choices;
+      bool legal = true;
+      while (fields >> value) {
+        const auto faction = parse_faction(value);
+        if (!faction || std::ranges::find(choices, *faction) != choices.end()) {
+          legal = false;
+          break;
+        }
+        choices.push_back(*faction);
+      }
+      if (command == "draft") {
+        if (choices.empty())
+          choices = {Faction::microsoft, Faction::ibm, Faction::gnu,
+                     Faction::worm, Faction::virus};
+        const bool militant =
+            std::ranges::find(choices, Faction::microsoft) != choices.end() ||
+            std::ranges::find(choices, Faction::ibm) != choices.end();
+        if (legal && choices.size() > players && militant) {
+          configuration.factions.reset();
+          configuration.draft = AdvancedSeats{players, std::move(choices)};
+          configuration.mode = MatchMode::standard;
+          configuration.advanced = true;
+          continue;
+        }
+      } else if (legal && choices.size() >= 2 && choices.size() <= max_seats) {
+        auto &roster = configuration.factions.emplace();
+        std::ranges::copy(choices, roster.begin());
+        configuration.draft.reset();
+        configuration.mode = MatchMode::standard;
+        continue;
+      }
+      std::cout
+          << "Choose distinct factions. Draft pools need a militant and one "
+             "more faction than players.\n";
+      continue;
+    }
     if (!(fields >> value) || fields >> extra) {
       std::cout << "Enter help for setup commands.\n";
       continue;
@@ -629,16 +715,30 @@ bool configure_terminal_match(MatchConfiguration &configuration,
         configuration.map = *map;
         continue;
       }
+    } else if (command == "players" && value.size() == 1 && value[0] >= '2' &&
+               value[0] <= '4') {
+      const auto count = static_cast<std::size_t>(value[0] - '0');
+      constexpr std::array defaults{Faction::microsoft, Faction::ibm,
+                                    Faction::gnu, Faction::virus};
+      configuration.draft.reset();
+      configuration.mode = MatchMode::standard;
+      auto &roster = configuration.factions.emplace();
+      std::ranges::copy(std::span{defaults}.first(count), roster.begin());
+      continue;
     } else if (command == "opponent") {
       const auto match = std::ranges::find_if(
           matchups, [&](const auto &item) { return item.first == value; });
       if (match != matchups.end()) {
         configuration.mode = match->second;
+        configuration.factions.reset();
+        configuration.draft.reset();
         continue;
       }
     } else if (command == "rules" &&
                (value == "standard" || value == "advanced")) {
       configuration.advanced = value == "advanced";
+      if (!configuration.advanced)
+        configuration.draft.reset();
       continue;
     } else if (command == "landmarks" && value.size() == 1 && value[0] >= '0' &&
                value[0] <= '2') {

@@ -183,11 +183,15 @@ def check_setup(executable, directory):
 
 def check_four_seats(executable, directory):
     record = directory / "four-seats.sudo"
-    # An empty saved Standard match with GNU, Microsoft, IBM and Virus.
-    record.write_text(
-        "SUDO-MATCH-4\n46 53 0 0 1 0 10 6 12 0 0 0 0 1 2 1 0 1 1 1 4\n",
-        encoding="utf-8",
+    setup = subprocess.run(
+        [executable, "--record", str(record), "setup"],
+        input="players 4\nfactions gnu microsoft ibm virus\nseed 53\nstart\nquit\n",
+        text=True,
+        capture_output=True,
+        timeout=3,
+        check=True,
     )
+    assert "Reach 22 (recommended 21+)" in setup.stdout
     with ExitStack() as stack:
         port, codes = start_server(stack, executable, record, 4, "serve-setup")
         clients = {
@@ -228,6 +232,22 @@ def check_four_seats(executable, directory):
         assert fourth_log.strip() in fourth.command("log")
 
 
+def check_advanced_draft(executable, directory):
+    draft = directory / "advanced-draft.sudo"
+    setup = subprocess.run(
+        [executable, "--record", str(draft), "setup"],
+        input="draft 4 gnu virus worm\ndraft 3\nseed 73\nstart\nview\n\nquit\n",
+        text=True,
+        capture_output=True,
+        timeout=3,
+        check=True,
+    )
+    assert "Draft pools need a militant" in setup.stdout
+    assert "3 players | Draft eligible Microsoft IBM GNU Worm Virus" in setup.stdout
+    assert "chooses with draft FACTION" in setup.stdout
+    assert "Hands: 5, 5, 5" in setup.stdout
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
@@ -238,4 +258,5 @@ if __name__ == "__main__":
         check_server(executable, directory)
         check_setup(executable, directory)
         check_four_seats(executable, directory)
+        check_advanced_draft(executable, directory)
     print("Setup matched launch flags. Local history and private seats survived a restart.")

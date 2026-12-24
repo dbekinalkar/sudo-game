@@ -25,8 +25,8 @@ void MatchSession::Frame::draft_landmarks(std::size_t count) {
   }
   shuffle(available, random);
   available.resize(count);
-  state.landmark_setup =
-      LandmarkSetup{opponent(state.active), std::move(available)};
+  state.landmark_setup = LandmarkSetup{state.turn_order.previous(state.active),
+                                       std::move(available)};
 }
 
 CommandStatus
@@ -41,10 +41,11 @@ MatchSession::Frame::place_landmark(const PlaceLandmark &command) {
                     .battle_node = command.node,
                     .landmark = kind});
   setup.pending.pop_back();
-  setup.placer = opponent(setup.placer);
+  setup.placer = state.turn_order.previous(setup.placer);
   if (setup.pending.empty()) {
     state.landmark_setup.reset();
     deal_starting_cards(5);
+    begin_faction_draft();
   }
   return CommandStatus::accepted;
 }

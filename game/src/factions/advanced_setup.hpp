@@ -14,6 +14,12 @@ struct DraftCard {
   bool operator==(const DraftCard &) const = default;
 };
 
+struct AdvancedSeats {
+  std::size_t players;
+  std::vector<Faction> eligible;
+  bool operator==(const AdvancedSeats &) const = default;
+};
+
 class AdvancedDraft {
 public:
   static std::optional<AdvancedDraft> deal(const SeatOrder &order,

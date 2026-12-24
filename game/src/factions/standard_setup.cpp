@@ -5,10 +5,6 @@
 namespace sudo_game {
 namespace {
 
-constexpr std::array<ServiceType, 3> microsoft_services{
-    ServiceType::license_server, ServiceType::build_server,
-    ServiceType::windows_update};
-
 constexpr std::array<std::string_view, 4> operator_names{
     "compiler", "provisioning", "strike", "salvage"};
 
@@ -19,8 +15,10 @@ constexpr std::array<std::array<JobColumn, 2>, 4> operator_jobs{{
     {JobColumn::move, JobColumn::build},
 }};
 
-bool place_service(CampusBoard &board, NodeId node, Service service,
-                   const BoardMap &map) {
+}  // namespace
+
+bool StandardSetup::place_service(CampusBoard &board, NodeId node,
+                                  Service service, const BoardMap &map) {
   auto &slots = board[node_index(node)].slots;
   const auto legal_slots =
       std::span(slots).first(map.node(node).expansion_slots);
@@ -32,8 +30,6 @@ bool place_service(CampusBoard &board, NodeId node, Service service,
   *open = service;
   return true;
 }
-
-}  // namespace
 
 FactionRoster legacy_roster(MatchMode mode) {
   switch (mode) {
@@ -54,6 +50,20 @@ FactionRoster legacy_roster(MatchMode mode) {
 std::string_view faction_name(Faction faction) {
   constexpr std::array names{"Microsoft", "IBM", "GNU", "Worm", "Virus"};
   return names.at(static_cast<std::size_t>(faction));
+}
+
+std::optional<Faction> parse_faction(std::string_view name) {
+  constexpr std::array<std::string_view, 5> names{"microsoft", "ibm", "gnu",
+                                                  "worm", "virus"};
+  const auto found = std::ranges::find(names, name);
+  if (found == names.end())
+    return std::nullopt;
+  return static_cast<Faction>(found - names.begin());
+}
+
+std::size_t faction_reach(Faction faction) {
+  constexpr std::array<std::size_t, 5> reach{10, 7, 3, 5, 2};
+  return reach.at(static_cast<std::size_t>(faction));
 }
 
 std::optional<Faction> StandardSetup::faction_for(Seat seat) const {

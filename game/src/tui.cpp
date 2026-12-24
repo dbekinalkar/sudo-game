@@ -1,0 +1,278 @@
+#include "tui.hpp"
+
+#include "cli.hpp"
+
+#include <algorithm>
+#include <array>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+
+#ifndef _WIN32
+#include <sys/ioctl.h>
+#include <unistd.h>
+#endif
+
+namespace sudo_game {
+namespace {
+
+std::size_t seat_number(Seat seat) {
+  return seat_index(seat) + 1;
+}
+
+std::string waiting_for(Seat seat) {
+  return "Waiting for seat " + std::to_string(seat_number(seat)) + ".";
+}
+
+std::string command_panel(const PlayerView &view) {
+  const auto only = [&](Seat seat, std::string commands) {
+    return view.viewer == seat ? commands : waiting_for(seat);
+  };
+  if (view.winner)
+    return "Match complete.";
+  if (view.standard && view.standard->waiting) {
+    const auto seat = *view.standard->waiting;
+    return only(seat,
+                seat == Seat::one
+                    ? "setup-microsoft HQ LICENSE BUILD UPDATE"
+                    : "setup-ibm CORNER compiler|provisioning|strike|salvage");
+  }
+  if (view.battle_effects) {
+    const auto &prompt = *view.battle_effects;
+    std::ostringstream choices;
+    choices << campus_node(prompt.node).name << " rolled " << prompt.rolls[0]
+            << '/' << prompt.rolls[1] << "  |  ";
+    if (!prompt.responder)
+      return only(view.active, choices.str() + "effect-order 1|2");
+    choices << "pass  |  effects CARD_ID ... (";
+    for (const auto id : prompt.available[seat_index(*prompt.responder)])
+      choices << ' ' << id;
+    choices << " )";
+    return only(*prompt.responder, choices.str());
+  }
+  if (view.casualties)
+    return only(view.casualties->victim,
+                "casualties PIECE ... (labels in view)");
+  if (view.restore)
+    return only(Seat::one,
+                "Restore from " +
+                    std::string(campus_node(view.restore->from).name) +
+                    "  |  pass  |  restore CARD_ID");
+  if (!view.restore_order.empty())
+    return only(view.active, "restore-next NODE (choices in view)");
+  if (view.battle)
+    return only(view.battle->responder(),
+                "Battle at " +
+                    std::string(campus_node(view.battle->node).name) +
+                    "  |  pass  |  interrupt CARD_ID");
+  if (view.viewer != view.active)
+    return waiting_for(view.active);
+  if (!view.turn)
+    return "move FROM TO COUNT  |  battle NODE  |  compile CARD_ID NODE ...\n"
+           "draw  |  discard CARD_ID  |  end";
+  if (view.turn->phase_offer) {
+    switch (*view.turn->phase_offer) {
+    case Effect::data_synchronization:
+      return "use CARD_ID  |  end to pass";
+    case Effect::cron_job:
+      return "use CARD_ID NODE  |  end to pass";
+    default:
+      return "use CARD_ID FROM TO COUNT  |  end to pass";
+    }
+  }
+  if (view.turn->awaiting_licenses)
+    return "licenses NODE ...";
+  if (view.turn->phase == Phase::sync)
+    return view.hand.size() > 5 ? "discard CARD_ID (down to five)" : "end";
+  if (view.viewer == Seat::two && view.ibm_queue) {
+    const auto &queue = *view.ibm_queue;
+    if (queue.choosing_operator)
+      return "operator NAME (choices in view)";
+    if (view.turn->phase == Phase::init) {
+      if (!queue.cold_start_nodes.empty() &&
+          (queue.submitted || view.hand.empty()))
+        return "cold-start NODE (choices in view)";
+      return "submit CARD_ID recruit|move|battle|build  |  use CARD_ID  |  end";
+    }
+    if (queue.running)
+      return queue.next_column
+                 ? "job INDEX [NODE | FROM TO COUNT] (current column in jobs)"
+                 : "end";
+    return "compile CARD_ID NODE ...  |  use CARD_ID [NODE]  |  end to start "
+           "jobs";
+  }
+  if (view.turn->phase == Phase::init)
+    return "use CARD_ID  |  end";
+  if (view.turn->actions_spent >= view.turn->action_limit)
+    return "admin CARD_ID  |  use CARD_ID [NODE]  |  end";
+  return "compile CARD_ID NODE ...  |  use CARD_ID [NODE]  |  admin CARD_ID\n"
+         "march FROM TO COUNT [FROM TO COUNT]  |  battle NODE\n"
+         "build TYPE NODE [PAYMENT ...]  |  issue CARD_ID NODE  |  roll-out  | "
+         " end";
+}
+
+std::string board_row(const PlayerView &view, const CampusNode &printed) {
+  const auto index = node_index(printed.id);
+  const auto &node = view.board[index];
+  std::ostringstream row;
+  row << printed.name << ' ' << printed.suit.front() << ' ' << node.processes[0]
+      << '/' << node.processes[1] << "  ";
+  constexpr std::array types{"B", "M", "L", "W"};
+  for (std::size_t slot = 0; slot < printed.expansion_slots; ++slot) {
+    if (const auto *service = std::get_if<Service>(&node.slots[slot]))
+      row << types[static_cast<std::size_t>(service->type)]
+          << seat_number(service->owner) << (service->activated ? '*' : ' ');
+    else
+      row << (std::holds_alternative<AbandonedHost>(node.slots[slot]) ? "H  "
+                                                                      : ".  ");
+  }
+  for (std::size_t slot = printed.expansion_slots; slot < 3; ++slot)
+    row << "   ";
+  if (view.standard) {
+    const auto &setup = *view.standard;
+    if (setup.microsoft && !setup.headquarters_destroyed &&
+        setup.microsoft->headquarters == printed.id)
+      row << "HQ ";
+    else
+      row << "   ";
+    const auto licenses = setup.licenses[index];
+    if (licenses != 0)
+      row << '$' << std::setw(2) << std::left << licenses;
+    else
+      row << "   ";
+  } else {
+    row << "      ";
+  }
+  for (const auto &link : campus_links()) {
+    if (link.first == printed.id)
+      row << ' ' << campus_node(link.second).name;
+    else if (link.second == printed.id)
+      row << ' ' << campus_node(link.first).name;
+  }
+  return row.str();
+}
+
+std::size_t terminal_width() {
+#ifndef _WIN32
+  winsize size{};
+  if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_col)
+    return size.ws_col;
+#endif
+  return 100;
+}
+
+std::string fit(std::string_view line, std::size_t width) {
+  if (line.size() <= width)
+    return std::string(line);
+  return std::string(line.substr(0, width - 3)) + "...";
+}
+
+void paint(std::string_view screen, std::string_view status) {
+  const auto split = screen.find('\n');
+  std::cout << "\x1b[H\x1b[2J" << screen.substr(0, split) << '\n';
+  if (!status.empty())
+    std::cout << status << '\n';
+  std::cout << screen.substr(split + 1);
+}
+
+}  // namespace
+
+std::string render_terminal(const PlayerView &view, std::string_view log,
+                            bool controls_history) {
+  constexpr int board_width = 42;
+  std::ostringstream out;
+  out << "SUDO  |  Seat " << seat_number(view.viewer) << "  |  Turn "
+      << seat_number(view.active) << "  |  Score " << view.scores[0] << '/'
+      << view.scores[1] << "  |  Rev " << view.revision;
+  if (view.winner)
+    out << "  |  Seat " << seat_number(*view.winner) << " won.";
+  else if (view.turn) {
+    constexpr std::array phases{"Init", "Run", "Sync"};
+    out << "  |  " << phases[static_cast<std::size_t>(view.turn->phase)];
+  }
+  out << '\n'
+      << std::left << std::setw(board_width) << "BOARD  (processes by seat)"
+      << " | LOG  (your seat)\n";
+
+  std::istringstream transcript{std::string(log)};
+  std::vector<std::string> entries;
+  for (std::string line; std::getline(transcript, line);)
+    entries.push_back(std::move(line));
+  const auto recent = entries.size() > campus_node_count
+                          ? entries.size() - campus_node_count
+                          : 0;
+  for (const auto &node : campus_nodes()) {
+    out << std::setw(board_width) << board_row(view, node) << " |";
+    const auto entry = recent + node_index(node.id);
+    if (entry < entries.size())
+      out << ' ' << entries[entry];
+    out << '\n';
+  }
+  out << "B Build  M Mainframe  L License  W Update  H Host  * Used\n"
+      << "HAND (" << view.hand.size() << ")\n";
+  for (const auto &card : view.hand)
+    out << card.id << ' ' << card.face.name << "  |  ";
+  out << '\n'
+      << "COMMANDS\n"
+      << command_panel(view) << '\n'
+      << "view  board  log  market  jobs  help  quit";
+  if (controls_history && view.can_undo)
+    out << "  undo";
+  if (controls_history && view.can_redo)
+    out << "  redo";
+  return out.str() + "  |  Enter refreshes\n";
+}
+
+void run_terminal(const std::function<std::string(std::string_view)> &request,
+                  bool local) {
+  struct AlternateScreen {
+    AlternateScreen() {
+      std::cout << "\x1b[?1049h";
+    }
+    ~AlternateScreen() {
+      std::cout << "\x1b[?1049l" << std::flush;
+    }
+  } screen;
+
+  std::string input;
+  std::string status;
+  for (;;) {
+    const auto width = std::max(std::size_t{20}, terminal_width());
+    std::istringstream frame{request("screen")};
+    std::ostringstream visible;
+    for (std::string line; std::getline(frame, line);)
+      visible << fit(line, width) << '\n';
+    paint(visible.str(), fit(status, width));
+    std::cout << (local ? "seat 1/2 to switch  |  " : "") << "> ";
+    if (!std::getline(std::cin, input) || input == "quit")
+      break;
+    status.clear();
+    if (input.empty())
+      continue;
+    const auto result = request(input);
+    if (input == "view" || input == "board" || input == "log" ||
+        input == "jobs" || input == "market" || input == "help") {
+      std::cout << "\x1b[H\x1b[2J" << result << "\nEnter to return\n> ";
+      if (!std::getline(std::cin, input) || input == "quit")
+        break;
+    } else {
+      status = result.substr(0, result.find('\n'));
+    }
+  }
+}
+
+void run_local_terminal(std::uint32_t seed) {
+  MatchSession match(seed, MatchMode::standard);
+  auto viewer = match.view_for(Seat::one).active;
+  run_terminal(
+      [&](std::string_view input) {
+        if (input == "seat 1" || input == "seat 2") {
+          viewer = input.back() == '1' ? Seat::one : Seat::two;
+          return std::string{};
+        }
+        return handle_request(match, viewer, match.revision(), true, input);
+      },
+      true);
+}
+
+}  // namespace sudo_game

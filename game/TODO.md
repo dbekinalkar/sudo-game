@@ -28,8 +28,8 @@ Work through one playable slice at a time. Check off a slice after its rule test
 
 ## 3. Native terminal interface
 
-- [ ] Add a TUI that shows the board, the current seat's game log, and available commands on one screen, including context-specific responses.
-- [ ] Verify the TUI through victory for local play and two connected clients, including private log and hand views. Keep the line-based CLI available for scripted checks.
+- [x] Add a TUI that shows the board, the current seat's game log, and available commands on one screen, including context-specific responses.
+- [x] Verify the TUI through victory for local play and two connected clients, including private log and hand views. Keep the line-based CLI available for scripted checks.
 
 ## 4. Expand the rules and clients
 

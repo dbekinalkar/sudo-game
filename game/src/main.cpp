@@ -1,6 +1,10 @@
 #include "cli.hpp"
 #include "game.hpp"
 
+#ifdef SUDO_GAME_TERMINAL
+#include "tui.hpp"
+#endif
+
 #ifdef SUDO_GAME_NETWORK
 #include "network.hpp"
 #endif
@@ -25,10 +29,14 @@ void usage() {
   std::cout << "Usage:\n"
             << "  sudo_game [local [SEED]]\n"
             << "  sudo_game standard [SEED]\n";
+#ifdef SUDO_GAME_TERMINAL
+  std::cout << "  sudo_game tui [SEED]\n";
+#endif
 #ifdef SUDO_GAME_NETWORK
   std::cout << "  sudo_game serve PORT [SEED]\n"
             << "  sudo_game serve-standard PORT [SEED]\n"
-            << "  sudo_game connect PORT\n";
+            << "  sudo_game connect PORT\n"
+            << "  sudo_game connect-tui PORT\n";
 #endif
 }
 
@@ -41,6 +49,14 @@ int main(int argc, char **argv) {
       usage();
       return 0;
     }
+#ifdef SUDO_GAME_TERMINAL
+    if (mode == "tui" && argc <= 3) {
+      sudo_game::run_local_terminal(argc == 3
+                                        ? parse_number<std::uint32_t>(argv[2])
+                                        : std::random_device{}());
+      return 0;
+    }
+#endif
     const auto scenario = mode == "standard" || mode == "serve-standard"
                               ? sudo_game::MatchMode::standard
                               : sudo_game::MatchMode::prototype;
@@ -63,12 +79,14 @@ int main(int argc, char **argv) {
                             scenario);
       return 0;
     }
-    if (mode == "connect" && argc == 3) {
-      sudo_game::run_client(parse_number<std::uint16_t>(argv[2]));
+    if ((mode == "connect" || mode == "connect-tui") && argc == 3) {
+      sudo_game::run_client(parse_number<std::uint16_t>(argv[2]),
+                            mode == "connect-tui");
       return 0;
     }
 #else
-    if (mode == "serve" || mode == "serve-standard" || mode == "connect") {
+    if (mode == "serve" || mode == "serve-standard" || mode == "connect" ||
+        mode == "connect-tui") {
       throw std::runtime_error("Use the native Conan build for network play.");
     }
 #endif

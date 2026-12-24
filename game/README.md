@@ -26,7 +26,15 @@ cmake --build build
 
 This writes `build/compile_commands.json`. Use the Conan preset above to provide Catch2 and run the tests.
 
-## Play the native prototype
+## Play in the terminal
+
+Run `./build/native/build/Debug/sudo_game tui 42` for a standalone Standard match. The screen shows the Campus board, the current seat's recent log, hand, and available commands. Use `seat 1` and `seat 2` to change seats. Enter a command at the prompt or press Enter on an empty line to refresh. Use `view`, `log`, or `jobs` for the full details and press Enter again to return to the board.
+
+For two players, start `sudo_game serve-standard 7777 42` on the same machine. In two other terminals, run `sudo_game connect-tui 7777`. Each terminal receives its own seat's view.
+
+To replay the same seeded Standard victory across standalone and connected modes in both terminal interfaces, run `python3 tests/terminal_victory.py build/native/build/Debug/sudo_game` from `game/` after building with Conan.
+
+## Line-based prototype CLI
 
 The current two-seat rules deal three cards each from a seeded Base deck with Monopolies removed. On Campus, seat 1 starts with three processes and a Build Server at A1. Seat 2 starts with three processes and a Mainframe at D3. Each turn allows movement, battle, module compilation, one draw, and discards. End the turn with at most five cards in hand. Full faction setup and scoring actions are later milestones.
 

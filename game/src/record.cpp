@@ -96,6 +96,7 @@ FIELDS(ChooseAggressiveExecution, v.payment, v.effects)
 FIELDS(SelectBeforeRoll, v.card)
 FIELDS(ResolveWatchdog, v.payment)
 FIELDS(ResolveDeployment, v.move)
+FIELDS(PlayExceptionHandler, v.payment)
 #undef FIELDS
 
 template <bool Reading> class RecordStream {

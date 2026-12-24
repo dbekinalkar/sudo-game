@@ -404,7 +404,7 @@ constexpr std::array automation_definitions{
                    1,
                    false,
                    {},
-                   EffectRecipe{Effect::pending, {"Storage"}}},
+                   EffectRecipe{Effect::exception_handler, {"Storage"}}},
     CardDefinition{"Storage Worker",
                    "Storage",
                    1,

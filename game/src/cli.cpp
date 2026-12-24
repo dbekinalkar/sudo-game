@@ -244,6 +244,8 @@ std::string render_view(const PlayerView &view) {
         << '\n';
     if (view.viewer == prompt.responder()) {
       out << "Enter pass or interrupt CARD_ID.\n";
+      if (prompt.exception_handler_available)
+        out << "Exception Handler | exception spend|PAYMENT_ID\n";
     }
   }
   if (view.exchange_giver)
@@ -1718,6 +1720,12 @@ static std::string execute_request(MatchSession &match, Seat viewer,
           static_cast<Casualty>(found - casualty_names.begin()));
     }
     status = match.submit(viewer, expected, choices);
+  } else if (input.starts_with("exception ")) {
+    const auto cost = input.substr(10);
+    const auto payment = parse_card_id(cost);
+    if (!payment && cost != "spend")
+      return "Usage: exception spend|PAYMENT_ID\n";
+    status = match.submit(viewer, expected, PlayExceptionHandler{payment});
   } else if (input.starts_with("interrupt ")) {
     const auto card = parse_card_id(input.substr(10));
     if (!card) {

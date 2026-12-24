@@ -3164,3 +3164,57 @@ TEST_CASE("Watchdog and Rapid Deployment resolve in order before battle dice") {
   CHECK(match.view_for(Seat::two).board == after.board);
   CHECK(match.log_for(Seat::one) == log);
 }
+
+TEST_CASE("Exception Handler opens a normal counter for one immediate hit") {
+  const bool counter = GENERATE(true, false);
+  MatchSession match(88, MatchConfiguration{.mode = MatchMode::microsoft_gnu,
+                                            .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{GnuSetup{}});
+  for (int phase = 0; phase < 3; ++phase)
+    play(Seat::one, EndTurn{});
+  play(Seat::two, Distribute{NodeId::a2, {125}});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, CompileModule{127, {NodeId::a2}});
+  for (int phase = 0; phase < 3; ++phase)
+    play(Seat::two, EndTurn{});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, MoveProcesses{NodeId::a1, NodeId::a2, 1});
+  play(Seat::one, CopyleftResponse{145});
+  play(Seat::one, StartBattle{NodeId::a2});
+
+  const auto before = match.view_for(Seat::two);
+  REQUIRE(before.battle);
+  CHECK(before.battle->exception_handler_available);
+  CHECK(match.submit(Seat::two, match.revision(), PlayExceptionHandler{112}) ==
+        CommandStatus::invalid_interrupt);
+  if (counter)
+    play(Seat::two, PlayExceptionHandler{115});
+  else
+    play(Seat::two, PlayExceptionHandler{});
+  const auto pending = match.view_for(Seat::one);
+  REQUIRE(pending.battle);
+  CHECK(pending.battle->window == BattleWindow::attacker_counter);
+  CHECK_FALSE(pending.battle->exception_handler_available);
+  const auto node = node_index(NodeId::a2);
+  CHECK(pending.board[node].processes[0] == 2);
+  if (counter) {
+    play(Seat::one, BattleResponse{103});
+    const auto after = match.view_for(Seat::one);
+    CHECK(after.board[node].processes[0] == 2);
+    REQUIRE_FALSE(after.play_areas[1].empty());
+    CHECK(after.play_areas[1].front().id == 127);
+  } else {
+    play(Seat::one, BattleResponse{});
+    const auto after = match.view_for(Seat::one);
+    CHECK(after.board[node].processes[0] == 1);
+    REQUIRE(after.restore);
+    CHECK(after.restore->count == 1);
+    CHECK(after.play_areas[1].empty());
+  }
+}

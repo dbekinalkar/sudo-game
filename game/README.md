@@ -116,6 +116,8 @@ When Aggressive Execution prompts after a roll, use `aggressive return` or `aggr
 
 If several effects trigger before the roll, the active seat enters `pre-roll CARD_ID`. Resolve Watchdog with `watchdog return` or `watchdog PAYMENT_ID`. Resolve Rapid Deployment with `deploy FROM TO COUNT` into the battle node, or enter `pass`.
 
+As defender with Exception Handler compiled, enter `exception spend` to spend the effect or `exception PAYMENT_ID` to keep it by spending a matching hand card. The attacker can counter the one-hit interrupt.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

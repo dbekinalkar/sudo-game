@@ -78,6 +78,7 @@ enum class Effect {
   aggressive_execution,
   watchdog,
   rapid_deployment,
+  exception_handler,
   pending,
 };
 

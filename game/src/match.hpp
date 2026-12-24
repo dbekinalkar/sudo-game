@@ -71,7 +71,24 @@ struct GnuSyncAction {
   NodeId node;
   GnuSyncKind kind;
 };
-enum class Casualty { slot_one, slot_two, slot_three, license, headquarters };
+struct CopyleftResponse {
+  std::optional<CardId> card;
+};
+struct TrimRepo {
+  std::vector<CardId> cards;
+};
+enum class GnuResponse { restore, copyleft, repo };
+struct OrderGnuResponses {
+  GnuResponse first;
+};
+enum class Casualty {
+  slot_one,
+  slot_two,
+  slot_three,
+  license,
+  headquarters,
+  adoption
+};
 struct ChooseCasualties {
   std::vector<Casualty> pieces;
 };
@@ -119,7 +136,8 @@ using Command = std::variant<
     IssueLicense, RollOut, RestoreResponse, PlaceInitLicenses, ChooseCasualties,
     SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator, UseEffect,
     OrderBattleEffects, ChooseBattleEffects, ChooseRestoreNode, CommitCode,
-    Distribute, CleanInstall, TrainMaintainer, GnuSyncAction>;
+    Distribute, CleanInstall, TrainMaintainer, GnuSyncAction, CopyleftResponse,
+    TrimRepo, OrderGnuResponses>;
 
 struct PlayedCommand {
   Seat actor;
@@ -156,6 +174,10 @@ enum class CommandStatus {
   invalid_source,
   invalid_adoption,
   invalid_distribution,
+  copyleft_required,
+  invalid_copyleft,
+  trim_repo_required,
+  gnu_order_required,
   choose_casualties,
   invalid_job,
   submit_job_required,
@@ -310,6 +332,9 @@ struct GnuView {
   std::size_t maintainers;
   std::size_t reserve;
   bool sync_drew;
+  std::optional<NodeId> copyleft;
+  std::size_t trim_repo_count;
+  std::vector<GnuResponse> response_choices;
   bool operator==(const GnuView &) const = default;
 };
 
@@ -436,6 +461,13 @@ private:
     bool distributed_this_init = false;
   };
 
+  struct PendingCopyleft {
+    NodeId node;
+    std::optional<MoveProcesses> next_move;
+    bool closes_phase_offer = false;
+    std::vector<NodeId> remaining;
+  };
+
   struct GameState {
     Seat active = Seat::one;
     std::array<std::vector<CardId>, 2> hands;
@@ -452,6 +484,9 @@ private:
     std::optional<StandardTurn> turn;
     std::optional<IbmQueue> ibm_queue;
     std::optional<GnuState> gnu;
+    std::optional<PendingCopyleft> copyleft;
+    std::optional<InterruptContinuation> gnu_interrupt;
+    std::optional<GnuResponse> gnu_response;
     std::optional<PendingBattle> battle;
     std::optional<PendingRestore> restore;
     std::optional<PendingImmediateEffect> immediate_effect;
@@ -466,6 +501,7 @@ private:
     bool persistent_battle_effects = false;
     bool immediate_effects = false;
     bool gnu_distributions = false;
+    bool gnu_copyleft = false;
   };
 
   struct Event {
@@ -499,6 +535,12 @@ private:
     CommandStatus clean_install(const CleanInstall &command);
     CommandStatus train_maintainer(const TrainMaintainer &command);
     CommandStatus gnu_sync_action(const GnuSyncAction &command);
+    CommandStatus respond_to_copyleft(const CopyleftResponse &response);
+    CommandStatus trim_repo(const TrimRepo &command);
+    std::size_t repo_trim_count() const;
+    std::vector<GnuResponse> gnu_responses() const;
+    void queue_copyleft(NodeId node);
+    void resume_gnu_interrupt();
     CommandStatus check_gnu_phase(const Command &command) const;
     bool spend_sources(NodeId node, const std::vector<CardId> &sources);
     void place_adoption(NodeId node);

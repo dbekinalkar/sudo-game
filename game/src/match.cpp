@@ -21,7 +21,8 @@ constexpr std::uint32_t timed_record_version = 12;
 constexpr std::uint32_t battle_effect_record_version = 13;
 constexpr std::uint32_t immediate_record_version = 14;
 constexpr std::uint32_t gnu_repo_record_version = 15;
-constexpr std::uint32_t record_version = 16;
+constexpr std::uint32_t gnu_distribution_record_version = 16;
+constexpr std::uint32_t record_version = 17;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -114,6 +115,9 @@ CommandStatus MatchSession::Frame::move(Seat actor,
   origin.processes[player] -= command.count;
   destination.processes[player] += command.count;
   events.push_back({EventKind::moved, actor, {}, {}, command});
+  if (state.gnu_copyleft && state.gnu && actor == Seat::one &&
+      state.gnu->adopted[node_index(command.to)])
+    queue_copyleft(command.to);
   return CommandStatus::accepted;
 }
 
@@ -127,7 +131,10 @@ bool MatchSession::Frame::can_start_battle(Seat actor, NodeId node) const {
                             (state.standard->licenses[index] != 0 ||
                              (state.standard->microsoft->headquarters == node &&
                               !state.standard->headquarters_destroyed));
-  return enemy_tokens || state.board[index].occupied_by(opponent(actor));
+  const bool enemy_adoption = state.gnu_copyleft && state.gnu &&
+                              actor == Seat::one && state.gnu->adopted[index];
+  return enemy_tokens || enemy_adoption ||
+         state.board[index].occupied_by(opponent(actor));
 }
 
 CommandStatus MatchSession::Frame::start_battle(Seat actor, NodeId node) {
@@ -147,7 +154,10 @@ void MatchSession::Frame::roll_battle(const BattlePrompt &prompt) {
   const auto first = bounded_draw(random, 4);
   const auto second = bounded_draw(random, 4);
   const auto [defense_roll, attack_roll] = std::minmax(first, second);
-  const std::array rolls{attack_roll, defense_roll};
+  const auto rolls =
+      state.gnu_copyleft && state.gnu && prompt.attacker == Seat::one
+          ? std::array{defense_roll, attack_roll}
+          : std::array{attack_roll, defense_roll};
   if (state.persistent_battle_effects)
     offer_battle_effects(prompt, rolls);
   else
@@ -201,6 +211,10 @@ void MatchSession::Frame::resolve_rolled_battle(
 
 void MatchSession::Frame::finish_interrupt(
     const InterruptContinuation &continuation) {
+  if (state.gnu_copyleft && (state.copyleft || repo_trim_count())) {
+    state.gnu_interrupt = continuation;
+    return;
+  }
   state.discard.push_back(continuation.interrupt);
   refill_deck();
   const auto &prompt = continuation.battle;
@@ -699,7 +713,10 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
       return CommandStatus::invalid_effect;
     announce();
     move(actor, *command.move);
-    close_phase_offer();
+    if (state.copyleft)
+      state.copyleft->closes_phase_offer = true;
+    else
+      close_phase_offer();
     return CommandStatus::accepted;
   case Effect::cron_job:
     if (state.turn->phase_offer != effect || !command.node ||
@@ -794,7 +811,9 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
       initial.state.ibm_queue.emplace();
     if (mode == MatchMode::microsoft_gnu)
       initial.state.gnu.emplace();
-    initial.state.gnu_distributions = version >= record_version;
+    initial.state.gnu_distributions =
+        version >= gnu_distribution_record_version;
+    initial.state.gnu_copyleft = version >= record_version;
     initial.state.base_effects = version >= persistent_record_version;
     initial.state.timed_effects = version >= timed_record_version;
     initial.state.persistent_battle_effects =
@@ -914,6 +933,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *install = std::get_if<CleanInstall>(&command);
   const auto *train = std::get_if<TrainMaintainer>(&command);
   const auto *gnu_sync = std::get_if<GnuSyncAction>(&command);
+  const auto *copyleft = std::get_if<CopyleftResponse>(&command);
+  const auto *trim_repo = std::get_if<TrimRepo>(&command);
+  const auto *gnu_order = std::get_if<OrderGnuResponses>(&command);
+  const auto gnu_responses = current.gnu_responses();
   const auto waiting =
       current.state.standard ? current.state.standard->waiting : std::nullopt;
   if (waiting && !setup)
@@ -949,6 +972,25 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   if (waiting) {
     if (actor != *waiting)
       return CommandStatus::wrong_turn;
+  } else if (gnu_responses.size() > 1) {
+    if (!gnu_order || actor != current.state.active ||
+        std::ranges::find(gnu_responses, gnu_order->first) ==
+            gnu_responses.end())
+      return CommandStatus::gnu_order_required;
+  } else if (gnu_order) {
+    return CommandStatus::wrong_phase;
+  } else if (!gnu_responses.empty() &&
+             gnu_responses.front() == GnuResponse::repo) {
+    if (!trim_repo || actor != Seat::two)
+      return CommandStatus::trim_repo_required;
+  } else if (trim_repo) {
+    return CommandStatus::wrong_phase;
+  } else if (!gnu_responses.empty() &&
+             gnu_responses.front() == GnuResponse::copyleft) {
+    if (!copyleft || actor != Seat::one)
+      return CommandStatus::copyleft_required;
+  } else if (copyleft) {
+    return CommandStatus::invalid_copyleft;
   } else if (current.state.after_roll) {
     const auto responder = current.state.after_roll->prompt.responder;
     if (responder ? !effects || *responder != actor
@@ -980,13 +1022,14 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (actor != current.state.active) {
     return CommandStatus::wrong_turn;
   }
-  if (current.state.turn) {
+  if (current.state.turn && !copyleft && !trim_repo && !gnu_order) {
     const auto status = current.check_phase(command);
     if (status != CommandStatus::accepted)
       return status;
   }
   Frame next{current.state, current.random, PlayedCommand{actor, command}, {}};
   auto &state = next.state;
+  state.gnu_response.reset();
   auto &hand = state.hands[seat_index(actor)];
   if (setup) {
     if (!state.standard->apply(actor, *setup, state.board)) {
@@ -1008,6 +1051,13 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     } else if (!state.standard->waiting) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
+  } else if (gnu_order) {
+    state.gnu_response = gnu_order->first;
+  } else if (copyleft || trim_repo) {
+    const auto status = copyleft ? next.respond_to_copyleft(*copyleft)
+                                 : next.trim_repo(*trim_repo);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (commit || distribute || install || train || gnu_sync) {
     const auto status = commit       ? next.commit_code(*commit)
                         : distribute ? next.distribute(*distribute)
@@ -1086,7 +1136,12 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (march) {
     auto status = next.move(actor, march->first);
     if (status == CommandStatus::accepted && march->second) {
-      status = next.move(actor, *march->second);
+      if (state.copyleft) {
+        status = next.validate_move(actor, *march->second);
+        state.copyleft->next_move = march->second;
+      } else {
+        status = next.move(actor, *march->second);
+      }
     }
     if (status != CommandStatus::accepted)
       return status;
@@ -1184,6 +1239,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != battle_effect_record_version &&
        record.version != immediate_record_version &&
        record.version != gnu_repo_record_version &&
+       record.version != gnu_distribution_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

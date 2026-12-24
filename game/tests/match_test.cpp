@@ -1621,3 +1621,173 @@ TEST_CASE("GNU Clean Install, Maintainers and Sync actions share the process "
     CHECK(replayed->view_for(Seat::two) == after_draw);
   }
 }
+
+TEST_CASE(
+    "Copyleft always pauses movement and protects Source and reveal logs") {
+  MatchSession match(42, MatchMode::microsoft_gnu);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(submit(seat, command) == CommandStatus::accepted);
+  };
+  const auto finish = [&](Seat seat, int count) {
+    for (int step = 0; step < count; ++step)
+      play(seat, EndTurn{});
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{GnuSetup{}});
+  finish(Seat::one, 3);
+
+  SECTION("A two-move March pauses once at each adopted destination") {
+    play(Seat::two, Distribute{NodeId::b1, {1}});
+    play(Seat::two, Distribute{NodeId::a1, {36}});
+    finish(Seat::two, 4);
+    finish(Seat::one, 1);
+    play(Seat::one, March{{NodeId::b2, NodeId::a1, 1},
+                          MoveProcesses{NodeId::a1, NodeId::b1, 1}});
+    CHECK(match.view_for(Seat::one).gnu->copyleft == NodeId::a1);
+    CHECK(match.view_for(Seat::two).gnu->copyleft == NodeId::a1);
+    CHECK(
+        match.view_for(Seat::one).board[node_index(NodeId::b1)].processes[0] ==
+        1);
+    CHECK(submit(Seat::one, CopyleftResponse{}) ==
+          CommandStatus::invalid_copyleft);
+    play(Seat::one, CopyleftResponse{47});
+    CHECK(match.view_for(Seat::two).gnu->copyleft == NodeId::b1);
+    play(Seat::one, CopyleftResponse{18});
+    const auto after = match.view_for(Seat::two);
+    CHECK_FALSE(after.gnu->copyleft);
+    CHECK(after.gnu->sources.back().id == 18);
+    CHECK_FALSE(match.log_for(Seat::one).back().card);
+    CHECK(after.turn->actions_spent == 1);
+    CHECK(after.board[node_index(NodeId::b1)].processes[0] == 2);
+  }
+
+  SECTION("A player with no matching card still answers Copyleft") {
+    play(Seat::two, Distribute{NodeId::a2, {36}});
+    finish(Seat::two, 4);
+    finish(Seat::one, 1);
+    play(Seat::one, MoveProcesses{NodeId::a1, NodeId::a2, 1});
+    CHECK(match.view_for(Seat::one).gnu->copyleft == NodeId::a2);
+    CHECK(submit(Seat::one, EndTurn{}) == CommandStatus::copyleft_required);
+    CHECK(submit(Seat::one, CopyleftResponse{18}) ==
+          CommandStatus::invalid_copyleft);
+    const auto before = match.view_for(Seat::one);
+    play(Seat::one, CopyleftResponse{});
+    CHECK(match.view_for(Seat::one).hand == before.hand);
+    const auto after = match.view_for(Seat::two);
+    CHECK(after.gnu->sources.back().id == 41);
+    const auto reveals = [](const std::vector<LogEntry> &log) {
+      return std::ranges::count(log, EventKind::private_card, &LogEntry::kind);
+    };
+    CHECK(reveals(match.log_for(Seat::one)) == 0);
+    CHECK(reveals(match.log_for(Seat::two)) == before.hand.size());
+    REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+    play(Seat::one, CopyleftResponse{});
+    CHECK(match.view_for(Seat::two).gnu == after.gnu);
+  }
+
+  SECTION("Community Defense reverses dice and removing Adoption triggers "
+          "Copyleft") {
+    play(Seat::two, Distribute{NodeId::b1, {1}});
+    finish(Seat::two, 4);
+    finish(Seat::one, 1);
+    play(Seat::one, StartBattle{NodeId::b1});
+    CHECK(submit(Seat::one, EndTurn{}) ==
+          CommandStatus::battle_response_required);
+    play(Seat::two, BattleResponse{});
+    const auto result = match.log_for(Seat::one).back().battle_result;
+    REQUIRE(result);
+    CHECK((result->rolls == std::array<std::size_t, 2>{1, 2}));
+    CHECK(result->defender_tokens_lost == 1);
+    CHECK_FALSE(match.view_for(Seat::two).gnu->adopted[node_index(NodeId::b1)]);
+    CHECK(match.view_for(Seat::one).gnu->copyleft == NodeId::b1);
+    play(Seat::one, CopyleftResponse{18});
+    CHECK(match.view_for(Seat::one).scores[0] == 1);
+    const auto replayed = MatchSession::replay(match.record());
+    REQUIRE(replayed);
+    CHECK(replayed->view_for(Seat::two) == match.view_for(Seat::two));
+  }
+}
+
+TEST_CASE("Losing a GNU Distribution trims the Repo and resolves simultaneous "
+          "Copyleft in the selected order") {
+  MatchSession match(42, MatchMode::microsoft_gnu);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(submit(seat, command) == CommandStatus::accepted);
+  };
+  const auto end = [&](Seat seat, int count = 1) {
+    for (int step = 0; step < count; ++step)
+      play(seat, EndTurn{});
+  };
+  const auto garrison = [&](std::optional<CardId> discard = {}) {
+    end(Seat::one);
+    play(Seat::one, RollOut{});
+    play(Seat::one, MoveProcesses{NodeId::a2, NodeId::a1, 1});
+    end(Seat::one);
+    if (discard)
+      play(Seat::one, DiscardCard{*discard});
+    end(Seat::one);
+  };
+  const auto commit = [&](std::initializer_list<CardId> cards) {
+    end(Seat::two);
+    for (auto card : cards)
+      play(Seat::two, CommitCode{card});
+    end(Seat::two, 3);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::b1, NodeId::a1, NodeId::a2}}});
+  play(Seat::two, SetupCommand{GnuSetup{}});
+  garrison();
+  play(Seat::two, Distribute{NodeId::b1, {1}});
+  end(Seat::two, 4);
+  garrison();
+  play(Seat::two, CleanInstall{NodeId::b1, {22, 36}});
+  play(Seat::one, RestoreResponse{});
+  commit({8, 6, 26, 15});
+  garrison(47);
+  commit({23, 39});
+  garrison(46);
+  commit({21, 28});
+  garrison(7);
+  commit({3, 13});
+  garrison(18);
+  commit({32, 4});
+  garrison(12);
+  commit({37, 17});
+  garrison(41);
+  commit({25, 16});
+
+  end(Seat::one);
+  play(Seat::one, MoveProcesses{NodeId::a1, NodeId::b1, 4});
+  play(Seat::one, CopyleftResponse{27});
+  play(Seat::one, StartBattle{NodeId::b1});
+  play(Seat::two, BattleResponse{});
+  play(Seat::one, RestoreResponse{});
+  play(Seat::one, StartBattle{NodeId::b1});
+  play(Seat::two, BattleResponse{});
+
+  const auto waiting = match.view_for(Seat::two);
+  CHECK(waiting.gnu->maintainers == 0);
+  CHECK(waiting.gnu->trim_repo_count == 1);
+  CHECK((waiting.gnu->response_choices ==
+         std::vector{GnuResponse::copyleft, GnuResponse::repo}));
+  for (const auto &source : waiting.gnu->sources) {
+    CHECK(source.face.suit != "Network");
+    CHECK(source.face.suit != "Root");
+  }
+  CHECK(submit(Seat::two, TrimRepo{{26}}) == CommandStatus::gnu_order_required);
+  play(Seat::one, OrderGnuResponses{GnuResponse::repo});
+  play(Seat::two, TrimRepo{{26}});
+  play(Seat::one, CopyleftResponse{9});
+  const auto final = match.view_for(Seat::one);
+  CHECK(final.gnu->repo_size == 5);
+  CHECK(final.gnu->response_choices.empty());
+  CHECK(final.top_discard->name == "Firewall");
+  CHECK(final.scores[0] == 2);
+}

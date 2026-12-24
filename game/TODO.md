@@ -36,7 +36,7 @@ Work through one playable slice at a time. Check off a slice after its rule test
 - [ ] Add faction and deck support in verified batches, starting with GNU and the Repo, then Worm and Virus interactions.
   - [x] Add GNU setup, a private Repo, Commit Code, and Distribute.
   - [x] Add Clean Install, Maintainers, GNU compilation, and Sync actions.
-  - [ ] Add Copyleft, Community Defense, and Distribution losses.
+  - [x] Add Copyleft, Community Defense, and Distribution losses.
 - [ ] Add variant map topology and Advanced Setup, including drafting and private starting-hand choices.
 - [ ] Add landmarks and complete hirelings. Schedule bots as their rules become available.
 - [ ] Add durable match records, reconnectable player seats, and an explicit multiplayer undo policy.

@@ -884,6 +884,10 @@ private:
     bool gnu_copyleft = false;
     bool worm_battles = false;
     bool worm_actions = false;
+
+    std::optional<Faction> faction_for(Seat seat) const {
+      return standard ? standard->faction_for(seat) : std::nullopt;
+    }
   };
 
   struct Event {

@@ -23,7 +23,8 @@ enum class ServiceType {
   build_server,
   mainframe,
   license_server,
-  windows_update
+  windows_update,
+  distribution
 };
 
 struct Service {

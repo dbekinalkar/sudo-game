@@ -28,6 +28,7 @@ struct DamageLosses {
   std::size_t processes;
   std::size_t services = 0;
   std::size_t tokens = 0;
+  bool distribution = false;
 };
 
 DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
@@ -49,8 +50,11 @@ DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
       break;
     default: {
       auto &slot = node.slots[static_cast<std::size_t>(piece)];
-      ++standard.service_tracks[static_cast<std::size_t>(
-          std::get<Service>(slot).type)];
+      const auto type = std::get<Service>(slot).type;
+      if (type == ServiceType::distribution)
+        losses.distribution = true;
+      else
+        ++standard.service_tracks[static_cast<std::size_t>(type)];
       slot = std::monostate{};
       ++losses.services;
       break;
@@ -61,6 +65,73 @@ DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
 }
 
 }  // namespace
+
+CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
+  const auto index = node_index(command.node);
+  if (index >= state.board.size() || !state.gnu->adopted[index])
+    return CommandStatus::invalid_distribution;
+  const auto suit = campus_node(command.node).suit;
+  for (const auto &printed : campus_nodes()) {
+    if (printed.suit == suit &&
+        std::ranges::any_of(state.board[node_index(printed.id)].slots,
+                            [](const ExpansionSlot &slot) {
+                              const auto *service = std::get_if<Service>(&slot);
+                              return service &&
+                                     service->type == ServiceType::distribution;
+                            }))
+      return CommandStatus::invalid_distribution;
+  }
+  auto &node = state.board[index];
+  const auto slots =
+      std::span(node.slots).first(campus_node(command.node).expansion_slots);
+  const auto available =
+      std::ranges::find_if(slots, [](const ExpansionSlot &slot) {
+        const auto *service = std::get_if<Service>(&slot);
+        return std::holds_alternative<std::monostate>(slot) ||
+               (service && service->owner == Seat::one);
+      });
+  if (available == slots.end())
+    return CommandStatus::invalid_distribution;
+  if (command.sources.size() != 2 ||
+      !spend_sources(command.node, command.sources))
+    return CommandStatus::invalid_source;
+
+  const auto options = targets(node, command.node, Seat::one, *state.standard);
+  const auto losses =
+      remove_pieces(node, command.node, Seat::one, *state.standard,
+                    node.processes[0], options);
+  const auto total = losses.processes + losses.services + losses.tokens;
+  if (total)
+    events.push_back({.kind = EventKind::pieces_removed,
+                      .actor = Seat::one,
+                      .card = {},
+                      .battle_node = command.node,
+                      .amount = total});
+  *available = Service{Seat::two, ServiceType::distribution};
+  events.push_back({.kind = EventKind::service_built,
+                    .actor = Seat::two,
+                    .card = {},
+                    .battle_node = command.node,
+                    .service = ServiceType::distribution});
+  std::size_t adopted = 0;
+  for (const auto &printed : campus_nodes()) {
+    if (printed.suit == suit && state.gnu->adopted[node_index(printed.id)])
+      ++adopted;
+  }
+  const auto recruited = std::min(adopted, gnu_reserve());
+  if (recruited) {
+    node.processes[1] += recruited;
+    events.push_back({.kind = EventKind::processes_recruited,
+                      .actor = Seat::two,
+                      .card = {},
+                      .battle_node = command.node,
+                      .amount = recruited});
+  }
+  add_maintainer();
+  score({0, losses.services + losses.tokens});
+  queue_restore(command.node, losses.processes);
+  return CommandStatus::accepted;
+}
 
 void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
                                                std::string_view suit) {
@@ -75,6 +146,8 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
     const auto losses =
         remove_pieces(node, printed.id, victim, *state.standard,
                       node.processes[seat_index(victim)], options);
+    if (losses.distribution)
+      lose_distribution(printed.id);
     points[seat_index(actor)] += losses.services + losses.tokens;
     const auto total = losses.processes + losses.services + losses.tokens;
     if (total != 0)
@@ -161,6 +234,8 @@ void MatchSession::Frame::advance_damage() {
   const auto defender_losses = remove_pieces(
       node, id, defender, *state.standard, resolved.hits[defender_index],
       *resolved.chosen[defender_index]);
+  if (attacker_losses.distribution || defender_losses.distribution)
+    lose_distribution(id);
   auto result = resolved.result;
   result.attacker_losses = attacker_losses.processes;
   result.defender_losses = defender_losses.processes;

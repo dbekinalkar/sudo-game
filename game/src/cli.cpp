@@ -42,7 +42,8 @@ std::string render_view(const PlayerView &view) {
       restoring += pending.count;
     out << "Process reserves (Microsoft / " << (view.gnu ? "GNU" : "IBM")
         << "): " << process_reserve(view.board, Seat::one) - restoring << " / "
-        << (view.gnu ? std::size_t{10} : process_reserve(view.board, Seat::two))
+        << (view.gnu ? view.gnu->reserve
+                     : process_reserve(view.board, Seat::two))
         << '\n';
     if (setup.waiting) {
       out << "Standard setup | Waiting for seat " << seat_number(*setup.waiting)
@@ -111,10 +112,19 @@ std::string render_view(const PlayerView &view) {
   }
   if (view.gnu) {
     out << "GNU Repo: " << view.gnu->repo_size << " Source card(s)\n";
+    out << "GNU Maintainers: " << view.gnu->maintainers << '\n';
     for (const auto &source : view.gnu->sources) {
       out << "  " << source.id << "  ";
       write_card(out, source.face);
       out << '\n';
+    }
+    if (view.active == Seat::two && view.turn &&
+        view.turn->phase == Phase::sync) {
+      if (!view.gnu->sync_drew)
+        out << "GNU Sync actions: " << view.turn->actions_spent << " / "
+            << view.gnu->maintainers << " | end to draw\n";
+      else
+        out << "GNU Sync draw complete.\n";
     }
   }
   if (view.battle) {
@@ -246,7 +256,8 @@ std::string render_board(const PlayerView &view) {
       out << " | Licenses: " << view.standard->licenses[node_index(node.id)];
     }
     if (view.gnu && view.gnu->adopted[node_index(node.id)])
-      out << " | GNU Adoption";
+      out << " | GNU Adoption"
+          << (view.gnu->activated[node_index(node.id)] ? " (used)" : "");
     out << '\n';
   }
   return out.str();
@@ -543,8 +554,10 @@ std::string render_log(const std::vector<LogEntry> &log) {
           << phase_name(*entry.phase);
       break;
     case EventKind::service_built:
-      out << (*entry.actor == Seat::one ? "Microsoft" : "IBM") << " built a "
-          << service_name(*entry.service) << " at "
+      out << (*entry.service == ServiceType::distribution ? "GNU"
+              : *entry.actor == Seat::one                 ? "Microsoft"
+                                                          : "IBM")
+          << " built a " << service_name(*entry.service) << " at "
           << campus_node(*entry.battle_node).name << " for " << entry.amount
           << " points";
       break;
@@ -605,8 +618,14 @@ std::string render_log(const std::vector<LogEntry> &log) {
       out << "GNU placed Adoption at " << campus_node(*entry.battle_node).name
           << " and scored " << entry.amount;
       break;
+    case EventKind::maintainer_trained:
+      out << "GNU trained a Maintainer";
+      break;
     case EventKind::pieces_removed:
-      write_card(out, *entry.card);
+      if (entry.card)
+        write_card(out, *entry.card);
+      else
+        out << "GNU Clean Install";
       out << " removed " << entry.amount << " piece(s) from seat "
           << seat_number(*entry.actor) << " at "
           << campus_node(*entry.battle_node).name;
@@ -680,6 +699,8 @@ std::string_view status_message(CommandStatus status) {
            "node.";
   case CommandStatus::invalid_adoption:
     return "Choose a node eligible for a GNU Adoption token.";
+  case CommandStatus::invalid_distribution:
+    return "Choose an eligible GNU Distribution action and target.";
   case CommandStatus::restore_order_required:
     return "The active seat must choose a listed node for System Restore.";
   case CommandStatus::choose_casualties:
@@ -770,21 +791,41 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     if (!card)
       return "Usage: commit CARD_ID\n";
     status = match.submit(viewer, expected, CommitCode{*card});
-  } else if (input.starts_with("distribute ")) {
-    std::istringstream fields{std::string(input.substr(11))};
+  } else if (input.starts_with("distribute ") ||
+             input.starts_with("clean-install ")) {
+    const auto install = input.starts_with("clean-install ");
+    std::istringstream fields{std::string(input.substr(input.find(' ') + 1))};
+    const auto usage = install
+                           ? "Usage: clean-install NODE SOURCE_ID SOURCE_ID\n"
+                           : "Usage: distribute NODE SOURCE_ID ...\n";
     std::string target;
     fields >> target;
     const auto node = find_campus_node(target);
     if (!node)
-      return "Usage: distribute NODE SOURCE_ID ...\n";
-    Distribute distribution{*node, {}};
+      return usage;
+    std::vector<CardId> sources;
     for (std::string id; fields >> id;) {
       const auto card = parse_card_id(id);
       if (!card)
-        return "Usage: distribute NODE SOURCE_ID ...\n";
-      distribution.sources.push_back(*card);
+        return usage;
+      sources.push_back(*card);
     }
-    status = match.submit(viewer, expected, distribution);
+    const Command command =
+        install ? Command{CleanInstall{*node, std::move(sources)}}
+                : Command{Distribute{*node, std::move(sources)}};
+    status = match.submit(viewer, expected, command);
+  } else if (input.starts_with("train ")) {
+    const auto card = parse_card_id(input.substr(6));
+    if (!card)
+      return "Usage: train CARD_ID\n";
+    status = match.submit(viewer, expected, TrainMaintainer{*card});
+  } else if (input.starts_with("recruit ") || input.starts_with("organize ")) {
+    const auto node = find_campus_node(input.substr(input.find(' ') + 1));
+    if (!node)
+      return "Usage: recruit NODE or organize NODE\n";
+    const auto action = input.starts_with("recruit ") ? GnuSyncKind::recruit
+                                                      : GnuSyncKind::organize;
+    status = match.submit(viewer, expected, GnuSyncAction{*node, action});
   } else if (input == "undo" || input == "redo") {
     if (!controls_history) {
       return "History controls belong to the host seat.\n";

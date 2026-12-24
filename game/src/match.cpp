@@ -20,7 +20,8 @@ constexpr std::uint32_t persistent_record_version = 11;
 constexpr std::uint32_t timed_record_version = 12;
 constexpr std::uint32_t battle_effect_record_version = 13;
 constexpr std::uint32_t immediate_record_version = 14;
-constexpr std::uint32_t record_version = 15;
+constexpr std::uint32_t gnu_repo_record_version = 15;
+constexpr std::uint32_t record_version = 16;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -312,6 +313,11 @@ void MatchSession::Frame::start_turn() {
   state.turn = StandardTurn{};
   state.used_effects[seat_index(state.active)].clear();
   refresh_services(state.active);
+  if (state.gnu && state.active == Seat::two) {
+    state.gnu->activated.fill(false);
+    state.gnu->sync_drew = false;
+    state.gnu->distributed_this_init = false;
+  }
   events.push_back(
       {.kind = EventKind::turn_started, .actor = state.active, .card = {}});
   events.push_back({.kind = EventKind::phase_started,
@@ -384,16 +390,8 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
     return CommandStatus::accepted;
   }
   const auto &turn = *state.turn;
-  if (state.gnu && state.active == Seat::two) {
-    const bool allowed = (turn.phase == Phase::init &&
-                          std::holds_alternative<Distribute>(command)) ||
-                         (turn.phase == Phase::run &&
-                          std::holds_alternative<CommitCode>(command)) ||
-                         (turn.phase == Phase::sync &&
-                          std::holds_alternative<DiscardCard>(command) &&
-                          state.hands[1].size() > hand_limit);
-    return allowed ? CommandStatus::accepted : CommandStatus::wrong_phase;
-  }
+  if (state.gnu && state.active == Seat::two)
+    return check_gnu_phase(command);
   if (state.ibm_queue && state.active == Seat::two) {
     const auto &queue = *state.ibm_queue;
     if (std::holds_alternative<SubmitIbmJob>(command))
@@ -464,6 +462,12 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
     }
   }
   if (turn.phase == Phase::sync) {
+    if (state.gnu_distributions && state.gnu && state.active == Seat::two &&
+        !state.gnu->sync_drew) {
+      state.gnu->sync_drew = true;
+      finish_sync_start();
+      return CommandStatus::accepted;
+    }
     if (state.hands[seat_index(state.active)].size() > hand_limit)
       return CommandStatus::hand_limit;
     state.active = opponent(state.active);
@@ -484,7 +488,7 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
   if (state.timed_effects &&
       has_effect(state.active, Effect::process_migration))
     turn.phase_offer = Effect::process_migration;
-  else
+  else if (!state.gnu_distributions || !state.gnu || state.active != Seat::two)
     finish_sync_start();
   return CommandStatus::accepted;
 }
@@ -494,14 +498,17 @@ void MatchSession::Frame::close_phase_offer() {
   state.turn->phase_offer.reset();
   if (phase == Phase::init)
     finish_init_start();
-  if (phase == Phase::sync)
+  if (phase == Phase::sync &&
+      (!state.gnu_distributions || !state.gnu || state.active != Seat::two))
     finish_sync_start();
 }
 
 void MatchSession::Frame::finish_sync_start() {
   const auto &tracks = state.standard->service_tracks;
   std::size_t draws = 1;
-  if (state.active == Seat::two && !state.gnu) {
+  if (state.active == Seat::two && state.gnu) {
+    draws += gnu_distributions_on_board();
+  } else if (state.active == Seat::two) {
     constexpr std::array<std::size_t, 7> points{0, 1, 2, 3, 4, 4, 5};
     const auto uncovered =
         points.size() -
@@ -582,6 +589,8 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     return CommandStatus::invalid_compilation_pieces;
   }
   std::vector<Service *> selected;
+  std::vector<NodeId> adoptions;
+  const bool gnu = state.gnu && actor == Seat::two;
   for (const auto node : command.nodes) {
     if (node_index(node) >= state.board.size()) {
       return CommandStatus::invalid_compilation_pieces;
@@ -592,6 +601,14 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     if (icon == icons.end())
       return CommandStatus::invalid_compilation_pieces;
     *icon = {};
+    if (gnu) {
+      const auto index = node_index(node);
+      if (!state.gnu->adopted[index] || state.gnu->activated[index] ||
+          std::ranges::find(adoptions, node) != adoptions.end())
+        return CommandStatus::invalid_compilation_pieces;
+      adoptions.push_back(node);
+      continue;
+    }
     auto &slots = state.board[node_index(node)].slots;
     auto slot = std::ranges::find_if(slots, [&](ExpansionSlot &candidate) {
       auto *service = std::get_if<Service>(&candidate);
@@ -609,6 +626,8 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   for (auto *service : selected) {
     service->activated = true;
   }
+  for (const auto node : adoptions)
+    state.gnu->activated[node_index(node)] = true;
   if (!recipe) {
     const auto id = *card;
     events.push_back(
@@ -626,7 +645,8 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       state.standard && state.standard->ibm &&
       state.standard->ibm->system_operator == IbmOperator::compiler;
   const auto points =
-      selected.front()->type == ServiceType::mainframe && !compiler_operator
+      !gnu && selected.front()->type == ServiceType::mainframe &&
+              !compiler_operator
           ? std::size_t{1}
           : recipe->points;
   std::array<std::size_t, 2> awards{};
@@ -774,6 +794,7 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
       initial.state.ibm_queue.emplace();
     if (mode == MatchMode::microsoft_gnu)
       initial.state.gnu.emplace();
+    initial.state.gnu_distributions = version >= record_version;
     initial.state.base_effects = version >= persistent_record_version;
     initial.state.timed_effects = version >= timed_record_version;
     initial.state.persistent_battle_effects =
@@ -890,6 +911,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *use_effect = std::get_if<UseEffect>(&command);
   const auto *commit = std::get_if<CommitCode>(&command);
   const auto *distribute = std::get_if<Distribute>(&command);
+  const auto *install = std::get_if<CleanInstall>(&command);
+  const auto *train = std::get_if<TrainMaintainer>(&command);
+  const auto *gnu_sync = std::get_if<GnuSyncAction>(&command);
   const auto waiting =
       current.state.standard ? current.state.standard->waiting : std::nullopt;
   if (waiting && !setup)
@@ -900,7 +924,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       ((current.state.gnu && std::holds_alternative<IbmSetup>(*setup)) ||
        (!current.state.gnu && std::holds_alternative<GnuSetup>(*setup))))
     return CommandStatus::invalid_setup;
-  if ((commit || distribute) &&
+  if ((commit || distribute || install || train || gnu_sync) &&
       (!current.state.gnu || !current.state.turn || actor != Seat::two))
     return CommandStatus::wrong_phase;
   if (licenses && !current.state.turn)
@@ -984,9 +1008,12 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     } else if (!state.standard->waiting) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
-  } else if (commit || distribute) {
-    const auto status =
-        commit ? next.commit_code(*commit) : next.distribute(*distribute);
+  } else if (commit || distribute || install || train || gnu_sync) {
+    const auto status = commit       ? next.commit_code(*commit)
+                        : distribute ? next.distribute(*distribute)
+                        : install    ? next.clean_install(*install)
+                        : train      ? next.train_maintainer(*train)
+                                     : next.gnu_sync_action(*gnu_sync);
     if (status != CommandStatus::accepted)
       return status;
   } else if (effects || effect_order) {
@@ -1156,11 +1183,12 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != timed_record_version &&
        record.version != battle_effect_record_version &&
        record.version != immediate_record_version &&
+       record.version != gnu_repo_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||
       (record.mode == MatchMode::microsoft_gnu &&
-       record.version < record_version) ||
+       record.version < gnu_repo_record_version) ||
       (record.mode != MatchMode::prototype &&
        record.mode != MatchMode::standard &&
        record.mode != MatchMode::microsoft_gnu) ||

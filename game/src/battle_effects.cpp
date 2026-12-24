@@ -20,6 +20,46 @@ std::string_view exploit_suit(Effect effect) {
 
 }  // namespace
 
+CommandStatus MatchSession::Frame::play_exception_handler(
+    Seat actor, const PlayExceptionHandler &command) {
+  auto &pending = *state.battle;
+  auto &area = state.play_areas[seat_index(actor)];
+  const auto handler = std::ranges::find_if(area, [](CardId card) {
+    return card_by_id(card).effect->effect == Effect::exception_handler;
+  });
+  if (pending.prompt.window != BattleWindow::defender_interrupt ||
+      handler == area.end())
+    return CommandStatus::invalid_interrupt;
+  const auto effect = *handler;
+  const auto payment = command.payment.value_or(effect);
+  if (command.payment) {
+    auto &hand = state.hands[seat_index(actor)];
+    const auto found = std::ranges::find(hand, payment);
+    if (found == hand.end())
+      return CommandStatus::card_not_in_hand;
+    const auto suit = card_by_id(payment).face.suit;
+    if (suit != "Root" && !state.map.matches(pending.prompt.node, suit))
+      return CommandStatus::invalid_interrupt;
+    hand.erase(found);
+  } else {
+    area.erase(handler);
+  }
+  events.push_back({.kind = EventKind::effect_used,
+                    .actor = actor,
+                    .card = effect,
+                    .battle_node = pending.prompt.node});
+  if (command.payment)
+    events.push_back({.kind = EventKind::interrupt_played,
+                      .actor = actor,
+                      .card = payment,
+                      .battle_node = pending.prompt.node});
+  pending.prompt.window = BattleWindow::attacker_counter;
+  pending.prompt.exception_handler_available = false;
+  pending.defender_interrupt = payment;
+  pending.interrupt_hits = 1;
+  return CommandStatus::accepted;
+}
+
 void MatchSession::Frame::offer_before_roll(const BattlePrompt &battle) {
   BeforeRollPrompt prompt{battle.node, {}, {}};
   for (const auto seat : {Seat::one, Seat::two}) {

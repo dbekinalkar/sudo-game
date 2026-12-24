@@ -44,7 +44,8 @@ constexpr std::uint32_t worker_record_version = 32;
 constexpr std::uint32_t build_automation_record_version = 33;
 constexpr std::uint32_t aggressive_record_version = 34;
 constexpr std::uint32_t before_roll_record_version = 35;
-constexpr std::uint32_t record_version = before_roll_record_version;
+constexpr std::uint32_t exception_handler_record_version = 36;
+constexpr std::uint32_t record_version = exception_handler_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -247,7 +248,12 @@ CommandStatus MatchSession::Frame::start_battle(Seat actor, NodeId node) {
     return CommandStatus::battle_requires_two_sides;
   }
   state.battle =
-      PendingBattle{{node, actor, BattleWindow::defender_interrupt}, {}};
+      PendingBattle{{.node = node,
+                     .attacker = actor,
+                     .window = BattleWindow::defender_interrupt,
+                     .exception_handler_available = has_effect(
+                         opponent(actor), Effect::exception_handler)},
+                    {}};
   events.push_back({.kind = EventKind::battle_started,
                     .actor = actor,
                     .card = {},
@@ -395,12 +401,13 @@ MatchSession::Frame::respond_to_battle(Seat actor,
   }
   if (state.manual_casualties) {
     std::array<std::size_t, 2> hits{};
-    hits[seat_index(prompt.attacker)] = 2;
+    hits[seat_index(prompt.attacker)] = pending.interrupt_hits;
     begin_damage(prompt, {}, hits, continuation);
     return CommandStatus::accepted;
   }
   auto *tracks = state.faction_actions ? &*state.standard : nullptr;
-  const auto losses = apply_hits(node, prompt.attacker, 2, tracks);
+  const auto losses =
+      apply_hits(node, prompt.attacker, pending.interrupt_hits, tracks);
   events.push_back(
       {.kind = EventKind::battle_result,
        .actor = prompt.attacker,
@@ -585,6 +592,7 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
                                            : CommandStatus::wrong_phase;
   if (std::holds_alternative<EndTurn>(command) ||
       std::holds_alternative<BattleResponse>(command) ||
+      std::holds_alternative<PlayExceptionHandler>(command) ||
       std::holds_alternative<RestoreResponse>(command) ||
       std::holds_alternative<ChooseCasualties>(command) ||
       std::holds_alternative<OrderBattleEffects>(command) ||
@@ -880,6 +888,10 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     case Effect::watchdog:
     case Effect::rapid_deployment:
       if (state.record_version < before_roll_record_version)
+        return CommandStatus::invalid_effect;
+      break;
+    case Effect::exception_handler:
+      if (state.record_version < exception_handler_record_version)
         return CommandStatus::invalid_effect;
       break;
     case Effect::zero_day:
@@ -1496,6 +1508,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
        actor != Seat::one))
     return CommandStatus::wrong_phase;
   const auto *response = std::get_if<BattleResponse>(&command);
+  const auto *handler = std::get_if<PlayExceptionHandler>(&command);
   const auto *restore = std::get_if<RestoreResponse>(&command);
   const auto *restore_node = std::get_if<ChooseRestoreNode>(&command);
   const auto *casualties = std::get_if<ChooseCasualties>(&command);
@@ -1579,10 +1592,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (restore) {
     return CommandStatus::invalid_restore;
   } else if (current.state.battle) {
-    if (!response || actor != current.state.battle->prompt.responder()) {
+    if ((!response && !handler) ||
+        actor != current.state.battle->prompt.responder()) {
       return CommandStatus::battle_response_required;
     }
-  } else if (response) {
+  } else if (response || handler) {
     return CommandStatus::no_battle_response;
   } else if (actor != current.state.active) {
     return CommandStatus::wrong_turn;
@@ -1730,8 +1744,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     const auto status = next.choose_restore_node(*restore_node);
     if (status != CommandStatus::accepted)
       return status;
-  } else if (response) {
-    const auto status = next.respond_to_battle(actor, *response);
+  } else if (response || handler) {
+    const auto status = response ? next.respond_to_battle(actor, *response)
+                                 : next.play_exception_handler(actor, *handler);
     if (status != CommandStatus::accepted) {
       return status;
     }
@@ -1904,6 +1919,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != worker_record_version &&
        record.version != build_automation_record_version &&
        record.version != aggressive_record_version &&
+       record.version != before_roll_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

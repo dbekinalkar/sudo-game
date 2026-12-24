@@ -234,6 +234,9 @@ struct StartBattle {
 struct BattleResponse {
   std::optional<CardId> interrupt;
 };
+struct PlayExceptionHandler {
+  std::optional<CardId> payment;
+};
 struct CompileModule {
   CardId card;
   std::vector<NodeId> nodes;
@@ -266,7 +269,7 @@ using Command = std::variant<
     PlaceLandmark, UseLandmark, ChooseStorageHub, OrderStorageHub,
     ChooseEffectCards, ExchangeGift, SelectInitEffect, CompileWithChoice,
     HijackProcess, UseWorker, ChooseAggressiveExecution, SelectBeforeRoll,
-    ResolveWatchdog, ResolveDeployment>;
+    ResolveWatchdog, ResolveDeployment, PlayExceptionHandler>;
 
 struct PlayedCommand {
   Seat actor;
@@ -345,6 +348,7 @@ struct BattlePrompt {
   Seat attacker;
   BattleWindow window;
   bool ibm_salvage_scored = false;
+  bool exception_handler_available = false;
 
   Seat responder() const {
     return window == BattleWindow::defender_interrupt ? opponent(attacker)
@@ -623,6 +627,7 @@ private:
   struct PendingBattle {
     BattlePrompt prompt;
     std::optional<CardId> defender_interrupt;
+    std::size_t interrupt_hits = 2;
   };
 
   struct InterruptContinuation {
@@ -899,6 +904,8 @@ private:
                                      const KeepStartingHand &command);
     CommandStatus start_battle(Seat actor, NodeId node);
     CommandStatus respond_to_battle(Seat actor, const BattleResponse &response);
+    CommandStatus play_exception_handler(Seat actor,
+                                         const PlayExceptionHandler &command);
     void roll_battle(const BattlePrompt &prompt);
     void offer_before_roll(const BattlePrompt &battle);
     void advance_before_roll();

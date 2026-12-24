@@ -120,7 +120,10 @@ std::string command_panel(const PlayerView &view) {
     return only(view.battle->responder(),
                 "Battle at " +
                     std::string(view.map.node(view.battle->node).name) +
-                    "  |  pass  |  interrupt CARD_ID");
+                    "  |  pass  |  interrupt CARD_ID" +
+                    (view.battle->exception_handler_available
+                         ? "  |  exception spend|PAYMENT_ID"
+                         : ""));
   if (view.viewer != view.active)
     return waiting_for(view.active);
   if (!view.turn)

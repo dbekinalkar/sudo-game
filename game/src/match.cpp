@@ -25,7 +25,8 @@ constexpr std::uint32_t immediate_record_version = 14;
 constexpr std::uint32_t gnu_repo_record_version = 15;
 constexpr std::uint32_t gnu_distribution_record_version = 16;
 constexpr std::uint32_t gnu_copyleft_record_version = 17;
-constexpr std::uint32_t record_version = 18;
+constexpr std::uint32_t worm_setup_record_version = 18;
+constexpr std::uint32_t record_version = 19;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -111,7 +112,8 @@ CommandStatus MatchSession::Frame::move(Seat actor,
 bool MatchSession::Frame::can_start_battle(Seat actor, NodeId node) const {
   const auto index = node_index(node);
   if (index >= state.board.size() ||
-      state.board[index].processes[seat_index(actor)] == 0) {
+      (state.board[index].processes[seat_index(actor)] == 0 &&
+       !(actor == Seat::two && worm_at(node)))) {
     return false;
   }
   const bool enemy_tokens = state.manual_casualties && actor == Seat::two &&
@@ -121,6 +123,7 @@ bool MatchSession::Frame::can_start_battle(Seat actor, NodeId node) const {
   const bool enemy_adoption = state.gnu_copyleft && state.gnu &&
                               actor == Seat::one && state.gnu->adopted[index];
   return enemy_tokens || enemy_adoption ||
+         (actor == Seat::one && worm_at(node)) ||
          state.board[index].occupied_by(opponent(actor));
 }
 
@@ -157,8 +160,14 @@ void MatchSession::Frame::resolve_rolled_battle(
   auto &node = state.board[node_index(prompt.node)];
   const auto attacker_index = seat_index(prompt.attacker);
   const auto defender_index = seat_index(opponent(prompt.attacker));
-  const auto attacker = node.processes[attacker_index];
-  const auto defender = node.processes[defender_index];
+  const bool worm_attacker =
+      prompt.attacker == Seat::two && worm_at(prompt.node);
+  const bool worm_defender =
+      prompt.attacker == Seat::one && worm_at(prompt.node);
+  const auto attacker =
+      worm_attacker ? worm_exploits() : node.processes[attacker_index];
+  const auto defender =
+      worm_defender ? worm_exploits() : node.processes[defender_index];
   const bool strike =
       state.ibm_queue && prompt.attacker == Seat::two &&
       state.standard->ibm->system_operator == IbmOperator::strike;
@@ -205,8 +214,10 @@ void MatchSession::Frame::finish_interrupt(
   state.discard.push_back(continuation.interrupt);
   refill_deck();
   const auto &prompt = continuation.battle;
-  if (!state.winner && state.board[node_index(prompt.node)]
-                               .processes[seat_index(prompt.attacker)] != 0) {
+  if (!state.winner &&
+      (state.board[node_index(prompt.node)]
+               .processes[seat_index(prompt.attacker)] != 0 ||
+       (prompt.attacker == Seat::two && worm_at(prompt.node)))) {
     roll_battle(prompt);
   }
 }
@@ -821,8 +832,10 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     initial.state.gnu_distributions =
         version >= gnu_distribution_record_version;
     initial.state.gnu_copyleft = version >= gnu_copyleft_record_version;
-    if (mode == MatchMode::microsoft_worm)
+    if (mode == MatchMode::microsoft_worm) {
       initial.state.worm.emplace();
+      initial.state.worm_battles = version >= record_version;
+    }
     initial.state.base_effects = version >= persistent_record_version;
     initial.state.timed_effects = version >= timed_record_version;
     initial.state.persistent_battle_effects =
@@ -957,6 +970,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *worm_move = std::get_if<WormMove>(&command);
   const auto *worm_scan = std::get_if<WormScan>(&command);
   const auto *subroutine = std::get_if<RunSubroutine>(&command);
+  const auto *worm_damage = std::get_if<ChooseWormDamage>(&command);
   const auto *copyleft = std::get_if<CopyleftResponse>(&command);
   const auto *trim_repo = std::get_if<TrimRepo>(&command);
   const auto *gnu_order = std::get_if<OrderGnuResponses>(&command);
@@ -1003,6 +1017,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   if (waiting) {
     if (actor != *waiting)
       return CommandStatus::wrong_turn;
+  } else if (current.state.worm && current.state.worm->view.damage_required) {
+    if (!worm_damage || actor != Seat::two)
+      return CommandStatus::worm_damage_required;
+  } else if (worm_damage) {
+    return CommandStatus::wrong_phase;
   } else if (gnu_responses.size() > 1) {
     if (!gnu_order || actor != current.state.active ||
         std::ranges::find(gnu_responses, gnu_order->first) ==
@@ -1053,7 +1072,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (actor != current.state.active) {
     return CommandStatus::wrong_turn;
   }
-  if (current.state.turn && !copyleft && !trim_repo && !gnu_order) {
+  if (current.state.turn && !copyleft && !trim_repo && !gnu_order &&
+      !worm_damage) {
     const auto status = current.check_phase(command);
     if (status != CommandStatus::accepted)
       return status;
@@ -1084,6 +1104,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     } else if (!state.standard->waiting) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
+  } else if (worm_damage) {
+    const auto status = next.choose_worm_damage(*worm_damage);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (worm_refresh || worm_move || worm_scan || subroutine) {
     const auto status = worm_refresh ? next.refresh_worm(*worm_refresh)
                         : worm_move  ? next.move_worm(*worm_move)
@@ -1143,6 +1167,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return status;
     }
   } else if (const auto *battle = std::get_if<StartBattle>(&command)) {
+    if (state.worm && actor == Seat::two && !next.exhaust_worm(Module::exploit))
+      return CommandStatus::invalid_worm_action;
     const auto status = next.start_battle(actor, battle->node);
     if (status != CommandStatus::accepted) {
       return status;
@@ -1281,13 +1307,14 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != gnu_repo_record_version &&
        record.version != gnu_distribution_record_version &&
        record.version != gnu_copyleft_record_version &&
+       record.version != worm_setup_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||
       (record.mode == MatchMode::microsoft_gnu &&
        record.version < gnu_repo_record_version) ||
       (record.mode == MatchMode::microsoft_worm &&
-       record.version < record_version) ||
+       record.version < worm_setup_record_version) ||
       (record.mode != MatchMode::prototype &&
        record.mode != MatchMode::standard &&
        record.mode != MatchMode::microsoft_gnu &&

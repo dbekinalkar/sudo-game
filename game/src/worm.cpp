@@ -114,8 +114,10 @@ MatchSession::Frame::check_worm_phase(const Command &command) const {
                       : phase == Phase::run)
                ? CommandStatus::accepted
                : CommandStatus::wrong_phase;
-  if (phase == Phase::run && (std::holds_alternative<WormScan>(command) ||
-                              std::holds_alternative<RunSubroutine>(command)))
+  if (phase == Phase::run &&
+      (std::holds_alternative<WormScan>(command) ||
+       std::holds_alternative<RunSubroutine>(command) ||
+       (state.worm_battles && std::holds_alternative<StartBattle>(command))))
     return CommandStatus::accepted;
   if (phase == Phase::sync && std::holds_alternative<DiscardCard>(command) &&
       state.hands[1].size() > 5)
@@ -149,6 +151,10 @@ CommandStatus MatchSession::Frame::move_worm(const WormMove &command) {
              !exhaust_worm(M::network_interface)) {
     return CommandStatus::invalid_worm_action;
   }
+  if (!command.hop && view.trust == WormTrust::hostile &&
+      state.board[node_index(std::get<NodeId>(command.to))].processes[0] &&
+      !exhaust_worm(M::network_interface))
+    return CommandStatus::invalid_worm_action;
   view.pawn = command.to;
   events.push_back({.kind = EventKind::worm_moved,
                     .actor = Seat::two,
@@ -209,6 +215,75 @@ MatchSession::Frame::run_subroutine(const RunSubroutine &command) {
                   worm.view.completed, card.suit, &Subroutine::suit))});
   }
   return CommandStatus::accepted;
+}
+
+bool MatchSession::Frame::worm_at(NodeId node) const {
+  return state.worm_battles && state.worm &&
+         state.worm->view.pawn == CampusLocation{node};
+}
+
+std::size_t MatchSession::Frame::worm_exploits() const {
+  return std::ranges::count_if(
+      state.worm->view.modules, [](const WormModule &module) {
+        return module.type == M::exploit && !module.damaged;
+      });
+}
+
+std::vector<std::size_t> MatchSession::Frame::undamaged_worm_modules() const {
+  std::vector<std::size_t> indices;
+  const auto &modules = state.worm->view.modules;
+  for (std::size_t index = 0; index < modules.size(); ++index) {
+    if (!modules[index].damaged)
+      indices.push_back(index);
+  }
+  return indices;
+}
+
+void MatchSession::Frame::damage_worm_modules(
+    const std::vector<std::size_t> &modules) {
+  for (const auto index : modules) {
+    auto &module = state.worm->view.modules[index];
+    module.damaged = true;
+    events.push_back({.kind = EventKind::worm_module_damaged,
+                      .actor = Seat::two,
+                      .card = {},
+                      .module = module.type});
+  }
+}
+
+CommandStatus
+MatchSession::Frame::choose_worm_damage(const ChooseWormDamage &command) {
+  auto &view = state.worm->view;
+  if (command.modules.size() != view.damage_required)
+    return CommandStatus::worm_damage_required;
+  auto choices = undamaged_worm_modules();
+  for (const auto index : command.modules) {
+    const auto found = std::ranges::find(choices, index);
+    if (found == choices.end())
+      return CommandStatus::worm_damage_required;
+    choices.erase(found);
+  }
+  view.damage_required = 0;
+  if (state.damage) {
+    state.damage->worm_modules = command.modules;
+    advance_damage();
+  } else {
+    damage_worm_modules(command.modules);
+    advance_immediate_effect();
+  }
+  return CommandStatus::accepted;
+}
+
+std::size_t MatchSession::Frame::worm_notoriety(std::size_t processes,
+                                                std::size_t other_pieces,
+                                                bool in_battle) {
+  auto &trust = state.worm->view.trust;
+  const bool already_hostile = trust == WormTrust::hostile;
+  if (processes)
+    trust = WormTrust::hostile;
+  if (!in_battle || state.active != Seat::two || trust != WormTrust::hostile)
+    return 0;
+  return processes + other_pieces - !already_hostile;
 }
 
 }  // namespace sudo_game

@@ -1870,3 +1870,57 @@ TEST_CASE(
   CHECK(replayed->view_for(Seat::two).worm == refreshed.worm);
   CHECK(replayed->log_for(Seat::one) == match.log_for(Seat::one));
 }
+
+TEST_CASE("Worm battles cap rolled hits by Exploits and damage modules instead "
+          "of removing the pawn") {
+  MatchSession match(42, MatchMode::microsoft_worm);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(submit(seat, command) == CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{WormSetup{WormProfile::thief, RegionId::f2}});
+  for (int step = 0; step < 3; ++step)
+    play(Seat::one, EndTurn{});
+  play(Seat::two, WormMove{NodeId::b3, true});
+  play(Seat::two, EndTurn{});
+
+  SECTION("The first process removed makes Microsoft Hostile without scoring") {
+    play(Seat::two, StartBattle{NodeId::b3});
+    CHECK(match.view_for(Seat::one).battle->responder() == Seat::one);
+    play(Seat::one, BattleResponse{});
+    const auto after = match.view_for(Seat::two);
+    CHECK(after.worm->trust == WormTrust::hostile);
+    CHECK(after.scores[1] == 0);
+    CHECK_FALSE(after.worm->modules[3].ready);
+    CHECK(after.restore == RestorePrompt{NodeId::b3, 1});
+    play(Seat::one, RestoreResponse{});
+    CHECK(submit(Seat::two, WormMove{NodeId::a2}) ==
+          CommandStatus::invalid_worm_action);
+  }
+
+  SECTION("The defender selects which module takes the hit after both passes") {
+    play(Seat::two, EndTurn{});
+    play(Seat::two, EndTurn{});
+    play(Seat::one, EndTurn{});
+    play(Seat::one, StartBattle{NodeId::b3});
+    CHECK(match.view_for(Seat::two).battle->responder() == Seat::two);
+    play(Seat::two, BattleResponse{});
+    const auto waiting = match.view_for(Seat::one);
+    CHECK(waiting.worm->damage_required == 1);
+    CHECK(submit(Seat::one, ChooseWormDamage{{2}}) ==
+          CommandStatus::worm_damage_required);
+    play(Seat::two, ChooseWormDamage{{2}});
+    const auto after = match.view_for(Seat::one);
+    CHECK(after.worm->pawn == CampusLocation{NodeId::b3});
+    CHECK(after.worm->modules[2].damaged);
+    CHECK(after.worm->damage_required == 0);
+    CHECK(after.board[node_index(NodeId::b3)].processes[0] == 1);
+    REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+    play(Seat::two, ChooseWormDamage{{2}});
+    CHECK(match.view_for(Seat::one).worm == after.worm);
+  }
+}

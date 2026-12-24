@@ -8,6 +8,7 @@
 namespace sudo_game {
 
 enum class WormProfile { thief, recycler, ranger };
+enum class WormTrust { neutral, first, second, allied, hostile };
 
 struct WormSetup {
   WormProfile profile;
@@ -37,6 +38,8 @@ struct WormView {
   std::vector<Subroutine> completed;
   bool refresh_pending;
   bool hopped;
+  WormTrust trust = WormTrust::neutral;
+  std::size_t damage_required = 0;
   bool operator==(const WormView &) const = default;
 };
 

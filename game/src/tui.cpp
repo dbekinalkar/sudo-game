@@ -53,6 +53,8 @@ std::string command_panel(const PlayerView &view) {
                       std::string(campus_node(*view.gnu->copyleft).name) +
                       "  |  copyleft CARD_ID  |  copyleft reveal");
   }
+  if (view.worm && view.worm->damage_required)
+    return only(Seat::two, "worm-damage INDEX ... (module indices in view)");
   if (view.battle_effects) {
     const auto &prompt = *view.battle_effects;
     std::ostringstream choices;
@@ -123,7 +125,8 @@ std::string command_panel(const PlayerView &view) {
       return view.worm->hopped ? "end" : "hop NODE|REGION  |  end";
     }
     if (view.turn->phase == Phase::run)
-      return "worm-move NODE  |  scan  |  subroutine INDEX score|draw  |  end";
+      return "worm-move NODE  |  scan  |  battle NODE\n"
+             "subroutine INDEX score|draw  |  end";
   }
   if (view.turn->phase == Phase::sync)
     return view.hand.size() > 5 ? "discard CARD_ID (down to five)" : "end";

@@ -89,6 +89,9 @@ struct WormMove {
   bool hop = false;
 };
 struct WormScan {};
+struct ChooseWormDamage {
+  std::vector<std::size_t> modules;
+};
 struct RunSubroutine {
   std::size_t index;
   bool draw;
@@ -149,8 +152,8 @@ using Command = std::variant<
     SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator, UseEffect,
     OrderBattleEffects, ChooseBattleEffects, ChooseRestoreNode, CommitCode,
     Distribute, CleanInstall, TrainMaintainer, GnuSyncAction, CopyleftResponse,
-    TrimRepo, OrderGnuResponses, WormRefresh, WormMove, WormScan,
-    RunSubroutine>;
+    TrimRepo, OrderGnuResponses, WormRefresh, WormMove, WormScan, RunSubroutine,
+    ChooseWormDamage>;
 
 struct PlayedCommand {
   Seat actor;
@@ -193,6 +196,7 @@ enum class CommandStatus {
   gnu_order_required,
   worm_refresh_required,
   invalid_worm_action,
+  worm_damage_required,
   choose_casualties,
   invalid_job,
   submit_job_required,
@@ -303,6 +307,7 @@ enum class EventKind {
   maintainer_trained,
   worm_moved,
   worm_scanned,
+  worm_module_damaged,
   subroutine_completed,
   private_card,
 };
@@ -445,6 +450,7 @@ private:
     std::array<std::optional<std::vector<Casualty>>, 2> chosen;
     std::optional<InterruptContinuation> continuation;
     std::optional<CasualtyPrompt> prompt;
+    std::optional<std::vector<std::size_t>> worm_modules;
   };
 
   struct BattleModifiers {
@@ -531,6 +537,7 @@ private:
     bool immediate_effects = false;
     bool gnu_distributions = false;
     bool gnu_copyleft = false;
+    bool worm_battles = false;
   };
 
   struct Event {
@@ -590,6 +597,13 @@ private:
     CommandStatus run_subroutine(const RunSubroutine &command);
     std::size_t worm_ready_track(Module type) const;
     bool exhaust_worm(Module type);
+    bool worm_at(NodeId node) const;
+    std::size_t worm_exploits() const;
+    std::vector<std::size_t> undamaged_worm_modules() const;
+    CommandStatus choose_worm_damage(const ChooseWormDamage &command);
+    void damage_worm_modules(const std::vector<std::size_t> &modules);
+    std::size_t worm_notoriety(std::size_t processes, std::size_t other_pieces,
+                               bool in_battle);
     void refill_deck();
     CommandStatus move(Seat actor, const MoveProcesses &command);
     CommandStatus start_battle(Seat actor, NodeId node);

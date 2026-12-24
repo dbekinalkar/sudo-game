@@ -165,6 +165,9 @@ std::string render_view(const PlayerView &view) {
     }
     if (worm.refresh_pending)
       out << "Use refresh INDEX ... to flip exhausted modules.\n";
+    if (worm.damage_required)
+      out << "Worm uses worm-damage INDEX ... to damage "
+          << worm.damage_required << " module(s).\n";
   }
   if (view.battle) {
     const auto &prompt = *view.battle;
@@ -691,6 +694,9 @@ std::string render_log(const std::vector<LogEntry> &log) {
       out << "Worm found " << module_name(*entry.module) << " at "
           << campus_location_name(*entry.location);
       break;
+    case EventKind::worm_module_damaged:
+      out << "Worm damaged " << module_name(*entry.module);
+      break;
     case EventKind::subroutine_completed:
       out << "Worm completed " << entry.subroutine->name << " ("
           << entry.subroutine->suit << ')';
@@ -787,6 +793,8 @@ std::string_view status_message(CommandStatus status) {
     return "Refresh up to three exhausted modules plus two per ready CPU.";
   case CommandStatus::invalid_worm_action:
     return "Choose a valid Worm action, module and destination.";
+  case CommandStatus::worm_damage_required:
+    return "Worm must choose the requested number of undamaged modules.";
   case CommandStatus::restore_order_required:
     return "The active seat must choose a listed node for System Restore.";
   case CommandStatus::choose_casualties:
@@ -881,16 +889,21 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
       status = match.submit(viewer, expected, WormMove{*region, hop});
     else
       return "Usage: hop NODE|REGION or worm-move NODE\n";
-  } else if (input.starts_with("refresh ")) {
-    std::istringstream fields{std::string(input.substr(8))};
-    WormRefresh refresh{};
+  } else if (input.starts_with("refresh ") ||
+             input.starts_with("worm-damage ")) {
+    const auto refresh = input.starts_with("refresh ");
+    std::istringstream fields{std::string(input.substr(input.find(' ') + 1))};
+    std::vector<std::size_t> indices;
     for (std::string id; fields >> id;) {
       const auto index = parse_card_id(id);
       if (!index || *index == 0)
-        return "Usage: refresh INDEX ...\n";
-      refresh.modules.push_back(*index - 1);
+        return "Usage: refresh INDEX ... or worm-damage INDEX ...\n";
+      indices.push_back(*index - 1);
     }
-    status = match.submit(viewer, expected, refresh);
+    const Command command = refresh
+                                ? Command{WormRefresh{std::move(indices)}}
+                                : Command{ChooseWormDamage{std::move(indices)}};
+    status = match.submit(viewer, expected, command);
   } else if (input == "scan") {
     status = match.submit(viewer, expected, WormScan{});
   } else if (input.starts_with("subroutine ")) {

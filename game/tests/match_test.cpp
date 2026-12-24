@@ -2250,3 +2250,61 @@ TEST_CASE("Outage routes through open overlay arms and preserves four hosts") {
   invalid.outage.brown = 6;
   CHECK_FALSE(MatchSession::replay(invalid));
 }
+
+TEST_CASE("Advanced Setup keeps three cards privately and shuffles the return "
+          "independently of response order") {
+  const MatchConfiguration configuration{.mode = MatchMode::standard,
+                                         .advanced = true};
+  MatchSession match(42, configuration);
+  const auto play = [](MatchSession &game, Seat seat, Command command) {
+    REQUIRE(game.submit(seat, game.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  REQUIRE((match.view_for(Seat::one).hand_sizes ==
+           std::array<std::size_t, 2>{5, 5}));
+  play(match, Seat::one,
+       SetupCommand{
+           MicrosoftSetup{NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(match, Seat::two,
+       SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}});
+  auto reversed = MatchSession::replay(match.record()).value();
+  const auto dealt_one = match.view_for(Seat::one);
+  const auto dealt_two = match.view_for(Seat::two);
+  CHECK_FALSE(dealt_one.turn);
+  CHECK(match.submit(Seat::one, match.revision(), EndTurn{}) ==
+        CommandStatus::starting_hand_required);
+  const auto keep = [](const PlayerView &view) {
+    return KeepStartingHand{
+        {view.hand[1].id, view.hand[4].id, view.hand[2].id}};
+  };
+  const auto first = keep(dealt_one);
+  const auto second = keep(dealt_two);
+  CHECK(match.submit(Seat::one, match.revision(),
+                     KeepStartingHand{
+                         {first.cards[0], first.cards[0], first.cards[2]}}) ==
+        CommandStatus::invalid_starting_hand);
+  play(match, Seat::two, second);
+  const auto waiting = match.view_for(Seat::one);
+  CHECK_FALSE(waiting.turn);
+  CHECK((*waiting.starting_hands_ready == std::array{false, true}));
+  CHECK(waiting.hand == dealt_one.hand);
+  CHECK(waiting.deck_size == dealt_one.deck_size);
+  CHECK_FALSE(match.log_for(Seat::one).back().card);
+  play(match, Seat::one, first);
+
+  play(reversed, Seat::one, first);
+  play(reversed, Seat::two, second);
+  const auto after = match.view_for(Seat::one);
+  CHECK_FALSE(after.starting_hands_ready);
+  CHECK((after.hand_sizes == std::array<std::size_t, 2>{3, 3}));
+  CHECK(after.deck_size == dealt_one.deck_size + 4);
+  CHECK(after == reversed.view_for(Seat::one));
+  for (int phase = 0; phase < 2; ++phase) {
+    play(match, Seat::one, EndTurn{});
+    play(reversed, Seat::one, EndTurn{});
+  }
+  CHECK(match.view_for(Seat::one) == reversed.view_for(Seat::one));
+  const auto replayed = MatchSession::replay(match.record());
+  REQUIRE(replayed);
+  CHECK(replayed->view_for(Seat::two) == match.view_for(Seat::two));
+}

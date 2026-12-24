@@ -34,6 +34,9 @@ struct OpenLink {
   NodeId to;
   CardId card;
 };
+struct KeepStartingHand {
+  std::array<CardId, 3> cards;
+};
 struct RunAsAdministrator {
   CardId card;
 };
@@ -202,7 +205,7 @@ using Command = std::variant<
     OrderBattleEffects, ChooseBattleEffects, ChooseRestoreNode, CommitCode,
     Distribute, CleanInstall, TrainMaintainer, GnuSyncAction, CopyleftResponse,
     TrimRepo, OrderGnuResponses, WormRefresh, WormMove, WormScan, RunSubroutine,
-    ChooseWormDamage, WormAction, VirusAction, OpenLink>;
+    ChooseWormDamage, WormAction, VirusAction, OpenLink, KeepStartingHand>;
 
 struct PlayedCommand {
   Seat actor;
@@ -249,6 +252,8 @@ enum class CommandStatus {
   worm_trim_required,
   invalid_virus_action,
   invalid_open_link,
+  starting_hand_required,
+  invalid_starting_hand,
   choose_casualties,
   invalid_job,
   submit_job_required,
@@ -371,6 +376,7 @@ enum class EventKind {
   virus_sampled,
   link_opened,
   relay_scored,
+  starting_hand_kept,
   subroutine_completed,
   private_card,
 };
@@ -449,6 +455,7 @@ struct PlayerView {
   ModuleCounts module_market;
   std::array<ModuleCounts, 2> compiled_modules;
   std::optional<StandardSetup> standard;
+  std::optional<std::array<bool, 2>> starting_hands_ready;
   std::optional<StandardTurn> turn;
   std::optional<IbmQueueView> ibm_queue;
   std::optional<GnuView> gnu;
@@ -472,6 +479,14 @@ struct MatchRecord {
   MatchMode mode = MatchMode::prototype;
   MapKind map = MapKind::campus;
   OutageLayout outage{};
+  bool advanced = false;
+};
+
+struct MatchConfiguration {
+  MatchMode mode = MatchMode::prototype;
+  MapKind map = MapKind::campus;
+  OutageLayout outage{};
+  bool advanced = false;
 };
 
 class MatchSession {
@@ -480,6 +495,7 @@ public:
                         MatchMode mode = MatchMode::prototype,
                         MapKind map = MapKind::campus,
                         OutageLayout outage = {});
+  MatchSession(std::uint32_t seed, MatchConfiguration configuration);
   const BoardMap &board_map() const;
 
   Revision revision() const {
@@ -599,6 +615,8 @@ private:
     std::array<std::vector<CardId>, 2> play_areas;
     std::array<std::vector<CardId>, 2> used_effects;
     std::optional<StandardSetup> standard;
+    std::optional<std::array<std::optional<std::vector<CardId>>, 2>>
+        starting_hands;
     std::optional<StandardTurn> turn;
     std::optional<IbmQueue> ibm_queue;
     std::optional<GnuState> gnu;
@@ -722,6 +740,8 @@ private:
     void refill_deck();
     CommandStatus move(Seat actor, const MoveProcesses &command);
     CommandStatus open_link(Seat actor, const OpenLink &command);
+    CommandStatus keep_starting_hand(Seat actor,
+                                     const KeepStartingHand &command);
     CommandStatus start_battle(Seat actor, NodeId node);
     CommandStatus respond_to_battle(Seat actor, const BattleResponse &response);
     void roll_battle(const BattlePrompt &prompt);
@@ -776,13 +796,11 @@ private:
     void abend();
   };
 
-  MatchSession(std::uint32_t seed, std::uint32_t version, MatchMode mode,
-               MapKind map, OutageLayout outage);
+  MatchSession(std::uint32_t seed, std::uint32_t version,
+               MatchConfiguration configuration);
   std::uint32_t version_;
   std::uint32_t seed_;
-  MatchMode mode_;
-  MapKind map_;
-  OutageLayout outage_;
+  MatchConfiguration configuration_;
   Revision revision_ = 0;
   std::size_t cursor_ = 0;
   std::vector<Frame> frames_;

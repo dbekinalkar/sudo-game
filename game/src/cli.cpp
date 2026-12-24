@@ -82,6 +82,12 @@ std::string render_view(const PlayerView &view) {
           << job_name(setup.system_jobs[1]) << '\n';
     }
   }
+  if (view.starting_hands_ready) {
+    if (!(*view.starting_hands_ready)[seat_index(view.viewer)])
+      out << "Keep three cards with keep CARD_ID CARD_ID CARD_ID.\n";
+    else
+      out << "Starting hand selected. Waiting for the other seat.\n";
+  }
   out << "Score (seat 1 / seat 2): " << view.scores[0] << " / "
       << view.scores[1] << '\n';
   if (view.winner) {
@@ -794,6 +800,10 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
           << map.node(entry.move->to).name << " by spending ";
       write_card(out, *entry.card);
       break;
+    case EventKind::starting_hand_kept:
+      out << "Seat " << seat_number(*entry.actor)
+          << " selected a starting hand";
+      break;
     case EventKind::relay_scored:
       out << "Seat " << seat_number(*entry.actor)
           << " scored one point at the Relay Tower";
@@ -903,6 +913,10 @@ std::string_view status_message(CommandStatus status) {
     return "Choose a valid Worm action, module and destination.";
   case CommandStatus::worm_damage_required:
     return "Worm must choose the requested number of undamaged modules.";
+  case CommandStatus::starting_hand_required:
+    return "Both seats must keep three starting cards before play.";
+  case CommandStatus::invalid_starting_hand:
+    return "Choose three distinct cards from your starting hand.";
   case CommandStatus::invalid_open_link:
     return "Spend a card to open one closed link per Run where you have a "
            "piece.";
@@ -1010,6 +1024,21 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
              "CORNER OPERATOR or setup-gnu or setup-worm PROFILE REGION\n";
     }
     status = match.submit(viewer, expected, *setup);
+  } else if (input.starts_with("keep ")) {
+    std::istringstream fields{std::string(input.substr(5))};
+    KeepStartingHand keep{};
+    for (auto &id : keep.cards) {
+      std::string text;
+      fields >> text;
+      const auto card = parse_card_id(text);
+      if (!card)
+        return "Usage: keep CARD_ID CARD_ID CARD_ID\n";
+      id = *card;
+    }
+    std::string extra;
+    if (fields >> extra)
+      return "Usage: keep CARD_ID CARD_ID CARD_ID\n";
+    status = match.submit(viewer, expected, keep);
   } else if (input.starts_with("open-link ")) {
     std::istringstream fields{std::string(input.substr(10))};
     std::string first, second, id, extra;
@@ -1402,9 +1431,8 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
          render_view(match.view_for(viewer));
 }
 
-void run_local(std::uint32_t seed, MatchMode mode, MapKind map,
-               OutageLayout outage) {
-  MatchSession match(seed, mode, map, outage);
+void run_local(std::uint32_t seed, MatchConfiguration configuration) {
+  MatchSession match(seed, configuration);
   auto viewer = match.view_for(Seat::one).active;
   std::cout << "Local two-seat match | Seed: " << seed << '\n'
             << cli_help() << "Use seat 1 or seat 2 to switch the local view.\n"

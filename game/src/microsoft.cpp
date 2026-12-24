@@ -130,7 +130,7 @@ CommandStatus MatchSession::Frame::issue_license(Seat actor,
 
   --standard.license_supply;
   ++standard.licenses[index];
-  state.discard.push_back(*card);
+  discard_card(*card);
   events.push_back({.kind = EventKind::license_issued,
                     .actor = actor,
                     .card = *card,
@@ -209,7 +209,7 @@ CommandStatus MatchSession::Frame::restore(const RestoreResponse &response) {
 
     const auto hq = state.standard->microsoft->headquarters;
     state.board[node_index(hq)].processes[0] += pending.prompt.count;
-    state.discard.push_back(*card);
+    discard_card(*card);
     events.push_back({.kind = EventKind::processes_restored,
                       .actor = Seat::one,
                       .card = *card,

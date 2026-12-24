@@ -27,7 +27,8 @@ constexpr std::uint32_t gnu_distribution_record_version = 16;
 constexpr std::uint32_t gnu_copyleft_record_version = 17;
 constexpr std::uint32_t worm_setup_record_version = 18;
 constexpr std::uint32_t worm_combat_record_version = 19;
-constexpr std::uint32_t record_version = 20;
+constexpr std::uint32_t worm_action_record_version = 20;
+constexpr std::uint32_t record_version = 21;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -212,7 +213,7 @@ void MatchSession::Frame::finish_interrupt(
     state.gnu_interrupt = continuation;
     return;
   }
-  state.discard.push_back(continuation.interrupt);
+  discard_card(continuation.interrupt);
   refill_deck();
   const auto &prompt = continuation.battle;
   if (!state.winner &&
@@ -259,8 +260,8 @@ MatchSession::Frame::respond_to_battle(Seat actor,
     return CommandStatus::accepted;
   }
   if (response.interrupt) {
-    state.discard.push_back(*pending.defender_interrupt);
-    state.discard.push_back(*response.interrupt);
+    discard_card(*pending.defender_interrupt);
+    discard_card(*response.interrupt);
     refill_deck();
     roll_battle(prompt);
     return CommandStatus::accepted;
@@ -354,6 +355,10 @@ bool MatchSession::Frame::has_effect(Seat actor, Effect effect) const {
 
 void MatchSession::Frame::finish_init_start() {
   if (state.active == Seat::two) {
+    if (state.virus) {
+      start_virus_init();
+      return;
+    }
     if (state.worm) {
       start_worm_init();
       return;
@@ -411,6 +416,8 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
     return check_gnu_phase(command);
   if (state.worm && state.active == Seat::two)
     return check_worm_phase(command);
+  if (state.virus && state.active == Seat::two)
+    return check_virus_phase(command);
   if (state.ibm_queue && state.active == Seat::two) {
     const auto &queue = *state.ibm_queue;
     if (std::holds_alternative<SubmitIbmJob>(command))
@@ -484,6 +491,11 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
     }
   }
   if (turn.phase == Phase::sync) {
+    if (state.virus && state.active == Seat::two && !state.virus->sync_drew) {
+      state.virus->sync_drew = true;
+      finish_sync_start();
+      return CommandStatus::accepted;
+    }
     if (state.worm_actions && state.active == Seat::two &&
         state.hands[1].size() <= hand_limit && worm_trim_count())
       return CommandStatus::worm_trim_required;
@@ -510,10 +522,13 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
       turn.phase_offer = Effect::cron_job;
     return CommandStatus::accepted;
   }
+  if (state.virus && state.active == Seat::two)
+    return_virus_reveals();
   if (state.timed_effects &&
       has_effect(state.active, Effect::process_migration))
     turn.phase_offer = Effect::process_migration;
-  else if (!state.gnu_distributions || !state.gnu || state.active != Seat::two)
+  else if (state.active == Seat::one ||
+           (!state.virus && (!state.gnu_distributions || !state.gnu)))
     finish_sync_start();
   return CommandStatus::accepted;
 }
@@ -524,14 +539,18 @@ void MatchSession::Frame::close_phase_offer() {
   if (phase == Phase::init)
     finish_init_start();
   if (phase == Phase::sync &&
-      (!state.gnu_distributions || !state.gnu || state.active != Seat::two))
+      (state.active == Seat::one ||
+       (!state.virus && (!state.gnu_distributions || !state.gnu))))
     finish_sync_start();
 }
 
 void MatchSession::Frame::finish_sync_start() {
   const auto &tracks = state.standard->service_tracks;
   std::size_t draws = 1;
-  if (state.active == Seat::two && state.worm) {
+  if (state.active == Seat::two && state.virus) {
+    for (const auto hosts : virus_hosts())
+      draws += hosts >= 2;
+  } else if (state.active == Seat::two && state.worm) {
     auto &worm = state.worm->view;
     if (std::holds_alternative<RegionId>(*worm.pawn)) {
       for (auto &module : worm.modules) {
@@ -628,6 +647,7 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   std::vector<NodeId> adoptions;
   const bool gnu = state.gnu && actor == Seat::two;
   const bool worm = state.worm && actor == Seat::two;
+  const bool virus = state.virus && actor == Seat::two;
   for (const auto node : command.nodes) {
     if (node_index(node) >= state.board.size()) {
       return CommandStatus::invalid_compilation_pieces;
@@ -654,9 +674,13 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     auto &slots = state.board[node_index(node)].slots;
     auto slot = std::ranges::find_if(slots, [&](ExpansionSlot &candidate) {
       auto *service = std::get_if<Service>(&candidate);
-      return service && service->owner == actor && !service->activated &&
-             (service->type == ServiceType::build_server ||
-              service->type == ServiceType::mainframe) &&
+      const auto eligible =
+          service && (virus ? service->type == ServiceType::infected_host &&
+                                  campus_node(node).suit ==
+                                      virus_suit_name(state.virus->target)
+                            : service->type == ServiceType::build_server ||
+                                  service->type == ServiceType::mainframe);
+      return eligible && service->owner == actor && !service->activated &&
              std::ranges::find(selected, service) == selected.end();
     });
     if (slot == slots.end()) {
@@ -701,7 +725,7 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
                     .actor = actor,
                     .card = *card,
                     .compilation = CompilationResult{recipe->module, points}});
-  state.discard.push_back(*card);
+  discard_card(*card);
   hand.erase(card);
   refill_deck();
   return CommandStatus::accepted;
@@ -775,7 +799,7 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
           return node.ruler(state.ibm_queue.has_value()) == actor;
         });
     score(points);
-    state.discard.push_back(*card);
+    discard_card(*card);
     play_area.erase(card);
     refill_deck();
     return CommandStatus::accepted;
@@ -848,8 +872,10 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     if (mode == MatchMode::microsoft_worm) {
       initial.state.worm.emplace();
       initial.state.worm_battles = version >= worm_combat_record_version;
-      initial.state.worm_actions = version >= record_version;
+      initial.state.worm_actions = version >= worm_action_record_version;
     }
+    if (mode == MatchMode::microsoft_virus)
+      initial.state.virus.emplace();
     initial.state.base_effects = version >= persistent_record_version;
     initial.state.timed_effects = version >= timed_record_version;
     initial.state.persistent_battle_effects =
@@ -902,6 +928,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.gnu ? std::optional{frames_[cursor_].view_gnu(viewer)}
                 : std::nullopt,
       state.worm ? std::optional{state.worm->view} : std::nullopt,
+      state.virus ? std::optional{frames_[cursor_].view_virus()} : std::nullopt,
       {},
       {},
       !state.turn && (!state.standard || !state.standard->waiting) &&
@@ -952,7 +979,8 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
                      event.system_operator,
                      event.location,
                      event.module,
-                     event.subroutine};
+                     event.subroutine,
+                     event.target};
       if (event.card && (!event.card_viewer || event.card_viewer == viewer)) {
         entry.card = base_card(*event.card).face;
       }
@@ -995,6 +1023,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *subroutine = std::get_if<RunSubroutine>(&command);
   const auto *worm_damage = std::get_if<ChooseWormDamage>(&command);
   const auto *worm_action = std::get_if<WormAction>(&command);
+  const auto *virus_action = std::get_if<VirusAction>(&command);
   const auto *copyleft = std::get_if<CopyleftResponse>(&command);
   const auto *trim_repo = std::get_if<TrimRepo>(&command);
   const auto *gnu_order = std::get_if<OrderGnuResponses>(&command);
@@ -1007,12 +1036,16 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::invalid_setup;
   if (setup && !std::holds_alternative<MicrosoftSetup>(*setup)) {
     const bool correct_faction =
-        current.state.gnu    ? std::holds_alternative<GnuSetup>(*setup)
-        : current.state.worm ? std::holds_alternative<WormSetup>(*setup)
-                             : std::holds_alternative<IbmSetup>(*setup);
+        current.state.gnu     ? std::holds_alternative<GnuSetup>(*setup)
+        : current.state.worm  ? std::holds_alternative<WormSetup>(*setup)
+        : current.state.virus ? std::holds_alternative<VirusSetup>(*setup)
+                              : std::holds_alternative<IbmSetup>(*setup);
     if (!correct_faction)
       return CommandStatus::invalid_setup;
   }
+  if (virus_action &&
+      (!current.state.virus || !current.state.turn || actor != Seat::two))
+    return CommandStatus::wrong_phase;
   if ((worm_refresh || worm_move || worm_scan || subroutine || worm_action) &&
       (!current.state.worm || !current.state.turn || actor != Seat::two))
     return CommandStatus::wrong_phase;
@@ -1119,6 +1152,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
                            .setup = *setup});
     if (const auto *profile = std::get_if<WormSetup>(setup))
       next.setup_worm(*profile);
+    if (const auto *infection = std::get_if<VirusSetup>(setup))
+      state.virus->target = infection->target;
     if (std::holds_alternative<GnuSetup>(*setup)) {
       for (int source = 0; source < 3; ++source)
         next.draw_source();
@@ -1128,8 +1163,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     } else if (!state.standard->waiting) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
-  } else if (worm_action) {
-    const auto status = next.worm_action(*worm_action);
+  } else if (worm_action || virus_action) {
+    const auto status = worm_action ? next.worm_action(*worm_action)
+                                    : next.virus_action(*virus_action);
     if (status != CommandStatus::accepted)
       return status;
   } else if (worm_damage) {
@@ -1223,7 +1259,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
         return CommandStatus::root_card_required;
       ++state.turn->action_limit;
     }
-    state.discard.push_back(*card);
+    next.discard_card(*card);
     next.events.push_back({EventKind::discarded, actor, *card});
     hand.erase(card);
     next.refill_deck();
@@ -1337,6 +1373,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != gnu_copyleft_record_version &&
        record.version != worm_setup_record_version &&
        record.version != worm_combat_record_version &&
+       record.version != worm_action_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||
@@ -1344,10 +1381,13 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version < gnu_repo_record_version) ||
       (record.mode == MatchMode::microsoft_worm &&
        record.version < worm_setup_record_version) ||
+      (record.mode == MatchMode::microsoft_virus &&
+       record.version < record_version) ||
       (record.mode != MatchMode::prototype &&
        record.mode != MatchMode::standard &&
        record.mode != MatchMode::microsoft_gnu &&
-       record.mode != MatchMode::microsoft_worm) ||
+       record.mode != MatchMode::microsoft_worm &&
+       record.mode != MatchMode::microsoft_virus) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;
   }

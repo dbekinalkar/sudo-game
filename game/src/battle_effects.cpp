@@ -73,7 +73,7 @@ MatchSession::Frame::choose_battle_effects(Seat actor,
     }
     if (effect != Effect::brute_force) {
       area.erase(std::ranges::find(area, card));
-      state.discard.push_back(card);
+      discard_card(card);
       refill_deck();
     }
   }

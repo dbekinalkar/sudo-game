@@ -86,6 +86,10 @@ Use `tui-gnu 42` or `gnu 42` to start a Microsoft–GNU match. In connected play
 
 Use `tui-worm 42`, `worm 42`, or `serve-worm PORT [SEED]` to start with Microsoft and Worm. Worm enters `setup-worm thief|recycler|ranger F1..F7`. Use `hop NODE|REGION` during Init, then `worm-move NODE`, `scan`, or `subroutine INDEX score|draw` during Run. Use `view` for module indices and `market` for Subroutines. Enter `battle NODE` with a ready Exploit and use `worm-damage INDEX ...` when Worm takes hits. Use `aid INDEX CARD_ID [MODULE_ID]` to give a matching card and optionally take a compiled module. Thief uses `steal`, Recycler uses `discard-pile` and `salvage CARD_ID`, and Ranger uses `hideout [INDEX ...]`. Use `repair INDEX` to pay a Compiler to repair a module and `trim-worm INDEX ...` when the inventory exceeds capacity in Sync.
 
+### Virus playtest
+
+Use `tui-virus 42`, `virus 42`, or `serve-virus PORT [SEED]` for Microsoft and Virus. Use `setup-virus CORNER Compute|Storage|Network` to set the starting Target Suit. Discards and spent cards enter the public Virus Log until Virus's Init. Use `view` to inspect it. Virus spends Samples on `raid`, `convert`, or `replace` during Init. During Run, use `infect CARD_ID NODE`, `replicate CARD_ID NODE`, `virus-score CARD_ID`, or `store CARD_ID`. Revealed cards return at Sync. Compile with ready Infected Hosts that match the Target Suit before entering `end` to draw.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

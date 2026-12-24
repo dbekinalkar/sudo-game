@@ -26,7 +26,8 @@ enum class ServiceType {
   mainframe,
   license_server,
   windows_update,
-  distribution
+  distribution,
+  infected_host
 };
 
 struct Service {

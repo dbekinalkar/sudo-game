@@ -36,6 +36,8 @@ std::string command_panel(const PlayerView &view) {
       return only(seat, "setup-gnu");
     if (seat == Seat::two && view.worm)
       return only(seat, "setup-worm thief|recycler|ranger F1..F7");
+    if (seat == Seat::two && view.virus)
+      return only(seat, "setup-virus CORNER Compute|Storage|Network");
     return only(seat,
                 seat == Seat::one
                     ? "setup-microsoft HQ LICENSE BUILD UPDATE"
@@ -140,6 +142,20 @@ std::string command_panel(const PlayerView &view) {
     if (view.worm->trim_required && view.hand.size() <= 5)
       return "trim-worm INDEX ... (module indices in view)";
   }
+  if (view.viewer == Seat::two && view.virus) {
+    switch (view.turn->phase) {
+    case Phase::init:
+      return "raid NODE  |  raid FROM TO COUNT [battle]  |  convert NODE\n"
+             "replace NODE SLOT  |  end";
+    case Phase::run:
+      return "infect CARD_ID NODE  |  replicate CARD_ID NODE\n"
+             "virus-score CARD_ID  |  store CARD_ID  |  end";
+    case Phase::sync:
+      if (!view.virus->sync_drew)
+        return "compile CARD_ID NODE ...  |  end to draw";
+      break;
+    }
+  }
   if (view.turn->phase == Phase::sync)
     return view.hand.size() > 5 ? "discard CARD_ID (down to five)" : "end";
   if (view.viewer == Seat::two && view.ibm_queue) {
@@ -175,7 +191,7 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
   std::ostringstream row;
   row << printed.name << ' ' << printed.suit.front() << ' ' << node.processes[0]
       << '/' << node.processes[1] << "  ";
-  constexpr std::array types{"B", "M", "L", "W", "D"};
+  constexpr std::array types{"B", "M", "L", "W", "D", "I"};
   for (std::size_t slot = 0; slot < printed.expansion_slots; ++slot) {
     if (const auto *service = std::get_if<Service>(&node.slots[slot]))
       row << types[static_cast<std::size_t>(service->type)]
@@ -256,6 +272,9 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
   }
   if (view.worm && view.worm->pawn)
     out << "  |  Worm " << campus_location_name(*view.worm->pawn);
+  if (view.virus && view.standard->virus)
+    out << "  |  Virus " << virus_suit_name(view.virus->target)
+        << (view.virus->exposed ? "*" : "");
   out << '\n'
       << std::left << std::setw(board_width) << "BOARD  (processes by seat)"
       << " | LOG  (your seat)\n";
@@ -277,6 +296,8 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
   out << "B Build  M Mainframe  L License  W Update  H Host  * Used";
   if (view.gnu)
     out << "  D Dist.  A Adopted";
+  if (view.virus)
+    out << "  I Infected Host";
   out << "\nHAND (" << view.hand.size() << ")\n";
   for (const auto &card : view.hand)
     out << card.id << ' ' << card.face.name << "  |  ";

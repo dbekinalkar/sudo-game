@@ -114,6 +114,8 @@ std::optional<Seat> NodeState::ruler(bool mainframe_priority) const {
   auto counts = processes;
   for (const auto &slot : slots) {
     if (const auto *service = std::get_if<Service>(&slot)) {
+      if (service->type == ServiceType::infected_host)
+        return service->owner;
       ++counts[seat_index(service->owner)];
     }
   }
@@ -161,9 +163,9 @@ bool campus_link_is_open(NodeId from, NodeId to) {
 }
 
 std::string_view service_name(ServiceType type) {
-  constexpr std::array<std::string_view, 5> names{
-      "Build Server", "Mainframe", "License Server", "Windows Update",
-      "Distribution"};
+  constexpr std::array<std::string_view, 6> names{
+      "Build Server",   "Mainframe",    "License Server",
+      "Windows Update", "Distribution", "Infected Host"};
   return names.at(static_cast<std::size_t>(type));
 }
 

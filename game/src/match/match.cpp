@@ -1411,7 +1411,8 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     initial.state.additional_deck_effects =
         version >= alternate_effect_record_version;
   }
-  for (const auto &card : two_player_deck(deck)) {
+  for (const auto &card :
+       deck_for_players(deck, initial.state.turn_order.count)) {
     initial.state.deck.push_back(card.id);
   }
   shuffle(initial.state.deck, initial.random);

@@ -329,7 +329,7 @@ void MatchSession::Frame::advance_damage() {
   auto resolved = std::move(damage);
   state.damage.reset();
   const auto attacker = resolved.battle.attacker;
-  const auto defender = opponent(attacker);
+  const auto defender = resolved.battle.defender;
   const auto attacker_index = seat_index(attacker);
   const auto defender_index = seat_index(defender);
   const auto attacker_losses = remove_pieces(

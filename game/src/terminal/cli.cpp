@@ -773,6 +773,8 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
     case EventKind::battle_started:
       out << "Seat " << seat_number(*entry.actor) << " started a battle at "
           << map.node(*entry.battle_node).name;
+      if (entry.battle_defender)
+        out << " against seat " << seat_number(*entry.battle_defender);
       break;
     case EventKind::interrupt_played:
       out << "Seat " << seat_number(*entry.actor) << " played ";
@@ -1761,13 +1763,20 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       return "Usage: roll-out [NODE ...]\n";
     status = submit(roll_out);
   } else if (input == "battle" || input.starts_with("battle ")) {
-    const auto node = input.starts_with("battle ")
-                          ? map.find_node(input.substr(7))
-                          : std::nullopt;
-    if (!node) {
-      return "Usage: battle NODE, with a Campus node name such as C1.\n";
+    std::istringstream fields{std::string(input.substr(6))};
+    std::string name, target, extra;
+    const auto node = fields >> name ? map.find_node(name) : std::nullopt;
+    constexpr auto usage = "Usage: battle NODE [DEFENDER_SEAT]\n";
+    if (!node)
+      return usage;
+    if (fields >> target) {
+      const auto seat = parse_card_id(target);
+      if (!seat || *seat < 1 || *seat > 2 || fields >> extra)
+        return usage;
+      status = submit(StartTargetedBattle{*node, static_cast<Seat>(*seat - 1)});
+    } else {
+      status = submit(StartBattle{*node});
     }
-    status = submit(StartBattle{*node});
   } else if (input == "storage-order 1" || input == "storage-order 2") {
     status =
         submit(OrderStorageHub{input.back() == '1' ? Seat::one : Seat::two});

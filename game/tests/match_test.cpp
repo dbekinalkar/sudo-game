@@ -303,14 +303,21 @@ TEST_CASE("An Interrupt always opens a counter prompt and can end battle "
   REQUIRE(match.submit(Seat::one, match.revision(),
                        MoveProcesses{NodeId::c1, NodeId::d3, 2}) ==
           CommandStatus::accepted);
-  REQUIRE(match.submit(Seat::one, match.revision(), StartBattle{NodeId::d3}) ==
+  CHECK(match.submit(Seat::one, match.revision(),
+                     StartTargetedBattle{NodeId::d3, Seat::one}) ==
+        CommandStatus::battle_requires_two_sides);
+  REQUIRE(match.submit(Seat::one, match.revision(),
+                       StartTargetedBattle{NodeId::d3, Seat::two}) ==
           CommandStatus::accepted);
+  REQUIRE(match.view_for(Seat::one).battle);
+  CHECK(match.view_for(Seat::one).battle->defender == Seat::two);
   REQUIRE(match.submit(Seat::two, match.revision(), BattleResponse{6}) ==
           CommandStatus::accepted);
 
   const auto waiting = match.view_for(Seat::one);
   REQUIRE(waiting.battle);
   CHECK(waiting.battle == match.view_for(Seat::two).battle);
+  CHECK(waiting.battle->defender == Seat::two);
   CHECK(waiting.battle->window == BattleWindow::attacker_counter);
   CHECK(waiting.battle->responder() == Seat::one);
   CHECK(waiting.board[node_index(NodeId::d3)].processes == ProcessCounts{2, 3});

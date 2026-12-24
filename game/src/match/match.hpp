@@ -236,6 +236,10 @@ struct EndTurn {};
 struct StartBattle {
   NodeId node;
 };
+struct StartTargetedBattle {
+  NodeId node;
+  Seat defender;
+};
 struct BattleResponse {
   std::optional<CardId> interrupt;
 };
@@ -290,7 +294,8 @@ using Command = std::variant<
     ChooseEffectCards, ExchangeGift, SelectInitEffect, CompileWithChoice,
     HijackProcess, UseWorker, ChooseAggressiveExecution, SelectBeforeRoll,
     ResolveWatchdog, ResolveDeployment, PlayExceptionHandler, UseDynamicLinking,
-    OrchestrateBattle, BatchMove, ResolveRetryAttack, ResolveMovementEffect>;
+    OrchestrateBattle, BatchMove, ResolveRetryAttack, ResolveMovementEffect,
+    StartTargetedBattle>;
 
 enum class ActionSuit { compute, storage, network, root };
 constexpr std::array<std::string_view, 4> action_suits{"Compute", "Storage",
@@ -394,10 +399,10 @@ struct BattlePrompt {
   BattleWindow window;
   bool ibm_salvage_scored = false;
   bool exception_handler_available = false;
+  Seat defender = opponent(attacker);
 
   Seat responder() const {
-    return window == BattleWindow::defender_interrupt ? opponent(attacker)
-                                                      : attacker;
+    return window == BattleWindow::defender_interrupt ? defender : attacker;
   }
   bool operator==(const BattlePrompt &) const = default;
 };
@@ -579,6 +584,7 @@ struct LogEntry {
   std::optional<Subroutine> subroutine;
   std::optional<VirusSuit> target;
   std::optional<LandmarkKind> landmark;
+  std::optional<Seat> battle_defender;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -900,6 +906,7 @@ private:
     std::optional<VirusSuit> target = std::nullopt;
     std::optional<LandmarkKind> landmark = std::nullopt;
     std::optional<std::string_view> shown_suit = std::nullopt;
+    std::optional<Seat> battle_defender = std::nullopt;
   };
 
   struct Frame {
@@ -1005,7 +1012,8 @@ private:
     CommandStatus open_link(Seat actor, const OpenLink &command);
     CommandStatus keep_starting_hand(Seat actor,
                                      const KeepStartingHand &command);
-    CommandStatus start_battle(Seat actor, NodeId node);
+    CommandStatus start_battle(Seat actor, NodeId node,
+                               std::optional<Seat> defender = {});
     CommandStatus respond_to_battle(Seat actor, const BattleResponse &response);
     CommandStatus play_exception_handler(Seat actor,
                                          const PlayExceptionHandler &command);
@@ -1098,7 +1106,8 @@ private:
     std::optional<JobColumn> next_job_column() const;
     bool can_place_outside_hq(NodeId node) const;
     std::vector<NodeId> cold_start_nodes() const;
-    bool can_start_battle(Seat actor, NodeId node) const;
+    bool can_start_battle(Seat actor, NodeId node,
+                          std::optional<Seat> defender = {}) const;
     CommandStatus validate_move(Seat actor, const MoveProcesses &command,
                                 MovementRule rule = MovementRule::normal) const;
     IbmQueueView view_ibm_queue() const;

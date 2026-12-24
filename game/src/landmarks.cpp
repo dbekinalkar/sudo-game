@@ -66,7 +66,8 @@ std::size_t MatchSession::Frame::available_processes(Seat actor) const {
     if (state.virus)
       return virus_reserve();
   }
-  return process_reserve(state.board, actor);
+  return process_reserve(state.board, actor) -
+         state.crash_dump_processes[seat_index(actor)];
 }
 
 CommandStatus MatchSession::Frame::use_landmark(Seat actor,

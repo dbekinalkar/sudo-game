@@ -3301,3 +3301,61 @@ TEST_CASE("Privilege Claim discards at Sync without taking a Monopoly in "
   REQUIRE(after.top_discard);
   CHECK(after.top_discard->name == "Privilege Claim");
 }
+
+TEST_CASE(
+    "Crash Dumps holds only supply-bound processes until the owner's Init") {
+  MatchSession match(312, MatchConfiguration{.mode = MatchMode::microsoft_gnu,
+                                             .deck = DeckKind::extensions});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  const auto end = [&](Seat seat, int count) {
+    for (int phase = 0; phase < count; ++phase)
+      play(seat, EndTurn{});
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{GnuSetup{}});
+  end(Seat::one, 1);
+  play(Seat::one, March{{NodeId::a2, NodeId::a1, 1},
+                        MoveProcesses{NodeId::b2, NodeId::a1, 1}});
+  end(Seat::one, 2);
+  play(Seat::two, Distribute{NodeId::b1, {65}});
+  play(Seat::two, Distribute{NodeId::d1, {76}});
+  play(Seat::two, Distribute{NodeId::b2, {87}});
+  end(Seat::two, 1);
+  play(Seat::two, CompileModule{63, {NodeId::b1, NodeId::b2}});
+  play(Seat::two, CommitCode{52});
+  play(Seat::two, CommitCode{94});
+  end(Seat::two, 3);
+  end(Seat::one, 1);
+  play(Seat::one, March{{NodeId::a1, NodeId::b1, 3},
+                        MoveProcesses{NodeId::d1, NodeId::b1, 1}});
+  play(Seat::one, CopyleftResponse{91});
+  play(Seat::one, CopyleftResponse{53});
+  end(Seat::one, 2);
+  play(Seat::two, CleanInstall{NodeId::b1, {52, 94}});
+
+  const auto before = match.view_for(Seat::one);
+  REQUIRE(before.restore);
+  CHECK(before.restore->count == 5);
+  CHECK(before.crash_dump_processes == ProcessCounts{0, 0});
+  play(Seat::one, RestoreResponse{62});
+  CHECK(match.view_for(Seat::one).crash_dump_processes == ProcessCounts{0, 0});
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  play(Seat::one, RestoreResponse{});
+  const auto held = match.view_for(Seat::two);
+  CHECK(held.crash_dump_processes == ProcessCounts{5, 0});
+  CHECK(held.scores == before.scores);
+  end(Seat::two, 4);
+  end(Seat::one, 3);
+  const auto cleared = match.view_for(Seat::two);
+  CHECK(cleared.turn->phase == Phase::init);
+  CHECK(cleared.crash_dump_processes == ProcessCounts{0, 0});
+  CHECK(cleared.scores[1] == held.scores[1] + 1);
+  CHECK(cleared.play_areas[1] == held.play_areas[1]);
+  const auto replay = MatchSession::replay(match.record());
+  REQUIRE(replay);
+  CHECK(replay->log_for(Seat::one) == match.log_for(Seat::one));
+}

@@ -53,7 +53,7 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Resolve the Exception Handler interrupt and its mandatory counter window.
   - [x] Resolve Dynamic Linking with tracked exhaustion of compiled modules.
   - [x] Resolve Privilege Claim in two-seat games, where Monopoly cards are removed at setup.
-  - [ ] Resolve Crash Dumps after Storage Hub, System Restore, and other effects that keep losses out of supply.
+  - [x] Resolve Crash Dumps after Storage Hub, System Restore, and other effects that keep losses out of supply.
   - [ ] Resolve Batch Processing, Follow-up Execution, Pipeline, and Retry Attack across compound actions.
   - [ ] Resolve Remote Orchestration with the forced attacker retaining its choices during battle.
   - [ ] Resolve Compute, Storage, and Network Abstraction and the `sudo` rule override.

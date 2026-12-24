@@ -28,8 +28,8 @@ constexpr std::string_view join_required = "Seat code required.\n";
 
 class SeatRegistry {
 public:
-  explicit SeatRegistry(std::optional<SeatCodes> codes)
-      : codes_(std::move(codes)) {
+  SeatRegistry(std::optional<SeatCodes> codes, bool waiting)
+      : codes_(std::move(codes)), waiting_(waiting) {
   }
 
   bool reconnectable() const {
@@ -56,21 +56,63 @@ public:
   }
 
   void release(Seat seat) {
-    if (reconnectable())
-      occupied_[seat_index(seat)] = false;
+    const auto index = seat_index(seat);
+    if (waiting_)
+      ready_[index] = false;
+    if (waiting_ || reconnectable())
+      occupied_[index] = false;
+  }
+
+  bool waiting() const {
+    return waiting_;
+  }
+
+  void ready(Seat seat) {
+    ready_[seat_index(seat)] = true;
+    waiting_ = !std::ranges::all_of(ready_, [](bool value) { return value; });
+  }
+
+  std::string readiness() const {
+    std::string result;
+    for (std::size_t index = 0; index < occupied_.size(); ++index) {
+      result += "Seat " + std::to_string(index + 1) + " | " +
+                (ready_[index]      ? "Ready\n"
+                 : occupied_[index] ? "Connected\n"
+                                    : "Open\n");
+    }
+    return result;
   }
 
 private:
   std::optional<SeatCodes> codes_;
   std::array<bool, 2> occupied_{};
+  std::array<bool, 2> ready_{};
+  bool waiting_;
 };
+
+std::string lobby_configuration(const MatchRecord &record) {
+  const auto opponent = record.mode == MatchMode::microsoft_gnu     ? "GNU"
+                        : record.mode == MatchMode::microsoft_virus ? "Virus"
+                        : record.mode == MatchMode::microsoft_worm  ? "Worm"
+                                                                    : "IBM";
+  std::ostringstream out;
+  out << "SUDO lobby | 2 players | Microsoft vs. " << opponent << '\n'
+      << (record.advanced ? "Advanced" : "Standard") << " Setup | "
+      << map_name(record.map) << " | " << deck_name(record.deck) << " deck | "
+      << record.landmarks << " landmarks\n";
+  if (record.map == MapKind::outage)
+    out << "Outage overlays | " << record.outage.brown << ' '
+        << record.outage.dark_green << ' ' << record.outage.light_green << '\n';
+  return out.str();
+}
 
 class PlayerConnection : public std::enable_shared_from_this<PlayerConnection> {
 public:
   PlayerConnection(tcp::socket socket, MatchSession &match,
-                   std::shared_ptr<SeatRegistry> seats, const SaveMatch &save)
+                   std::shared_ptr<SeatRegistry> seats, const SaveMatch &save,
+                   const std::string &configuration)
       : socket_(std::move(socket)), match_(match), seats_(std::move(seats)),
-        save_(save) {
+        save_(save), configuration_(configuration) {
   }
 
   ~PlayerConnection() {
@@ -94,8 +136,18 @@ private:
   }
 
   void send_view() {
+    if (seats_->waiting()) {
+      send(lobby_view());
+      return;
+    }
     send(handle_request(match_, *seat_, match_.revision(), controls_history(),
                         "view"));
+  }
+
+  std::string lobby_view() const {
+    return "Seat " + std::to_string(seat_index(*seat_) + 1) + " | " +
+           configuration_ + seats_->readiness() +
+           "Enter ready when you want to start. Enter refreshes.\n";
   }
 
   void send(std::string body) {
@@ -147,8 +199,22 @@ private:
       send("Invalid revision.\n");
       return;
     }
-    send(handle_request(match_, *seat_, expected, controls_history(),
-                        std::string_view(line).substr(split + 1), save_));
+    const auto command = std::string_view(line).substr(split + 1);
+    if (seats_->waiting()) {
+      if (command == "ready") {
+        seats_->ready(*seat_);
+        if (!seats_->waiting()) {
+          send("Both seats are ready.\n" +
+               handle_request(match_, *seat_, match_.revision(),
+                              controls_history(), "view"));
+          return;
+        }
+      }
+      send(lobby_view());
+      return;
+    }
+    send(handle_request(match_, *seat_, expected, controls_history(), command,
+                        save_));
   }
 
   tcp::socket socket_;
@@ -156,6 +222,7 @@ private:
   std::shared_ptr<SeatRegistry> seats_;
   std::optional<Seat> seat_;
   const SaveMatch &save_;
+  const std::string &configuration_;
   asio::streambuf input_{request_limit};
   std::string reply_;
 };
@@ -163,9 +230,11 @@ private:
 class Server {
 public:
   Server(asio::io_context &io, std::uint16_t port, MatchSession &match,
-         const SaveMatch &save, const std::optional<SeatCodes> &codes)
+         const SaveMatch &save, const std::optional<SeatCodes> &codes,
+         const MatchRecord *lobby)
       : acceptor_(io, local_endpoint(port)), match_(match), save_(save),
-        seats_(std::make_shared<SeatRegistry>(codes)) {
+        configuration_(lobby ? lobby_configuration(*lobby) : std::string{}),
+        seats_(std::make_shared<SeatRegistry>(codes, lobby != nullptr)) {
     std::cout << "Listening on " << acceptor_.local_endpoint() << '\n';
     if (codes) {
       for (std::size_t i = 0; i < codes->size(); ++i)
@@ -183,7 +252,7 @@ private:
             throw asio::system_error(error);
           }
           std::make_shared<PlayerConnection>(std::move(socket), match_, seats_,
-                                             save_)
+                                             save_, configuration_)
               ->start();
           accept();
         });
@@ -192,6 +261,7 @@ private:
   tcp::acceptor acceptor_;
   MatchSession &match_;
   const SaveMatch &save_;
+  const std::string configuration_;
   std::shared_ptr<SeatRegistry> seats_;
 };
 
@@ -219,9 +289,11 @@ std::string read_response(tcp::socket &socket, asio::streambuf &input,
 }  // namespace
 
 void run_server(std::uint16_t port, MatchSession &match, const SaveMatch &save,
-                const std::optional<SeatCodes> &codes) {
+                const std::optional<SeatCodes> &codes, bool lobby) {
   asio::io_context io;
-  Server server(io, port, match, save, codes);
+  const auto record = lobby ? std::optional{match.record()} : std::nullopt;
+  Server server(io, port, match, save, codes,
+                record && record->commands.empty() ? &*record : nullptr);
   io.run();
 }
 

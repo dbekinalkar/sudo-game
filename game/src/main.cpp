@@ -201,7 +201,7 @@ int main(int argc, char **argv) {
         const auto codes =
             storage ? std::optional{storage->seat_codes()} : std::nullopt;
         sudo_game::run_server(parse_number<std::uint16_t>(argv[2]), match, save,
-                              codes);
+                              codes, interactive_setup);
         return 0;
       }
 #endif

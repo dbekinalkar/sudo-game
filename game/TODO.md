@@ -74,7 +74,7 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Choose the Base, Extensions, or Automation deck during setup, before shuffling and dealing. Reuse the deck options available through launch flags. See [Advanced Setup A.2](../design/ADVANCED_SETUP.md#law-105).
   - [x] Persist the two-seat configuration for replay and reconnects.
   - [ ] Add player count selection and validate setup choices for three and four seats.
-  - [ ] Show setup choices and seat readiness to players in the multiplayer lobby.
+  - [x] Show setup choices and seat readiness to players in the multiplayer lobby.
 - [ ] Expand gameplay to support two, three, and four human players.
   - [ ] Extend turn order, faction placement, deck composition, battle target selection, and response ordering to three and four seats.
   - [ ] Keep hands, legal commands, and game logs scoped to each seat in local and connected play. Preserve seeded replay and the multiplayer undo policy.

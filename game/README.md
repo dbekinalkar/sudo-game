@@ -30,7 +30,7 @@ This writes `build/compile_commands.json`. Use the Conan preset above to provide
 
 ## Play in the terminal
 
-Run `sudo_game setup` for an interactive two-player setup. Choose the deck with `deck base`, `deck extensions`, or `deck automation` before entering `start` to shuffle and deal. The setup screen also accepts map, seed, rules, matchup, and landmark choices. Use `sudo_game serve-setup PORT` to configure a hosted match before clients connect. With `--record PATH`, a saved match resumes using its stored configuration.
+Run `sudo_game setup` for an interactive two-player setup. Choose the deck with `deck base`, `deck extensions`, or `deck automation` before entering `start` to shuffle and deal. The setup screen also accepts map, seed, rules, matchup, and landmark choices. Use `sudo_game serve-setup PORT` to configure a hosted match. Connected players see the rules and seat status in the lobby, then each enters `ready` to start. With `--record PATH`, an in-progress match resumes using its stored configuration.
 
 Run `./build/native/build/Debug/sudo_game tui 42` for a standalone Standard match. The screen shows the Campus board, the current seat's recent log, hand, and available commands. Use `seat 1` and `seat 2` to change seats. Enter a command at the prompt or press Enter on an empty line to refresh. Use `view`, `log`, or `jobs` for the full details and press Enter again to return to the board.
 

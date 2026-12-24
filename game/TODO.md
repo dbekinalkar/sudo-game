@@ -1,6 +1,6 @@
 # SUDO development TODO
 
-Work through one playable slice at a time. Check off a slice after its rule tests and relevant CLI checks pass. Record a link to the rule or test for any uncertain behavior.
+Work through one playable slice at a time. Check off a slice after its rule tests and relevant terminal checks pass. Record a link to the rule or test for any uncertain behavior.
 
 ## 1. Campus and core rules
 
@@ -26,10 +26,15 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [ ] Verify the remaining persistent Base effects.
   - [ ] Play a seeded Standard match to victory in the standalone and connected CLIs.
 
-## 3. Expand the rules and clients
+## 3. Native terminal interface
+
+- [ ] Add a TUI that shows the board, the current seat's game log, and available commands on one screen, including context-specific responses.
+- [ ] Verify the TUI through victory for local play and two connected clients, including private log and hand views. Keep the line-based CLI available for scripted checks.
+
+## 4. Expand the rules and clients
 
 - [ ] Add faction and deck support in verified batches, starting with GNU and the Repo, then Worm and Virus interactions.
 - [ ] Add variant map topology and Advanced Setup, including drafting and private starting-hand choices.
 - [ ] Add landmarks and complete hirelings. Schedule bots as their rules become available.
 - [ ] Add durable match records, reconnectable player seats, and an explicit multiplayer undo policy.
-- [ ] Revisit browser play after the native rules and authority interface stabilize.
+- [ ] Defer browser play until after the native TUI and rules milestones.

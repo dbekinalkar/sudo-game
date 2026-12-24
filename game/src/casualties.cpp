@@ -202,7 +202,7 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
   const auto victim = opponent(actor);
   std::array<std::size_t, 2> points{};
   for (const auto &printed : state.map.nodes) {
-    if (printed.suit != suit)
+    if (!state.map.matches(printed.id, suit))
       continue;
     auto &node = state.board[node_index(printed.id)];
     const auto index = node_index(printed.id);
@@ -343,13 +343,6 @@ void MatchSession::Frame::advance_damage() {
   if (state.virus) {
     const auto &virus =
         attacker == Seat::two ? attacker_losses : defender_losses;
-    if (defender == Seat::two && virus.processes) {
-      state.virus->samples += virus.processes;
-      events.push_back({.kind = EventKind::virus_sampled,
-                        .actor = Seat::two,
-                        .card = {},
-                        .amount = virus.processes});
-    }
     for (std::size_t loss = 0; loss < virus.infected_hosts; ++loss)
       lose_virus_host();
   }
@@ -391,9 +384,82 @@ void MatchSession::Frame::advance_damage() {
   const auto microsoft_losses = attacker == Seat::one
                                     ? attacker_losses.processes
                                     : defender_losses.processes;
-  if (!queue_restore(id, microsoft_losses, resolved.continuation) &&
-      resolved.continuation)
-    finish_interrupt(*resolved.continuation);
+  const auto rival_losses = attacker == Seat::two ? attacker_losses.processes
+                                                  : defender_losses.processes;
+  const auto virus_samples =
+      state.virus && defender == Seat::two ? rival_losses : 0;
+  const auto hub = state.map.landmark(LandmarkKind::storage_hub);
+  if (!state.winner && hub && *hub != id && state.map.matches(id, "Storage")) {
+    const auto eligible_rivals = can_place_outside_hq(*hub) ? rival_losses : 0;
+    if (microsoft_losses || eligible_rivals) {
+      std::optional<Seat> responder;
+      if (microsoft_losses == 0)
+        responder = Seat::two;
+      else if (eligible_rivals == 0)
+        responder = Seat::one;
+      state.storage_hub = PendingStorageHub{
+          {id, *hub, responder, {microsoft_losses, eligible_rivals}},
+          microsoft_losses,
+          virus_samples,
+          resolved.continuation};
+      return;
+    }
+  }
+  finish_battle_losses(id, microsoft_losses, virus_samples,
+                       resolved.continuation);
+}
+
+void MatchSession::Frame::finish_battle_losses(
+    NodeId node, std::size_t microsoft_losses, std::size_t virus_samples,
+    std::optional<InterruptContinuation> continuation) {
+  if (virus_samples) {
+    state.virus->samples += virus_samples;
+    events.push_back({.kind = EventKind::virus_sampled,
+                      .actor = Seat::two,
+                      .card = {},
+                      .amount = virus_samples});
+  }
+  if (!queue_restore(node, microsoft_losses, continuation) && continuation)
+    finish_interrupt(*continuation);
+}
+
+CommandStatus
+MatchSession::Frame::order_storage_hub(const OrderStorageHub &command) {
+  if (seat_index(command.first) >= state.hands.size())
+    return CommandStatus::storage_hub_required;
+  state.storage_hub->prompt.responder = command.first;
+  return CommandStatus::accepted;
+}
+
+CommandStatus
+MatchSession::Frame::choose_storage_hub(Seat actor,
+                                        const ChooseStorageHub &command) {
+  auto &pending = *state.storage_hub;
+  const auto index = seat_index(actor);
+  auto &count = pending.prompt.counts[index];
+  if (command.place) {
+    state.board[node_index(pending.prompt.hub)].processes[index] += count;
+    events.push_back({.kind = EventKind::landmark_used,
+                      .actor = actor,
+                      .card = {},
+                      .battle_node = pending.prompt.hub,
+                      .amount = count,
+                      .landmark = LandmarkKind::storage_hub});
+    if (actor == Seat::one)
+      pending.microsoft_losses = 0;
+    else
+      pending.virus_samples = 0;
+  }
+  count = 0;
+  if (pending.prompt.counts[seat_index(opponent(actor))]) {
+    pending.prompt.responder = opponent(actor);
+  } else {
+    const auto resolved = pending;
+    state.storage_hub.reset();
+    finish_battle_losses(resolved.prompt.from, resolved.microsoft_losses,
+                         resolved.virus_samples, resolved.continuation);
+  }
+  return CommandStatus::accepted;
 }
 
 CommandStatus

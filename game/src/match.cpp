@@ -34,7 +34,8 @@ constexpr std::uint32_t backbone_record_version = 22;
 constexpr std::uint32_t fixed_maps_record_version = 23;
 constexpr std::uint32_t outage_record_version = 24;
 constexpr std::uint32_t advanced_record_version = 25;
-constexpr std::uint32_t record_version = 26;
+constexpr std::uint32_t deck_record_version = 26;
+constexpr std::uint32_t record_version = 27;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -118,7 +119,7 @@ MatchSession::Frame::validate_move(Seat actor,
                           ? !state.used_shuttle &&
                                 state.map.shuttle == command.from &&
                                 state.map.shuttle_can_reach(command.to)
-                          : state.map.link_is_open(command.from, command.to);
+                          : state.map.movement_link(command.from, command.to);
   const auto edge_matches = [&](CampusLink edge) {
     return (edge.first == command.from && edge.second == command.to) ||
            (edge.first == command.to && edge.second == command.from);
@@ -327,8 +328,8 @@ MatchSession::Frame::respond_to_battle(Seat actor,
       return CommandStatus::invalid_interrupt;
     }
     const auto face = card_by_id(*card).face;
-    if (!face.interrupt || (face.suit != "Root" &&
-                            face.suit != state.map.node(prompt.node).suit)) {
+    if (!face.interrupt ||
+        (face.suit != "Root" && !state.map.matches(prompt.node, face.suit))) {
       return CommandStatus::invalid_interrupt;
     }
     events.push_back({.kind = EventKind::interrupt_played,
@@ -417,6 +418,7 @@ void MatchSession::Frame::refresh_services(Seat actor) {
 void MatchSession::Frame::start_turn() {
   state.opened_link_this_turn = false;
   state.used_shuttle = false;
+  state.used_landmarks.fill(false);
   state.turn = StandardTurn{};
   state.used_effects[seat_index(state.active)].clear();
   refresh_services(state.active);
@@ -522,7 +524,8 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
     return CommandStatus::accepted;
   }
   const auto &turn = *state.turn;
-  if (std::holds_alternative<OpenLink>(command))
+  if (std::holds_alternative<OpenLink>(command) ||
+      std::holds_alternative<UseLandmark>(command))
     return turn.phase == Phase::run ? CommandStatus::accepted
                                     : CommandStatus::wrong_phase;
   if (state.gnu && state.active == Seat::two)
@@ -633,6 +636,12 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
       if (state.winner)
         return CommandStatus::accepted;
     }
+    const auto backup = state.map.landmark(LandmarkKind::backup_server);
+    if (backup && state.hands[seat_index(state.active)].size() <= 1 &&
+        !state.deck.empty() &&
+        state.board[node_index(*backup)].ruler(state.ibm_queue.has_value()) ==
+            state.active)
+      draw(state.active);
     state.active = opponent(state.active);
     start_turn();
     return CommandStatus::accepted;
@@ -780,21 +789,33 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   if (command.nodes.size() != static_cast<std::size_t>(cost)) {
     return CommandStatus::invalid_compilation_pieces;
   }
+  if (std::ranges::any_of(command.nodes, [&](NodeId node) {
+        return node_index(node) >= state.board.size();
+      }))
+    return CommandStatus::invalid_compilation_pieces;
+  const auto first_icon = icons.begin();
+  const auto last_icon = first_icon + cost;
+  std::sort(first_icon, last_icon);
+  bool matches = false;
+  do {
+    matches = true;
+    for (std::size_t index = 0; index < command.nodes.size(); ++index) {
+      if (icons[index] != "Any" &&
+          !state.map.matches(command.nodes[index], icons[index])) {
+        matches = false;
+        break;
+      }
+    }
+  } while (!matches && std::next_permutation(first_icon, last_icon));
+  if (!matches)
+    return CommandStatus::invalid_compilation_pieces;
+
   std::vector<Service *> selected;
   std::vector<NodeId> adoptions;
   const bool gnu = state.gnu && actor == Seat::two;
   const bool worm = state.worm && actor == Seat::two;
   const bool virus = state.virus && actor == Seat::two;
   for (const auto node : command.nodes) {
-    if (node_index(node) >= state.board.size()) {
-      return CommandStatus::invalid_compilation_pieces;
-    }
-    auto icon = std::ranges::find(icons, state.map.node(node).suit);
-    if (icon == icons.end())
-      icon = std::ranges::find(icons, "Any");
-    if (icon == icons.end())
-      return CommandStatus::invalid_compilation_pieces;
-    *icon = {};
     if (worm) {
       if (!worm_at(node) || !exhaust_worm(Module::compiler))
         return CommandStatus::invalid_compilation_pieces;
@@ -855,8 +876,16 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
               !compiler_operator
           ? std::size_t{1}
           : recipe->points;
-  const auto points =
-      base_points + has_effect(actor, Effect::optimizing_compiler);
+  const auto cluster = state.map.landmark(LandmarkKind::build_cluster);
+  auto &cluster_used = state.used_landmarks[static_cast<std::size_t>(
+      LandmarkKind::build_cluster)];
+  const bool cluster_bonus =
+      cluster && !cluster_used &&
+      std::ranges::find(command.nodes, *cluster) != command.nodes.end();
+  cluster_used |= cluster_bonus;
+  const auto points = base_points +
+                      has_effect(actor, Effect::optimizing_compiler) +
+                      cluster_bonus;
   std::array<std::size_t, 2> awards{};
   awards[seat_index(actor)] = points;
   score(awards);
@@ -1006,7 +1035,10 @@ MatchSession::MatchSession(std::uint32_t seed, MatchConfiguration configuration)
 MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
                            MatchConfiguration configuration)
     : version_(version), seed_(seed), configuration_(configuration) {
-  const auto [mode, map, outage, advanced, deck] = configuration;
+  const auto [mode, map, outage, advanced, deck, landmarks] = configuration;
+  if (landmarks > 2 || (landmarks && !advanced))
+    throw std::invalid_argument(
+        "Choose one or two landmarks in Advanced Setup.");
   if (advanced && mode == MatchMode::prototype)
     throw std::invalid_argument("Advanced Setup needs a faction matchup.");
   Frame initial{{}, std::mt19937{seed}, {}, {}};
@@ -1021,6 +1053,8 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
       bounded_draw(initial.random, 2) == 0 ? Seat::one : Seat::two;
   if (advanced)
     initial.state.starting_hands.emplace();
+  if (landmarks)
+    initial.draft_landmarks(landmarks);
   if (mode != MatchMode::prototype) {
     initial.state.standard.emplace().waiting = initial.state.active;
     initial.state.faction_actions = version >= microsoft_record_version;
@@ -1050,13 +1084,8 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     initial.state.deck.push_back(card.id);
   }
   shuffle(initial.state.deck, initial.random);
-  for (const auto seat :
-       {initial.state.active, opponent(initial.state.active)}) {
-    for (std::size_t index = 0; index < (advanced ? 5 : starting_hand);
-         ++index) {
-      initial.draw(seat);
-    }
-  }
+  if (!landmarks)
+    initial.deal_starting_cards(advanced ? 5 : starting_hand);
   if (mode == MatchMode::prototype) {
     initial.events.push_back(
         {EventKind::turn_started, initial.state.active, {}});
@@ -1081,8 +1110,14 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       {},
       state.board,
       state.map,
+      state.landmark_setup
+          ? std::optional{std::pair{state.landmark_setup->placer,
+                                    state.landmark_setup->pending.back()}}
+          : std::nullopt,
       state.battle ? std::optional{state.battle->prompt} : std::nullopt,
       state.restore ? std::optional{state.restore->prompt} : std::nullopt,
+      state.storage_hub ? std::optional{state.storage_hub->prompt}
+                        : std::nullopt,
       state.immediate_effect ? state.immediate_effect->restores
                              : std::vector<RestorePrompt>{},
       state.damage ? state.damage->prompt : std::nullopt,
@@ -1154,7 +1189,8 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
                      event.location,
                      event.module,
                      event.subroutine,
-                     event.target};
+                     event.target,
+                     event.landmark};
       if (event.card && (!event.card_viewer || event.card_viewer == viewer)) {
         entry.card = card_by_id(*event.card).face;
       }
@@ -1178,6 +1214,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *setup = std::get_if<SetupCommand>(&command);
   const auto *keep = std::get_if<KeepStartingHand>(&command);
   const auto *open_link = std::get_if<OpenLink>(&command);
+  const auto *landmark = std::get_if<PlaceLandmark>(&command);
+  const auto *use_landmark = std::get_if<UseLandmark>(&command);
+  const auto *storage_hub = std::get_if<ChooseStorageHub>(&command);
+  const auto *storage_order = std::get_if<OrderStorageHub>(&command);
   const auto *admin = std::get_if<RunAsAdministrator>(&command);
   const auto *march = std::get_if<March>(&command);
   const auto *discard = std::get_if<DiscardCard>(&command);
@@ -1208,14 +1248,18 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto gnu_responses = current.gnu_responses();
   const auto waiting =
       current.state.standard ? current.state.standard->waiting : std::nullopt;
-  if (waiting && !setup)
+  if (current.state.landmark_setup && !landmark)
+    return CommandStatus::landmark_setup_required;
+  if (landmark && !current.state.landmark_setup)
+    return CommandStatus::wrong_phase;
+  if (waiting && !setup && !landmark)
     return CommandStatus::setup_required;
   const bool choosing_hands = current.state.starting_hands && !waiting;
   if (choosing_hands && !keep)
     return CommandStatus::starting_hand_required;
   if (keep && !choosing_hands)
     return CommandStatus::wrong_phase;
-  if (open_link && !current.state.turn)
+  if ((open_link || use_landmark) && !current.state.turn)
     return CommandStatus::wrong_phase;
   if (setup && !waiting)
     return CommandStatus::invalid_setup;
@@ -1256,7 +1300,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *casualties = std::get_if<ChooseCasualties>(&command);
   const auto *effects = std::get_if<ChooseBattleEffects>(&command);
   const auto *effect_order = std::get_if<OrderBattleEffects>(&command);
-  if (waiting) {
+  if (landmark) {
+    if (actor != current.state.landmark_setup->placer)
+      return CommandStatus::wrong_turn;
+  } else if (waiting) {
     if (actor != *waiting)
       return CommandStatus::wrong_turn;
   } else if (choosing_hands) {
@@ -1266,6 +1313,13 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (!worm_damage || actor != Seat::two)
       return CommandStatus::worm_damage_required;
   } else if (worm_damage) {
+    return CommandStatus::wrong_phase;
+  } else if (current.state.storage_hub) {
+    const auto responder = current.state.storage_hub->prompt.responder;
+    if (responder ? (!storage_hub || *responder != actor)
+                  : (!storage_order || current.state.active != actor))
+      return CommandStatus::storage_hub_required;
+  } else if (storage_hub || storage_order) {
     return CommandStatus::wrong_phase;
   } else if (gnu_responses.size() > 1) {
     if (!gnu_order || actor != current.state.active ||
@@ -1317,8 +1371,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (actor != current.state.active) {
     return CommandStatus::wrong_turn;
   }
-  if (current.state.turn && !copyleft && !trim_repo && !gnu_order &&
-      !worm_damage) {
+  if (current.state.turn && !storage_hub && !storage_order && !copyleft &&
+      !trim_repo && !gnu_order && !worm_damage) {
     const auto status = current.check_phase(command);
     if (status != CommandStatus::accepted)
       return status;
@@ -1327,7 +1381,12 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   auto &state = next.state;
   state.gnu_response.reset();
   auto &hand = state.hands[seat_index(actor)];
-  if (setup) {
+  if (landmark || use_landmark) {
+    const auto status = landmark ? next.place_landmark(*landmark)
+                                 : next.use_landmark(actor, *use_landmark);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (setup) {
     if (!state.standard->apply(actor, *setup, state.board, state.map)) {
       return CommandStatus::invalid_setup;
     }
@@ -1352,6 +1411,12 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     } else if (!state.standard->waiting && !state.starting_hands) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
+  } else if (storage_hub || storage_order) {
+    const auto status = storage_hub
+                            ? next.choose_storage_hub(actor, *storage_hub)
+                            : next.order_storage_hub(*storage_order);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (keep) {
     const auto status = next.keep_starting_hand(actor, *keep);
     if (status != CommandStatus::accepted)
@@ -1543,9 +1608,9 @@ CommandStatus MatchSession::redo(Revision expected) {
 }
 
 MatchRecord MatchSession::record() const {
-  const auto [mode, map, outage, advanced, deck] = configuration_;
-  MatchRecord result{version_, seed_,  {},       cursor_, mode,
-                     map,      outage, advanced, deck,    revision_};
+  const auto [mode, map, outage, advanced, deck, landmarks] = configuration_;
+  MatchRecord result{version_, seed_,    {},   cursor_,   mode,     map,
+                     outage,   advanced, deck, revision_, landmarks};
   for (std::size_t index = 1; index < frames_.size(); ++index) {
     result.commands.push_back(*frames_[index].play);
   }
@@ -1579,6 +1644,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != fixed_maps_record_version &&
        record.version != outage_record_version &&
        record.version != advanced_record_version &&
+       record.version != deck_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||
@@ -1604,16 +1670,18 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
       (record.advanced && (record.version < advanced_record_version ||
                            record.mode == MatchMode::prototype)) ||
       (record.deck != DeckKind::base &&
-       (record.version < record_version ||
+       (record.version < deck_record_version ||
         static_cast<std::size_t>(record.deck) >
             static_cast<std::size_t>(DeckKind::automation))) ||
+      (record.landmarks && (record.version < record_version ||
+                            !record.advanced || record.landmarks > 2)) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;
   }
   MatchSession session{record.seed, record.version,
                        MatchConfiguration{record.mode, record.map,
                                           record.outage, record.advanced,
-                                          record.deck}};
+                                          record.deck, record.landmarks}};
   for (const auto &play : record.commands) {
     if ((card_only && std::holds_alternative<MoveProcesses>(play.command)) ||
         (pre_battle &&

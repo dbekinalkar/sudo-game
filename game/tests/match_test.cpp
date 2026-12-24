@@ -2398,3 +2398,101 @@ TEST_CASE("Every recorded command alternative roundtrips its type tag") {
   REQUIRE(write_match_record(rewritten, *restored));
   CHECK(rewritten.str() == stream.str());
 }
+
+TEST_CASE("Optional landmarks are placed before cards are dealt") {
+  const MatchConfiguration settings{
+      .mode = MatchMode::standard, .advanced = true, .landmarks = 2};
+  MatchSession match(4, settings);
+  auto view = match.view_for(Seat::one);
+  const auto first = view.landmark_setup;
+  REQUIRE(first);
+  CHECK(first->first == opponent(view.active));
+  CHECK(view.hand.empty());
+  CHECK(match.view_for(Seat::two).hand.empty());
+  CHECK(match.submit(view.active, match.revision(), EndTurn{}) ==
+        CommandStatus::landmark_setup_required);
+  CHECK(match.submit(view.active, match.revision(),
+                     PlaceLandmark{NodeId::a1}) == CommandStatus::wrong_turn);
+
+  for (int draw = 0; draw < 2; ++draw) {
+    const auto prompt = match.view_for(Seat::one).landmark_setup;
+    REQUIRE(prompt);
+    if (draw == 1) {
+      CHECK(prompt->first == opponent(first->first));
+      CHECK(prompt->second != first->second);
+    }
+    for (const auto &node : match.board_map().nodes) {
+      auto map = match.board_map();
+      if (map.place_landmark(prompt->second, node.id)) {
+        REQUIRE(match.submit(prompt->first, match.revision(),
+                             PlaceLandmark{node.id}) ==
+                CommandStatus::accepted);
+        break;
+      }
+    }
+  }
+  const auto placed = match.view_for(Seat::one);
+  CHECK_FALSE(placed.landmark_setup);
+  CHECK(placed.hand.size() == 5);
+  CHECK(match.view_for(Seat::two).hand.size() == 5);
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  CHECK(match.view_for(Seat::one).hand.empty());
+  std::stringstream output;
+  REQUIRE(write_match_record(output, match.record()));
+  const auto restored = read_match_record(output);
+  REQUIRE(restored);
+  CHECK(restored->landmarks == 2);
+  const auto replay = MatchSession::replay(*restored);
+  REQUIRE(replay);
+  CHECK(replay->view_for(Seat::one) == match.view_for(Seat::one));
+}
+
+TEST_CASE(
+    "Storage Hub resolves each seat's battle losses before faction effects") {
+  MatchSession match(18, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                            .advanced = true,
+                                            .landmarks = 1});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  REQUIRE(match.view_for(Seat::two).landmark_setup->second ==
+          LandmarkKind::storage_hub);
+  play(Seat::two, PlaceLandmark{NodeId::b4});
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  for (const auto seat : {Seat::one, Seat::two}) {
+    const auto hand = match.view_for(seat).hand;
+    play(seat, KeepStartingHand{{hand[0].id, hand[1].id, hand[2].id}});
+  }
+  play(Seat::one, EndTurn{});
+  play(Seat::one, StartBattle{NodeId::c1});
+  play(Seat::two, BattleResponse{});
+  const auto waiting = match.view_for(Seat::one).storage_hub;
+  REQUIRE(waiting);
+  CHECK(waiting == match.view_for(Seat::two).storage_hub);
+  CHECK_FALSE(waiting->responder);
+  play(Seat::one, OrderStorageHub{Seat::two});
+  play(Seat::two, ChooseStorageHub{true});
+  CHECK(match.view_for(Seat::two).virus->samples == 0);
+  CHECK(match.view_for(Seat::two).board[node_index(NodeId::b4)].processes[1] ==
+        1);
+  play(Seat::one, ChooseStorageHub{false});
+  CHECK_FALSE(match.view_for(Seat::one).storage_hub);
+  CHECK(match.view_for(Seat::one).restore == RestorePrompt{NodeId::c1, 1});
+}
+
+TEST_CASE("Landmark sites and Compute Hub edges follow the map") {
+  BoardMap map;
+  CHECK_FALSE(map.place_landmark(LandmarkKind::backup_server, NodeId::b3));
+  CHECK(map.place_landmark(LandmarkKind::backup_server, NodeId::a3));
+  CHECK_FALSE(map.place_landmark(LandmarkKind::black_market, NodeId::a3));
+  CHECK_FALSE(map.place_landmark(LandmarkKind::backup_server, NodeId::b1));
+  CHECK_FALSE(map.place_landmark(LandmarkKind::build_cluster, NodeId::a1));
+  CHECK(map.place_landmark(LandmarkKind::compute_hub, NodeId::c2));
+  CHECK(map.matches(NodeId::c2, "Compute"));
+  CHECK(map.matches(NodeId::c2, "Storage"));
+  CHECK_FALSE(map.link_is_open(NodeId::a1, NodeId::c2));
+  CHECK(map.movement_link(NodeId::a1, NodeId::c2));
+}

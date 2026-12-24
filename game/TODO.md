@@ -49,5 +49,7 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Add Advanced Setup with Standard faction placement and private hand selection.
   - [ ] Add faction drafting once there are three eligible militant factions.
 - [ ] Add landmarks and complete hirelings. Schedule bots as their rules become available.
+  - [x] Add optional landmark setup and their two-seat effects.
+  - [ ] Add complete hireling cards once their Promoted and Demoted rules are supplied.
 - [x] Add durable match records, reconnectable player seats, and an explicit multiplayer undo policy.
 - [ ] Defer browser play until after the native TUI and rules milestones.

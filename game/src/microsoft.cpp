@@ -127,7 +127,7 @@ CommandStatus MatchSession::Frame::issue_license(Seat actor,
   if (card == hand.end())
     return CommandStatus::card_not_in_hand;
   const auto suit = card_by_id(*card).face.suit;
-  if (suit != "Root" && suit != state.map.node(command.node).suit)
+  if (suit != "Root" && !state.map.matches(command.node, suit))
     return CommandStatus::invalid_license;
 
   --standard.license_supply;
@@ -206,7 +206,7 @@ CommandStatus MatchSession::Frame::restore(const RestoreResponse &response) {
     if (card == hand.end())
       return CommandStatus::card_not_in_hand;
     const auto suit = card_by_id(*card).face.suit;
-    if (suit != "Root" && suit != state.map.node(pending.prompt.from).suit)
+    if (suit != "Root" && !state.map.matches(pending.prompt.from, suit))
       return CommandStatus::invalid_restore;
 
     const auto hq = state.standard->microsoft->headquarters;

@@ -72,11 +72,10 @@ void MatchSession::Frame::add_maintainer() {
 
 void MatchSession::Frame::lose_distribution(NodeId node) {
   auto &gnu = *state.gnu;
-  const auto suit = state.map.node(node).suit;
   gnu.maintainers /= 2;
   std::erase_if(gnu.repo, [&](CardId card) {
     const auto face = card_by_id(card).face.suit;
-    if (face != "Root" && face != suit)
+    if (face != "Root" && !state.map.matches(node, face))
       return false;
     discard_card(card);
     events.push_back({EventKind::discarded, Seat::two, card});
@@ -143,13 +142,12 @@ CommandStatus MatchSession::Frame::distribute(const Distribute &command) {
 bool MatchSession::Frame::spend_sources(NodeId node,
                                         const std::vector<CardId> &sources) {
   auto &repo = state.gnu->repo;
-  const auto suit = state.map.node(node).suit;
   for (const auto card : sources) {
     const auto found = std::ranges::find(repo, card);
     if (found == repo.end())
       return false;
     const auto face = card_by_id(card).face.suit;
-    if (face != "Root" && face != suit)
+    if (face != "Root" && !state.map.matches(node, face))
       return false;
     repo.erase(found);
     discard_card(card);
@@ -227,10 +225,9 @@ CommandStatus
 MatchSession::Frame::respond_to_copyleft(const CopyleftResponse &response) {
   auto pending = *state.copyleft;
   auto &hand = state.hands[0];
-  const auto suit = state.map.node(pending.node).suit;
-  const auto matches = [suit](CardId card) {
+  const auto matches = [&](CardId card) {
     const auto face = card_by_id(card).face.suit;
-    return face == "Root" || face == suit;
+    return face == "Root" || state.map.matches(pending.node, face);
   };
   if (response.card) {
     const auto found = std::ranges::find(hand, *response.card);

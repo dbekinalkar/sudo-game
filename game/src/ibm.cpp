@@ -24,7 +24,7 @@ std::span<ExpansionSlot> usable_slots(NodeState &node, NodeId id,
 
 bool matches(NodeId node, std::string_view suit, const BoardMap &map) {
   return node_index(node) < campus_node_count &&
-         (suit == "Root" || suit == map.node(node).suit);
+         (suit == "Root" || map.matches(node, suit));
 }
 
 }  // namespace

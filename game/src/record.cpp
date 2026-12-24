@@ -13,7 +13,8 @@ namespace sudo_game {
 namespace {
 
 // A variant tag is its stable position in the command's declaration.
-constexpr std::string_view magic = "SUDO-MATCH-1";
+constexpr std::string_view old_magic = "SUDO-MATCH-1";
+constexpr std::string_view magic = "SUDO-MATCH-2";
 constexpr std::size_t max_vector_size = 100000;
 constexpr std::size_t max_values = 4000000;
 
@@ -80,6 +81,10 @@ FIELDS(VirusConvert, v.node)
 FIELDS(VirusReplace, v.node, v.slot)
 FIELDS(OpenLink, v.from, v.to, v.card)
 FIELDS(KeepStartingHand, v.cards)
+FIELDS(PlaceLandmark, v.node)
+FIELDS(UseLandmark, v.kind, v.cards, v.target)
+FIELDS(ChooseStorageHub, v.place)
+FIELDS(OrderStorageHub, v.first)
 #undef FIELDS
 
 template <bool Reading> class RecordStream {
@@ -198,17 +203,19 @@ private:
 bool write_match_record(std::ostream &output, MatchRecord record) {
   output << magic << '\n';
   RecordStream<false> archive(output);
-  return archive.value(record) && static_cast<bool>(output << '\n');
+  return archive.value(record) && archive.value(record.landmarks) &&
+         static_cast<bool>(output << '\n');
 }
 
 std::optional<MatchRecord> read_match_record(std::istream &input) {
   std::string header;
   input.width(24);
-  if (!(input >> header) || header != magic)
+  if (!(input >> header) || (header != magic && header != old_magic))
     return std::nullopt;
   MatchRecord record{};
   RecordStream<true> archive(input);
-  if (!archive.value(record))
+  if (!archive.value(record) ||
+      (header == magic && !archive.value(record.landmarks)))
     return std::nullopt;
   input >> std::ws;
   if (!input.eof() || input.bad())

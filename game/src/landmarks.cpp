@@ -1,0 +1,141 @@
+#include "match.hpp"
+
+#include "random.hpp"
+
+#include <algorithm>
+
+namespace sudo_game {
+
+void MatchSession::Frame::deal_starting_cards(std::size_t count) {
+  for (const auto seat : {state.active, opponent(state.active)}) {
+    for (std::size_t index = 0; index < count; ++index)
+      draw(seat);
+  }
+}
+
+void MatchSession::Frame::draft_landmarks(std::size_t count) {
+  std::vector<LandmarkKind> available;
+  for (std::size_t i = 0; i < static_cast<std::size_t>(LandmarkKind::count);
+       ++i) {
+    const auto kind = static_cast<LandmarkKind>(i);
+    if (!state.map.landmark(kind))
+      available.push_back(kind);
+  }
+  shuffle(available, random);
+  available.resize(count);
+  state.landmark_setup =
+      LandmarkSetup{opponent(state.active), std::move(available)};
+}
+
+CommandStatus
+MatchSession::Frame::place_landmark(const PlaceLandmark &command) {
+  auto &setup = *state.landmark_setup;
+  const auto kind = setup.pending.back();
+  if (!state.map.place_landmark(kind, command.node))
+    return CommandStatus::invalid_landmark;
+  events.push_back({.kind = EventKind::landmark_placed,
+                    .actor = setup.placer,
+                    .card = {},
+                    .battle_node = command.node,
+                    .landmark = kind});
+  setup.pending.pop_back();
+  setup.placer = opponent(setup.placer);
+  if (setup.pending.empty()) {
+    state.landmark_setup.reset();
+    deal_starting_cards(5);
+  }
+  return CommandStatus::accepted;
+}
+
+bool MatchSession::Frame::faction_present(Seat actor, NodeId node) const {
+  const auto index = node_index(node);
+  if (index >= state.board.size())
+    return false;
+  if (actor == Seat::one)
+    return microsoft_present(node);
+  return state.board[index].occupied_by(actor) || worm_at(node) ||
+         (state.gnu && state.gnu->adopted[index]);
+}
+
+std::size_t MatchSession::Frame::available_processes(Seat actor) const {
+  if (actor == Seat::two) {
+    if (state.gnu)
+      return gnu_reserve();
+    if (state.worm)
+      return 0;
+    if (state.virus)
+      return virus_reserve();
+  }
+  return process_reserve(state.board, actor);
+}
+
+CommandStatus MatchSession::Frame::use_landmark(Seat actor,
+                                                const UseLandmark &command) {
+  const auto kind = command.kind;
+  if (kind != LandmarkKind::black_market && kind != LandmarkKind::network_hub &&
+      kind != LandmarkKind::peering_hub)
+    return CommandStatus::invalid_landmark;
+  const auto site = state.map.landmark(kind);
+  auto &used = state.used_landmarks[static_cast<std::size_t>(kind)];
+  if (!site || used)
+    return CommandStatus::invalid_landmark;
+  if (kind == LandmarkKind::black_market) {
+    if (!faction_present(actor, *site) || command.cards.size() != 2 ||
+        command.target)
+      return CommandStatus::invalid_landmark;
+  } else if (kind == LandmarkKind::network_hub) {
+    if (command.cards.size() != 1 || command.target ||
+        (actor == Seat::two && !can_place_outside_hq(*site)))
+      return CommandStatus::invalid_landmark;
+  } else {
+    if (command.cards.size() != 1 || !command.target ||
+        !state.map.link_is_open(*site, *command.target) ||
+        state.board[node_index(*site)].ruler(state.ibm_queue.has_value()) !=
+            actor ||
+        (actor == Seat::two && !can_place_outside_hq(*command.target)))
+      return CommandStatus::invalid_landmark;
+  }
+  if (kind != LandmarkKind::black_market && available_processes(actor) == 0)
+    return CommandStatus::invalid_landmark;
+
+  auto &hand = state.hands[seat_index(actor)];
+  for (const auto card : command.cards) {
+    const auto found = std::ranges::find(hand, card);
+    if (found == hand.end())
+      return CommandStatus::card_not_in_hand;
+    const auto suit = card_by_id(card).face.suit;
+    const auto target = command.target.value_or(*site);
+    if (suit != "Root" && !state.map.matches(target, suit))
+      return CommandStatus::invalid_landmark;
+    hand.erase(found);
+    discard_card(card);
+    events.push_back({EventKind::discarded, actor, card});
+  }
+  refill_deck();
+  used = true;
+  events.push_back({.kind = EventKind::landmark_used,
+                    .actor = actor,
+                    .card = {},
+                    .battle_node = site,
+                    .landmark = kind});
+  if (kind == LandmarkKind::black_market) {
+    for (int count = 0; count < 2 && !state.deck.empty(); ++count)
+      draw(actor);
+  } else if (kind == LandmarkKind::peering_hub) {
+    ++state.board[node_index(*command.target)].processes[seat_index(actor)];
+  } else {
+    const auto count =
+        std::ranges::count_if(state.map.nodes, [&](const CampusNode &node) {
+          return node.id != *site && state.map.matches(node.id, "Network") &&
+                 faction_present(actor, node.id);
+        });
+    auto &node = state.board[node_index(*site)];
+    node.processes[seat_index(actor)] +=
+        std::min(available_processes(actor), static_cast<std::size_t>(count));
+    if (can_start_battle(actor, *site))
+      start_battle(actor, *site);
+  }
+  return CommandStatus::accepted;
+}
+
+}  // namespace sudo_game

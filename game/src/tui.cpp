@@ -30,6 +30,11 @@ std::string command_panel(const PlayerView &view) {
   };
   if (view.winner)
     return "Match complete.";
+  if (view.landmark_setup) {
+    const auto [placer, kind] = *view.landmark_setup;
+    return only(placer, "Place " + std::string(landmark_name(kind)) +
+                            " with place-landmark NODE");
+  }
   if (view.standard && view.standard->waiting) {
     const auto seat = *view.standard->waiting;
     if (seat == Seat::two && view.gnu)
@@ -47,6 +52,12 @@ std::string command_panel(const PlayerView &view) {
     return (*view.starting_hands_ready)[seat_index(view.viewer)]
                ? "Waiting for the other seat to select a starting hand."
                : "keep CARD_ID CARD_ID CARD_ID";
+  }
+  if (view.storage_hub) {
+    const auto &hub = *view.storage_hub;
+    if (!hub.responder)
+      return only(view.active, "Storage Hub | storage-order 1|2");
+    return only(*hub.responder, "storage-hub  |  pass");
   }
   if (view.gnu && !view.gnu->response_choices.empty()) {
     if (view.gnu->response_choices.size() > 1)

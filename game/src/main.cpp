@@ -58,6 +58,7 @@ int main(int argc, char **argv) {
     auto map = sudo_game::MapKind::campus;
     sudo_game::OutageLayout outage{};
     bool advanced = false;
+    std::size_t landmarks = 0;
     auto deck = sudo_game::DeckKind::base;
     std::string_view record_path;
     while (argc > 1) {
@@ -86,6 +87,15 @@ int main(int argc, char **argv) {
           throw std::invalid_argument(
               "Choose --deck base|extensions|automation.");
         deck = *selected;
+        argv += 2;
+        argc -= 2;
+      } else if (option == "--landmarks") {
+        if (argc < 3)
+          throw std::invalid_argument("Usage: --landmarks 1|2");
+        landmarks = parse_number<std::size_t>(argv[2]);
+        if (landmarks < 1 || landmarks > 2)
+          throw std::invalid_argument("Choose one or two landmarks.");
+        advanced = true;
         argv += 2;
         argc -= 2;
       } else if (option == "--advanced") {
@@ -122,8 +132,8 @@ int main(int argc, char **argv) {
       scenario = sudo_game::MatchMode::microsoft_worm;
     else if (mode == "virus" || mode == "serve-virus" || mode == "tui-virus")
       scenario = sudo_game::MatchMode::microsoft_virus;
-    const sudo_game::MatchConfiguration configuration{scenario, map, outage,
-                                                      advanced, deck};
+    const sudo_game::MatchConfiguration configuration{
+        scenario, map, outage, advanced, deck, landmarks};
     const bool terminal_mode = mode == "tui" || mode == "tui-gnu" ||
                                mode == "tui-worm" || mode == "tui-virus";
     const bool local_mode = mode == "local" || mode == "standard" ||

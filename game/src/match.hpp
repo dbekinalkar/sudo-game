@@ -37,6 +37,20 @@ struct OpenLink {
 struct KeepStartingHand {
   std::array<CardId, 3> cards;
 };
+struct PlaceLandmark {
+  NodeId node;
+};
+struct UseLandmark {
+  LandmarkKind kind;
+  std::vector<CardId> cards;
+  std::optional<NodeId> target;
+};
+struct ChooseStorageHub {
+  bool place;
+};
+struct OrderStorageHub {
+  Seat first;
+};
 struct RunAsAdministrator {
   CardId card;
 };
@@ -205,7 +219,8 @@ using Command = std::variant<
     OrderBattleEffects, ChooseBattleEffects, ChooseRestoreNode, CommitCode,
     Distribute, CleanInstall, TrainMaintainer, GnuSyncAction, CopyleftResponse,
     TrimRepo, OrderGnuResponses, WormRefresh, WormMove, WormScan, RunSubroutine,
-    ChooseWormDamage, WormAction, VirusAction, OpenLink, KeepStartingHand>;
+    ChooseWormDamage, WormAction, VirusAction, OpenLink, KeepStartingHand,
+    PlaceLandmark, UseLandmark, ChooseStorageHub, OrderStorageHub>;
 
 struct PlayedCommand {
   Seat actor;
@@ -254,6 +269,9 @@ enum class CommandStatus {
   invalid_open_link,
   starting_hand_required,
   invalid_starting_hand,
+  landmark_setup_required,
+  invalid_landmark,
+  storage_hub_required,
   choose_casualties,
   invalid_job,
   submit_job_required,
@@ -317,6 +335,14 @@ struct RestorePrompt {
   bool operator==(const RestorePrompt &) const = default;
 };
 
+struct StorageHubPrompt {
+  NodeId from;
+  NodeId hub;
+  std::optional<Seat> responder;
+  std::array<std::size_t, 2> counts;
+  bool operator==(const StorageHubPrompt &) const = default;
+};
+
 struct CompilationResult {
   Module module;
   std::size_t points;
@@ -377,6 +403,8 @@ enum class EventKind {
   link_opened,
   relay_scored,
   starting_hand_kept,
+  landmark_placed,
+  landmark_used,
   subroutine_completed,
   private_card,
 };
@@ -417,6 +445,7 @@ struct LogEntry {
   std::optional<Module> module;
   std::optional<Subroutine> subroutine;
   std::optional<VirusSuit> target;
+  std::optional<LandmarkKind> landmark;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -445,8 +474,10 @@ struct PlayerView {
   std::vector<Card> hand;
   CampusBoard board;
   BoardMap map;
+  std::optional<std::pair<Seat, LandmarkKind>> landmark_setup;
   std::optional<BattlePrompt> battle;
   std::optional<RestorePrompt> restore;
+  std::optional<StorageHubPrompt> storage_hub;
   std::vector<RestorePrompt> restore_order;
   std::optional<CasualtyPrompt> casualties;
   std::optional<BattleEffectsPrompt> battle_effects;
@@ -482,6 +513,7 @@ struct MatchRecord {
   bool advanced = false;
   DeckKind deck = DeckKind::base;
   Revision revision = 0;
+  std::size_t landmarks = 0;
 };
 
 struct MatchConfiguration {
@@ -490,6 +522,7 @@ struct MatchConfiguration {
   OutageLayout outage{};
   bool advanced = false;
   DeckKind deck = DeckKind::base;
+  std::size_t landmarks = 0;
 };
 
 class MatchSession {
@@ -526,6 +559,13 @@ private:
 
   struct PendingRestore {
     RestorePrompt prompt;
+    std::optional<InterruptContinuation> continuation;
+  };
+
+  struct PendingStorageHub {
+    StorageHubPrompt prompt;
+    std::size_t microsoft_losses;
+    std::size_t virus_samples;
     std::optional<InterruptContinuation> continuation;
   };
 
@@ -605,6 +645,11 @@ private:
     std::vector<CardId> revealed;
   };
 
+  struct LandmarkSetup {
+    Seat placer;
+    std::vector<LandmarkKind> pending;
+  };
+
   struct GameState {
     Seat active = Seat::one;
     std::array<std::vector<CardId>, 2> hands;
@@ -612,6 +657,9 @@ private:
     std::vector<CardId> discard;
     CampusBoard board{};
     BoardMap map;
+    std::optional<LandmarkSetup> landmark_setup;
+    std::array<bool, static_cast<std::size_t>(LandmarkKind::count)>
+        used_landmarks{};
     std::array<std::size_t, 2> scores{};
     std::optional<Seat> winner;
     ModuleCounts module_market{};
@@ -631,6 +679,7 @@ private:
     std::optional<GnuResponse> gnu_response;
     std::optional<PendingBattle> battle;
     std::optional<PendingRestore> restore;
+    std::optional<PendingStorageHub> storage_hub;
     std::optional<PendingImmediateEffect> immediate_effect;
     std::optional<PendingDamage> damage;
     std::optional<PendingBattleEffects> after_roll;
@@ -669,6 +718,7 @@ private:
     std::optional<Module> module = std::nullopt;
     std::optional<Subroutine> subroutine = std::nullopt;
     std::optional<VirusSuit> target = std::nullopt;
+    std::optional<LandmarkKind> landmark = std::nullopt;
   };
 
   struct Frame {
@@ -678,6 +728,19 @@ private:
     std::vector<Event> events;
 
     void draw(Seat actor);
+    void deal_starting_cards(std::size_t count);
+    void draft_landmarks(std::size_t count);
+    CommandStatus place_landmark(const PlaceLandmark &command);
+    CommandStatus use_landmark(Seat actor, const UseLandmark &command);
+    bool faction_present(Seat actor, NodeId node) const;
+    std::size_t available_processes(Seat actor) const;
+    CommandStatus order_storage_hub(const OrderStorageHub &command);
+    CommandStatus choose_storage_hub(Seat actor,
+                                     const ChooseStorageHub &command);
+    void
+    finish_battle_losses(NodeId node, std::size_t microsoft_losses,
+                         std::size_t virus_samples,
+                         std::optional<InterruptContinuation> continuation);
     void discard_card(CardId card);
     void draw_source();
     void add_source(CardId card, Seat actor);

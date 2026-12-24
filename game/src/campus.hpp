@@ -23,6 +23,18 @@ enum class MapKind {
   partition,
   outage
 };
+enum class LandmarkKind {
+  relay,
+  shuttle,
+  compute_hub,
+  storage_hub,
+  network_hub,
+  black_market,
+  backup_server,
+  build_cluster,
+  peering_hub,
+  count
+};
 struct OutageLayout {
   int brown = 10;
   int dark_green = 6;
@@ -95,6 +107,9 @@ struct BoardMap {
   std::array<bool, 24> opened_links{};
   std::optional<NodeId> relay;
   std::optional<NodeId> shuttle;
+  std::array<std::optional<NodeId>,
+             static_cast<std::size_t>(LandmarkKind::count)>
+      landmarks{};
   std::vector<CampusLink> outage_links;
   std::array<std::array<NodeId, 6>, 7> outage_regions{};
   const CampusNode &node(NodeId id) const;
@@ -105,6 +120,11 @@ struct BoardMap {
   bool link_is_open(NodeId from, NodeId to) const;
   bool open_link(NodeId from, NodeId to);
   bool shuttle_can_reach(NodeId to) const;
+  std::optional<NodeId> landmark(LandmarkKind kind) const;
+  bool place_landmark(LandmarkKind kind, NodeId id);
+  bool matches(NodeId id, std::string_view suit) const;
+  bool movement_link(NodeId from, NodeId to) const;
+  bool edge(NodeId id) const;
   std::optional<RegionId> find_region(std::string_view name) const;
   std::string_view location_name(CampusLocation location) const;
   bool adjacent(CampusLocation from, CampusLocation to) const;
@@ -119,6 +139,7 @@ private:
 
 std::optional<MapKind> parse_map_kind(std::string_view name);
 std::string_view map_name(MapKind kind);
+std::string_view landmark_name(LandmarkKind kind);
 
 std::span<const CampusNode, campus_node_count> campus_nodes();
 const CampusNode &campus_node(NodeId node);

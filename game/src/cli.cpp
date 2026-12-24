@@ -41,6 +41,8 @@ std::string render_view(const PlayerView &view) {
   if (view.standard) {
     const auto &setup = *view.standard;
     auto restoring = view.restore ? view.restore->count : 0;
+    if (view.storage_hub)
+      restoring += view.storage_hub->counts[0];
     for (const auto &pending : view.restore_order)
       restoring += pending.count;
     out << "Process reserves (Microsoft / "
@@ -55,7 +57,7 @@ std::string render_view(const PlayerView &view) {
                 ? std::to_string(view.virus->reserve)
                 : std::to_string(process_reserve(view.board, Seat::two)))
         << '\n';
-    if (setup.waiting) {
+    if (setup.waiting && !view.landmark_setup) {
       out << "Standard setup | Waiting for seat " << seat_number(*setup.waiting)
           << (*setup.waiting == Seat::one ? " (Microsoft)\n"
               : view.gnu                  ? " (GNU)\n"
@@ -81,6 +83,11 @@ std::string render_view(const PlayerView &view) {
           << " | Root jobs: " << job_name(setup.system_jobs[0]) << ", "
           << job_name(setup.system_jobs[1]) << '\n';
     }
+  }
+  if (view.landmark_setup) {
+    const auto [placer, kind] = *view.landmark_setup;
+    out << "Seat " << seat_number(placer) << " places " << landmark_name(kind)
+        << " with place-landmark NODE.\n";
   }
   if (view.starting_hands_ready) {
     if (!(*view.starting_hands_ready)[seat_index(view.viewer)])
@@ -211,6 +218,18 @@ std::string render_view(const PlayerView &view) {
       out << "Enter pass or interrupt CARD_ID.\n";
     }
   }
+  if (view.storage_hub) {
+    const auto &hub = *view.storage_hub;
+    out << "Storage Hub " << view.map.node(hub.hub).name << " | Losses at "
+        << view.map.node(hub.from).name << ' ';
+    if (hub.responder) {
+      out << "| Seat " << seat_number(*hub.responder) << " may place "
+          << hub.counts[seat_index(*hub.responder)]
+          << " process(es) with storage-hub, or pass.\n";
+    } else {
+      out << "| The active seat enters storage-order 1 or storage-order 2.\n";
+    }
+  }
   if (view.restore) {
     out << "System Restore | Waiting for seat 1 | " << view.restore->count
         << " removed at " << view.map.node(view.restore->from).name << '\n';
@@ -337,10 +356,12 @@ std::string render_board(const PlayerView &view) {
           << (view.gnu->activated[node_index(node.id)] ? " (used)" : "");
     if (view.worm && view.worm->pawn == CampusLocation{node.id})
       out << " | Worm";
-    if (view.map.relay == node.id)
-      out << " | Relay Tower";
-    if (view.map.shuttle == node.id)
-      out << " | Shuttle";
+    for (std::size_t i = 0; i < static_cast<std::size_t>(LandmarkKind::count);
+         ++i) {
+      const auto kind = static_cast<LandmarkKind>(i);
+      if (view.map.landmark(kind) == node.id)
+        out << " | " << landmark_name(kind);
+    }
     out << '\n';
   }
   if (view.map.kind == MapKind::firewall) {
@@ -802,6 +823,13 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
           << map.node(entry.move->to).name << " by spending ";
       write_card(out, *entry.card);
       break;
+    case EventKind::landmark_placed:
+    case EventKind::landmark_used:
+      out << "Seat " << seat_number(*entry.actor)
+          << (entry.kind == EventKind::landmark_placed ? " placed " : " used ")
+          << landmark_name(*entry.landmark) << " at "
+          << map.node(*entry.battle_node).name;
+      break;
     case EventKind::starting_hand_kept:
       out << "Seat " << seat_number(*entry.actor)
           << " selected a starting hand";
@@ -915,6 +943,12 @@ std::string_view status_message(CommandStatus status) {
     return "Choose a valid Worm action, module and destination.";
   case CommandStatus::worm_damage_required:
     return "Worm must choose the requested number of undamaged modules.";
+  case CommandStatus::landmark_setup_required:
+    return "Place the drawn landmark before faction setup.";
+  case CommandStatus::invalid_landmark:
+    return "Choose a legal landmark site and payment.";
+  case CommandStatus::storage_hub_required:
+    return "Resolve the Storage Hub prompt before continuing.";
   case CommandStatus::starting_hand_required:
     return "Both seats must keep three starting cards before play.";
   case CommandStatus::invalid_starting_hand:
@@ -1027,6 +1061,38 @@ static std::string execute_request(MatchSession &match, Seat viewer,
              "CORNER OPERATOR or setup-gnu or setup-worm PROFILE REGION\n";
     }
     status = match.submit(viewer, expected, *setup);
+  } else if (input.starts_with("place-landmark ")) {
+    const auto node = map.find_node(input.substr(15));
+    if (!node)
+      return "Usage: place-landmark NODE\n";
+    status = match.submit(viewer, expected, PlaceLandmark{*node});
+  } else if (input.starts_with("black-market ") ||
+             input.starts_with("network-hub ") ||
+             input.starts_with("peering-hub ")) {
+    const auto command = input.substr(0, input.find(' '));
+    const auto kind = command == "black-market"  ? LandmarkKind::black_market
+                      : command == "network-hub" ? LandmarkKind::network_hub
+                                                 : LandmarkKind::peering_hub;
+    std::istringstream fields{std::string(input.substr(command.size() + 1))};
+    UseLandmark use{kind, {}, {}};
+    std::string id;
+    const int cards = kind == LandmarkKind::black_market ? 2 : 1;
+    for (int index = 0; index < cards; ++index) {
+      fields >> id;
+      const auto card = parse_card_id(id);
+      if (!fields || !card)
+        return "Provide the card ID(s) shown in your hand.\n";
+      use.cards.push_back(*card);
+    }
+    if (kind == LandmarkKind::peering_hub) {
+      fields >> id;
+      use.target = map.find_node(id);
+      if (!fields || !use.target)
+        return "Usage: peering-hub CARD_ID NODE\n";
+    }
+    if (fields >> id)
+      return "Unexpected argument in landmark command.\n";
+    status = match.submit(viewer, expected, use);
   } else if (input.starts_with("keep ")) {
     std::istringstream fields{std::string(input.substr(5))};
     KeepStartingHand keep{};
@@ -1379,9 +1445,16 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       return "Usage: battle NODE, with a Campus node name such as C1.\n";
     }
     status = match.submit(viewer, expected, StartBattle{*node});
+  } else if (input == "storage-order 1" || input == "storage-order 2") {
+    status = match.submit(
+        viewer, expected,
+        OrderStorageHub{input.back() == '1' ? Seat::one : Seat::two});
+  } else if (input == "storage-hub") {
+    status = match.submit(viewer, expected, ChooseStorageHub{true});
   } else if (input == "pass") {
     const auto view = match.view_for(viewer);
-    const Command response = view.battle_effects
+    const Command response = view.storage_hub ? Command{ChooseStorageHub{false}}
+                             : view.battle_effects
                                  ? Command{ChooseBattleEffects{}}
                              : view.restore ? Command{RestoreResponse{}}
                                             : Command{BattleResponse{}};

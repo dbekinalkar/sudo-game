@@ -507,6 +507,124 @@ bool BoardMap::shuttle_can_reach(NodeId to) const {
   });
 }
 
+bool BoardMap::edge(NodeId id) const {
+  if (node_index(id) >= nodes.size())
+    return false;
+  constexpr std::array<std::string_view, 9> campus_edge{
+      "A1", "A2", "A3", "B1", "B4", "C2", "D1", "D2", "D3"};
+  constexpr std::array<std::string_view, 10> backbone_edge{
+      "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"};
+  constexpr std::array<std::string_view, 9> switchboard_edge{
+      "1", "2", "3", "4", "5", "6", "7", "8", "9"};
+  constexpr std::array<std::string_view, 10> firewall_edge{
+      "1", "2", "3", "4", "5", "6", "7", "8", "9", "12"};
+  constexpr std::array<std::string_view, 10> partition_edge{
+      "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"};
+  constexpr std::array<std::string_view, 10> outage_edge{
+      "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"};
+  std::span<const std::string_view> edges;
+  switch (kind) {
+  case MapKind::campus:
+    edges = campus_edge;
+    break;
+  case MapKind::backbone:
+    edges = backbone_edge;
+    break;
+  case MapKind::switchboard:
+    edges = switchboard_edge;
+    break;
+  case MapKind::firewall:
+    edges = firewall_edge;
+    break;
+  case MapKind::partition:
+    edges = partition_edge;
+    break;
+  case MapKind::outage:
+    edges = outage_edge;
+    break;
+  }
+  return std::ranges::find(edges, node(id).name) != edges.end();
+}
+
+std::optional<NodeId> BoardMap::landmark(LandmarkKind kind) const {
+  if (kind == LandmarkKind::relay)
+    return relay;
+  if (kind == LandmarkKind::shuttle)
+    return shuttle;
+  return landmarks.at(static_cast<std::size_t>(kind));
+}
+
+bool BoardMap::place_landmark(LandmarkKind kind, NodeId id) {
+  if (static_cast<std::size_t>(kind) >= landmarks.size() || landmark(kind) ||
+      node_index(id) >= nodes.size() || relay == id || shuttle == id ||
+      std::ranges::find(landmarks, std::optional{id}) != landmarks.end())
+    return false;
+  const auto neighbors = [&] {
+    return std::ranges::count_if(nodes, [&](const CampusNode &other) {
+      return link_is_open(id, other.id);
+    });
+  };
+  switch (kind) {
+  case LandmarkKind::relay:
+    if (relay || neighbors() < 3)
+      return false;
+    relay = id;
+    break;
+  case LandmarkKind::shuttle:
+    if (shuttle || std::ranges::none_of(backbones(), [id](CampusLink link) {
+          return link.first == id || link.second == id;
+        }))
+      return false;
+    shuttle = id;
+    break;
+  case LandmarkKind::backup_server:
+  case LandmarkKind::black_market:
+    if (!edge(id))
+      return false;
+    break;
+  case LandmarkKind::peering_hub:
+    if (neighbors() < 3)
+      return false;
+    break;
+  case LandmarkKind::build_cluster:
+    if (node(id).expansion_slots < 2)
+      return false;
+    break;
+  case LandmarkKind::compute_hub:
+  case LandmarkKind::storage_hub:
+  case LandmarkKind::network_hub:
+    break;
+  default:
+    return false;
+  }
+  if (kind != LandmarkKind::shuttle)
+    landmarks[static_cast<std::size_t>(kind)] = id;
+  return true;
+}
+
+bool BoardMap::matches(NodeId id, std::string_view suit) const {
+  return node_index(id) < nodes.size() &&
+         (node(id).suit == suit ||
+          (suit == "Compute" && landmark(LandmarkKind::compute_hub) == id) ||
+          (suit == "Storage" && landmark(LandmarkKind::storage_hub) == id) ||
+          (suit == "Network" && landmark(LandmarkKind::network_hub) == id));
+}
+
+bool BoardMap::movement_link(NodeId from, NodeId to) const {
+  const auto hub = landmark(LandmarkKind::compute_hub);
+  return link_is_open(from, to) ||
+         (hub && ((hub == from && matches(to, "Compute")) ||
+                  (hub == to && matches(from, "Compute"))));
+}
+
+std::string_view landmark_name(LandmarkKind kind) {
+  constexpr std::array<std::string_view, 9> names{
+      "Relay Tower",   "Shuttle",       "Compute Hub",
+      "Storage Hub",   "Network Hub",   "Black Market",
+      "Backup Server", "Build Cluster", "Peering Hub"};
+  return names.at(static_cast<std::size_t>(kind));
+}
+
 std::optional<RegionId> BoardMap::find_region(std::string_view name) const {
   const auto count =
       kind == MapKind::outage ? outage_regions.size() : boundaries(kind).size();

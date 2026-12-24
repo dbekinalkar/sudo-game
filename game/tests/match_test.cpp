@@ -2998,3 +2998,60 @@ TEST_CASE("A Worker buys one extra move or battle with a card or itself") {
   CHECK(attacked.virus->log.back().id == 131);
   CHECK(attacked.turn->actions_spent == before.turn->actions_spent);
 }
+
+TEST_CASE("Build Automation compiles without activation or publicly shows an "
+          "unplayable hand") {
+  const bool can_compile = GENERATE(true, false);
+  MatchSession match(can_compile ? 24 : 477,
+                     MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                        .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{108, {NodeId::a1}});
+  if (!can_compile) {
+    play(Seat::one, IssueLicense{128, NodeId::a2});
+    play(Seat::one, IssueLicense{149, NodeId::a2});
+  }
+  play(Seat::one, EndTurn{});
+  play(Seat::one, EndTurn{});
+  for (int phase = 0; phase < 4; ++phase)
+    play(Seat::two, EndTurn{});
+
+  const auto before = match.view_for(Seat::one);
+  REQUIRE(before.turn->phase_offer == Effect::build_automation);
+  if (can_compile) {
+    CHECK(match.submit(Seat::one, match.revision(), EndTurn{}) ==
+          CommandStatus::compile_required);
+    CHECK(match.submit(Seat::one, match.revision(),
+                       CompileModule{129, {NodeId::a1}}) ==
+          CommandStatus::invalid_compilation_pieces);
+    CHECK(match.view_for(Seat::one) == before);
+    play(Seat::one, CompileModule{129, {}});
+    const auto after = match.view_for(Seat::one);
+    CHECK(after.board == before.board);
+    CHECK(after.play_areas[0].empty());
+    CHECK(after.compiled_modules[0][module_index(Module::ram)] == 1);
+    REQUIRE_FALSE(after.virus->log.empty());
+    CHECK(after.virus->log.back().id == 108);
+  } else {
+    REQUIRE(before.hand.size() == 1);
+    REQUIRE(before.hand.front().face.interrupt);
+    play(Seat::one, EndTurn{});
+    const auto after = match.view_for(Seat::one);
+    CHECK(after.hand == before.hand);
+    CHECK(after.play_areas[0] == before.play_areas[0]);
+    const auto public_log = match.log_for(Seat::two);
+    CHECK(std::ranges::any_of(public_log, [&](const LogEntry &entry) {
+      return entry.kind == EventKind::hand_revealed &&
+             entry.card == before.hand.front().face;
+    }));
+  }
+  CHECK_FALSE(match.view_for(Seat::one).turn->phase_offer);
+  CHECK(match.view_for(Seat::one).turn->phase == Phase::init);
+}

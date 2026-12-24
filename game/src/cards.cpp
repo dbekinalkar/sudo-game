@@ -328,7 +328,7 @@ constexpr std::array automation_definitions{
                    1,
                    false,
                    {},
-                   EffectRecipe{Effect::pending, {"Compute"}}},
+                   EffectRecipe{Effect::build_automation, {"Compute"}}},
     CardDefinition{"Exploit Database", "Root", 1, false,
                    ModuleRecipe{Module::exploit, "Compute", 2, 2}},
     CardDefinition{"Data Exchange", "Network", 1, false,

@@ -47,16 +47,17 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Resolve Process Fork and Package Theft during compilation.
   - [x] Resolve Access Control List and Process Hijacking, including System Restore after replacement.
   - [x] Resolve the three Automation Workers as extra actions with normal battle responses.
+  - [x] Resolve Build Automation's free compile and public hand reveal.
   - [ ] Implement the remaining Extensions and Automation card effects.
 - [ ] Add variant map topology and Advanced Setup, including drafting and private starting-hand choices.
   - [x] Move rules and rendering onto the selected map and add Backbone.
   - [x] Add the remaining variant maps and their two-seat rules.
   - [x] Add Advanced Setup with Standard faction placement and private hand selection.
-  - [ ] Add faction drafting once there are three eligible militant factions.
+  - [ ] Add faction drafting once there are three playable militant factions eligible for the [two-player draft](../design/ADVANCED_SETUP.md#law-2472).
 - [x] Add optional landmark setup and their two-seat effects.
 - [x] Add durable match records, reconnectable player seats, and an explicit multiplayer undo policy.
-- [ ] Defer browser play until after the native TUI and rules milestones.
 
 ## Deferred
 
 - Defer bots and hirelings until their expanded rulesets are available.
+- Defer browser play until after the native TUI and rules milestones.

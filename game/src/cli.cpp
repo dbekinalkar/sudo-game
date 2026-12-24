@@ -115,6 +115,10 @@ std::string render_view(const PlayerView &view) {
       if (offered != area.end()) {
         out << "Effect prompt: " << offered->face.name << " | ";
         switch (*view.turn->phase_offer) {
+        case Effect::build_automation:
+          out << "compile CARD_ID with no compilation nodes, "
+                 "or end to reveal if you cannot compile.\n";
+          break;
         case Effect::zero_day:
         case Effect::data_broker:
         case Effect::interrupt_handler:
@@ -131,7 +135,8 @@ std::string render_view(const PlayerView &view) {
           out << "use " << offered->id;
           break;
         }
-        out << " or end to pass.\n";
+        if (*view.turn->phase_offer != Effect::build_automation)
+          out << " or end to pass.\n";
       }
     }
     if (!view.turn->phase_offer && !view.turn->init_effects.empty()) {
@@ -503,8 +508,6 @@ std::optional<Command> parse_compile(std::string_view input,
   CompileModule command{*card, {}};
   for (std::string name; fields >> name;) {
     if (name == "at" || name == "trade") {
-      if (command.nodes.empty())
-        return std::nullopt;
       std::string target, take, extra;
       if (!(fields >> target))
         return std::nullopt;
@@ -528,9 +531,6 @@ std::optional<Command> parse_compile(std::string_view input,
       return std::nullopt;
     }
     command.nodes.push_back(*node);
-  }
-  if (command.nodes.empty()) {
-    return std::nullopt;
   }
   return command;
 }
@@ -899,6 +899,15 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
           << map.node(*entry.battle_node).name << " by spending ";
       write_card(out, *entry.card);
       break;
+    case EventKind::hand_revealed:
+      out << "Seat " << seat_number(*entry.actor);
+      if (entry.card) {
+        out << " showed ";
+        write_card(out, *entry.card);
+      } else {
+        out << " revealed their hand for Build Automation";
+      }
+      break;
     case EventKind::interrupt_recovered:
       out << "Seat " << seat_number(*entry.actor) << " recovered ";
       write_card(out, *entry.card);
@@ -1059,6 +1068,8 @@ std::string_view status_message(CommandStatus status) {
     return "Finish the Peer-to-Peer Exchange with gift CARD_ID.";
   case CommandStatus::init_order_required:
     return "Choose which Init effect is next with init-order CARD_ID.";
+  case CommandStatus::compile_required:
+    return "Build Automation requires a compilation with no compilation nodes.";
   case CommandStatus::invalid_effect:
     return "That card effect is unavailable in the current state or timing "
            "window.";

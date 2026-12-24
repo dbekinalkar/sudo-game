@@ -69,7 +69,7 @@ void MatchSession::Frame::setup_worm(const WormSetup &setup) {
                           M::exploit};
   shuffle(host_modules, random);
   std::size_t next = 0;
-  for (const auto &node : campus_nodes()) {
+  for (const auto &node : state.map.nodes) {
     if (node.abandoned_host)
       worm.hosts[node_index(node.id)] = host_modules[next++];
   }
@@ -153,7 +153,7 @@ CommandStatus MatchSession::Frame::refresh_worm(const WormRefresh &command) {
 
 CommandStatus MatchSession::Frame::move_worm(const WormMove &command) {
   auto &view = state.worm->view;
-  if (!campus_locations_are_adjacent(*view.pawn, command.to))
+  if (!state.map.adjacent(*view.pawn, command.to))
     return CommandStatus::move_requires_link;
   if (command.hop) {
     view.hopped = true;
@@ -203,7 +203,7 @@ MatchSession::Frame::run_subroutine(const RunSubroutine &command) {
   if (!node || command.index >= worm.view.market.size())
     return CommandStatus::invalid_worm_action;
   const auto card = worm.view.market[command.index];
-  if (card.suit != campus_node(*node).suit || !exhaust_worm(card.cost[0]) ||
+  if (card.suit != state.map.node(*node).suit || !exhaust_worm(card.cost[0]) ||
       !exhaust_worm(card.cost[1]))
     return CommandStatus::invalid_worm_action;
   worm.view.completed.push_back(card);
@@ -332,8 +332,8 @@ CommandStatus MatchSession::Frame::aid_worm(const WormAid &command) {
     return CommandStatus::invalid_worm_action;
   const auto suit = base_card(*card).face.suit;
   auto &payment = view.modules[command.payment];
-  if ((suit != "Root" && suit != campus_node(*node).suit) || !payment.ready ||
-      payment.damaged)
+  if ((suit != "Root" && suit != state.map.node(*node).suit) ||
+      !payment.ready || payment.damaged)
     return CommandStatus::invalid_worm_action;
   payment.ready = false;
   hand.erase(card);
@@ -407,7 +407,7 @@ CommandStatus MatchSession::Frame::salvage_worm(const WormSalvage &command) {
       found == state.discard.end())
     return CommandStatus::invalid_worm_action;
   const auto suit = base_card(*found).face.suit;
-  if ((suit != "Root" && suit != campus_node(*node).suit) ||
+  if ((suit != "Root" && suit != state.map.node(*node).suit) ||
       !exhaust_worm(M::scanner))
     return CommandStatus::invalid_worm_action;
   state.discard.erase(found);

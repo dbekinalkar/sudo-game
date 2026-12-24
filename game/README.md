@@ -90,6 +90,10 @@ Use `tui-worm 42`, `worm 42`, or `serve-worm PORT [SEED]` to start with Microsof
 
 Use `tui-virus 42`, `virus 42`, or `serve-virus PORT [SEED]` for Microsoft and Virus. Use `setup-virus CORNER Compute|Storage|Network` to set the starting Target Suit. Discards and spent cards enter the public Virus Log until Virus's Init. Use `view` to inspect it. Virus spends Samples on `raid`, `convert`, or `replace` during Init. During Run, use `infect CARD_ID NODE`, `replicate CARD_ID NODE`, `virus-score CARD_ID`, or `store CARD_ID`. Revealed cards return at Sync. Compile with ready Infected Hosts that match the Target Suit before entering `end` to draw.
 
+### Maps
+
+Campus is the default. Prefix the play or server mode with `--map backbone` to use Backbone, for example `sudo_game --map backbone tui 42`. Enter numbered nodes on Backbone, such as `setup-microsoft 1 5 1 10` and `setup-ibm 3 compiler`. The seed fixes the four markers of each suit and the match record stores the map choice.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

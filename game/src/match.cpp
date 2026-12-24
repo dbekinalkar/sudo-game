@@ -28,7 +28,8 @@ constexpr std::uint32_t gnu_copyleft_record_version = 17;
 constexpr std::uint32_t worm_setup_record_version = 18;
 constexpr std::uint32_t worm_combat_record_version = 19;
 constexpr std::uint32_t worm_action_record_version = 20;
-constexpr std::uint32_t record_version = 21;
+constexpr std::uint32_t virus_record_version = 21;
+constexpr std::uint32_t record_version = 22;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -78,7 +79,7 @@ void MatchSession::Frame::draw(Seat actor) {
 CommandStatus
 MatchSession::Frame::validate_move(Seat actor,
                                    const MoveProcesses &command) const {
-  if (!campus_link_is_open(command.from, command.to)) {
+  if (!state.map.link_is_open(command.from, command.to)) {
     return CommandStatus::move_requires_link;
   }
   const auto player = seat_index(actor);
@@ -236,8 +237,8 @@ MatchSession::Frame::respond_to_battle(Seat actor,
       return CommandStatus::invalid_interrupt;
     }
     const auto face = base_card(*card).face;
-    if (!face.interrupt ||
-        (face.suit != "Root" && face.suit != campus_node(prompt.node).suit)) {
+    if (!face.interrupt || (face.suit != "Root" &&
+                            face.suit != state.map.node(prompt.node).suit)) {
       return CommandStatus::invalid_interrupt;
     }
     events.push_back({.kind = EventKind::interrupt_played,
@@ -652,7 +653,7 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     if (node_index(node) >= state.board.size()) {
       return CommandStatus::invalid_compilation_pieces;
     }
-    auto icon = std::ranges::find(icons, campus_node(node).suit);
+    auto icon = std::ranges::find(icons, state.map.node(node).suit);
     if (icon == icons.end())
       icon = std::ranges::find(icons, "Any");
     if (icon == icons.end())
@@ -676,7 +677,7 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       auto *service = std::get_if<Service>(&candidate);
       const auto eligible =
           service && (virus ? service->type == ServiceType::infected_host &&
-                                  campus_node(node).suit ==
+                                  state.map.node(node).suit ==
                                       virus_suit_name(state.virus->target)
                             : service->type == ServiceType::build_server ||
                                   service->type == ServiceType::mainframe);
@@ -841,17 +842,18 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
   }
 }
 
-MatchSession::MatchSession(std::uint32_t seed, MatchMode mode)
-    : MatchSession(seed, record_version, mode) {
+MatchSession::MatchSession(std::uint32_t seed, MatchMode mode, MapKind map)
+    : MatchSession(seed, record_version, mode, map) {
 }
 
 MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
-                           MatchMode mode)
-    : version_(version), seed_(seed), mode_(mode) {
+                           MatchMode mode, MapKind map)
+    : version_(version), seed_(seed), mode_(mode), map_(map) {
   Frame initial{{}, std::mt19937{seed}, {}, {}};
   const bool with_services = version >= infrastructure_record_version;
-  initial.state.board =
-      starting_campus(with_services, mode == MatchMode::prototype);
+  initial.state.map = BoardMap(map, initial.random);
+  initial.state.board = starting_board(initial.state.map, with_services,
+                                       mode == MatchMode::prototype);
   if (with_services) {
     initial.state.module_market = starting_module_market();
   }
@@ -899,6 +901,10 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
   frames_.push_back(std::move(initial));
 }
 
+const BoardMap &MatchSession::board_map() const {
+  return frames_[cursor_].state.map;
+}
+
 PlayerView MatchSession::view_for(Seat viewer) const {
   const auto &state = frames_[cursor_].state;
   PlayerView view{
@@ -911,6 +917,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       {},
       {},
       state.board,
+      state.map,
       state.battle ? std::optional{state.battle->prompt} : std::nullopt,
       state.restore ? std::optional{state.restore->prompt} : std::nullopt,
       state.immediate_effect ? state.immediate_effect->restores
@@ -1140,7 +1147,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   state.gnu_response.reset();
   auto &hand = state.hands[seat_index(actor)];
   if (setup) {
-    if (!state.standard->apply(actor, *setup, state.board)) {
+    if (!state.standard->apply(actor, *setup, state.board, state.map)) {
       return CommandStatus::invalid_setup;
     }
     if (state.ibm_queue && std::holds_alternative<IbmSetup>(*setup)) {
@@ -1345,7 +1352,7 @@ CommandStatus MatchSession::redo(Revision expected) {
 }
 
 MatchRecord MatchSession::record() const {
-  MatchRecord result{version_, seed_, {}, cursor_, mode_};
+  MatchRecord result{version_, seed_, {}, cursor_, mode_, map_};
   for (std::size_t index = 1; index < frames_.size(); ++index) {
     result.commands.push_back(*frames_[index].play);
   }
@@ -1374,6 +1381,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != worm_setup_record_version &&
        record.version != worm_combat_record_version &&
        record.version != worm_action_record_version &&
+       record.version != virus_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||
@@ -1382,16 +1390,18 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
       (record.mode == MatchMode::microsoft_worm &&
        record.version < worm_setup_record_version) ||
       (record.mode == MatchMode::microsoft_virus &&
-       record.version < record_version) ||
+       record.version < virus_record_version) ||
       (record.mode != MatchMode::prototype &&
        record.mode != MatchMode::standard &&
        record.mode != MatchMode::microsoft_gnu &&
        record.mode != MatchMode::microsoft_worm &&
        record.mode != MatchMode::microsoft_virus) ||
+      (record.map != MapKind::campus &&
+       (record.map != MapKind::backbone || record.version < record_version)) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;
   }
-  MatchSession session{record.seed, record.version, record.mode};
+  MatchSession session{record.seed, record.version, record.mode, record.map};
   for (const auto &play : record.commands) {
     if ((card_only && std::holds_alternative<MoveProcesses>(play.command)) ||
         (pre_battle &&

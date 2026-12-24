@@ -52,7 +52,7 @@ std::string command_panel(const PlayerView &view) {
     if (view.gnu->response_choices.front() == GnuResponse::copyleft)
       return only(Seat::one,
                   "Copyleft at " +
-                      std::string(campus_node(*view.gnu->copyleft).name) +
+                      std::string(view.map.node(*view.gnu->copyleft).name) +
                       "  |  copyleft CARD_ID  |  copyleft reveal");
   }
   if (view.worm && view.worm->damage_required)
@@ -60,7 +60,7 @@ std::string command_panel(const PlayerView &view) {
   if (view.battle_effects) {
     const auto &prompt = *view.battle_effects;
     std::ostringstream choices;
-    choices << campus_node(prompt.node).name << " rolled " << prompt.rolls[0]
+    choices << view.map.node(prompt.node).name << " rolled " << prompt.rolls[0]
             << '/' << prompt.rolls[1] << "  |  ";
     if (!prompt.responder)
       return only(view.active, choices.str() + "effect-order 1|2");
@@ -76,14 +76,14 @@ std::string command_panel(const PlayerView &view) {
   if (view.restore)
     return only(Seat::one,
                 "Restore from " +
-                    std::string(campus_node(view.restore->from).name) +
+                    std::string(view.map.node(view.restore->from).name) +
                     "  |  pass  |  restore CARD_ID");
   if (!view.restore_order.empty())
     return only(view.active, "restore-next NODE (choices in view)");
   if (view.battle)
     return only(view.battle->responder(),
                 "Battle at " +
-                    std::string(campus_node(view.battle->node).name) +
+                    std::string(view.map.node(view.battle->node).name) +
                     "  |  pass  |  interrupt CARD_ID");
   if (view.viewer != view.active)
     return waiting_for(view.active);
@@ -223,11 +223,11 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
                 : "  ");
   if (view.worm)
     row << (view.worm->pawn == CampusLocation{printed.id} ? "X " : "  ");
-  for (const auto &link : campus_links()) {
+  for (const auto &link : view.map.links()) {
     if (link.first == printed.id)
-      row << ' ' << campus_node(link.second).name;
+      row << ' ' << view.map.node(link.second).name;
     else if (link.second == printed.id)
-      row << ' ' << campus_node(link.first).name;
+      row << ' ' << view.map.node(link.first).name;
   }
   return row.str();
 }
@@ -271,7 +271,7 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
     out << "  |  " << phases[static_cast<std::size_t>(view.turn->phase)];
   }
   if (view.worm && view.worm->pawn)
-    out << "  |  Worm " << campus_location_name(*view.worm->pawn);
+    out << "  |  Worm " << view.map.location_name(*view.worm->pawn);
   if (view.virus && view.standard->virus)
     out << "  |  Virus " << virus_suit_name(view.virus->target)
         << (view.virus->exposed ? "*" : "");
@@ -286,7 +286,7 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
   const auto recent = entries.size() > campus_node_count
                           ? entries.size() - campus_node_count
                           : 0;
-  for (const auto &node : campus_nodes()) {
+  for (const auto &node : view.map.nodes) {
     out << std::setw(board_width) << board_row(view, node) << " |";
     const auto entry = recent + node_index(node.id);
     if (entry < entries.size())
@@ -353,8 +353,8 @@ void run_terminal(const std::function<std::string(std::string_view)> &request,
   }
 }
 
-void run_local_terminal(std::uint32_t seed, MatchMode mode) {
-  MatchSession match(seed, mode);
+void run_local_terminal(std::uint32_t seed, MatchMode mode, MapKind map) {
+  MatchSession match(seed, mode, map);
   auto viewer = match.view_for(Seat::one).active;
   run_terminal(
       [&](std::string_view input) {

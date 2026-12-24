@@ -429,6 +429,7 @@ struct PlayerView {
   std::optional<CardFace> top_discard;
   std::vector<Card> hand;
   CampusBoard board;
+  BoardMap map;
   std::optional<BattlePrompt> battle;
   std::optional<RestorePrompt> restore;
   std::vector<RestorePrompt> restore_order;
@@ -460,12 +461,15 @@ struct MatchRecord {
   std::vector<PlayedCommand> commands;
   std::size_t cursor;
   MatchMode mode = MatchMode::prototype;
+  MapKind map = MapKind::campus;
 };
 
 class MatchSession {
 public:
   explicit MatchSession(std::uint32_t seed,
-                        MatchMode mode = MatchMode::prototype);
+                        MatchMode mode = MatchMode::prototype,
+                        MapKind map = MapKind::campus);
+  const BoardMap &board_map() const;
 
   Revision revision() const {
     return revision_;
@@ -576,6 +580,7 @@ private:
     std::vector<CardId> deck;
     std::vector<CardId> discard;
     CampusBoard board{};
+    BoardMap map;
     std::array<std::size_t, 2> scores{};
     std::optional<Seat> winner;
     ModuleCounts module_market{};
@@ -757,10 +762,12 @@ private:
     void abend();
   };
 
-  MatchSession(std::uint32_t seed, std::uint32_t version, MatchMode mode);
+  MatchSession(std::uint32_t seed, std::uint32_t version, MatchMode mode,
+               MapKind map);
   std::uint32_t version_;
   std::uint32_t seed_;
   MatchMode mode_;
+  MapKind map_;
   Revision revision_ = 0;
   std::size_t cursor_ = 0;
   std::vector<Frame> frames_;

@@ -17,13 +17,14 @@ bool has_mainframe(const NodeState &node) {
   });
 }
 
-std::span<ExpansionSlot> usable_slots(NodeState &node, NodeId id) {
-  return std::span(node.slots).first(campus_node(id).expansion_slots);
+std::span<ExpansionSlot> usable_slots(NodeState &node, NodeId id,
+                                      const BoardMap &map) {
+  return std::span(node.slots).first(map.node(id).expansion_slots);
 }
 
-bool matches(NodeId node, std::string_view suit) {
+bool matches(NodeId node, std::string_view suit, const BoardMap &map) {
   return node_index(node) < campus_node_count &&
-         (suit == "Root" || suit == campus_node(node).suit);
+         (suit == "Root" || suit == map.node(node).suit);
 }
 
 }  // namespace
@@ -72,7 +73,7 @@ std::vector<NodeId> MatchSession::Frame::cold_start_nodes() const {
 
   std::size_t fewest = std::numeric_limits<std::size_t>::max();
   std::vector<NodeId> choices;
-  for (const auto &item : campus_nodes()) {
+  for (const auto &item : state.map.nodes) {
     const auto &node = state.board[node_index(item.id)];
     if (!can_place_outside_hq(item.id) ||
         std::ranges::none_of(std::span(node.slots).first(item.expansion_slots),
@@ -156,7 +157,7 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
       state.standard
           ->service_tracks[static_cast<std::size_t>(ServiceType::mainframe)];
   const auto valid_node = [&](NodeId id) {
-    if (!matches(id, suit))
+    if (!matches(id, suit, state.map))
       return false;
     auto &node = state.board[node_index(id)];
     switch (*column) {
@@ -168,12 +169,13 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
     case JobColumn::build:
       return mainframes > 0 && can_place_outside_hq(id) &&
              node.ruler(true) == Seat::two && !has_mainframe(node) &&
-             std::ranges::any_of(usable_slots(node, id), [](const auto &slot) {
-               return std::holds_alternative<std::monostate>(slot);
-             });
+             std::ranges::any_of(
+                 usable_slots(node, id, state.map), [](const auto &slot) {
+                   return std::holds_alternative<std::monostate>(slot);
+                 });
     case JobColumn::move:
       return std::ranges::any_of(
-          campus_nodes(), [&](const CampusNode &destination) {
+          state.map.nodes, [&](const CampusNode &destination) {
             return validate_move(Seat::two, {id, destination.id, 1}) ==
                    CommandStatus::accepted;
           });
@@ -181,14 +183,15 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
     return false;
   };
 
-  if (std::ranges::none_of(campus_nodes(), [&](const CampusNode &node) {
+  if (std::ranges::none_of(state.map.nodes, [&](const CampusNode &node) {
         return valid_node(node.id);
       })) {
     abend();
     return CommandStatus::accepted;
   }
   if (*column == JobColumn::move) {
-    if (!command.move || command.node || !matches(command.move->from, suit) ||
+    if (!command.move || command.node ||
+        !matches(command.move->from, suit, state.map) ||
         move(Seat::two, *command.move) != CommandStatus::accepted)
       return CommandStatus::invalid_job;
   } else {
@@ -206,8 +209,8 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
                         .battle_node = id,
                         .amount = recruit_count});
     } else {
-      const auto free =
-          std::ranges::find_if(usable_slots(node, id), [](const auto &slot) {
+      const auto free = std::ranges::find_if(
+          usable_slots(node, id, state.map), [](const auto &slot) {
             return std::holds_alternative<std::monostate>(slot);
           });
       *free = Service{Seat::two, ServiceType::mainframe};
@@ -234,7 +237,7 @@ CommandStatus MatchSession::Frame::cold_start(const ColdStart &command) {
     return CommandStatus::cold_start_required;
   auto &node = state.board[node_index(command.node)];
   const auto free = std::ranges::find_if(
-      usable_slots(node, command.node), [](const auto &slot) {
+      usable_slots(node, command.node, state.map), [](const auto &slot) {
         return std::holds_alternative<std::monostate>(slot);
       });
   *free = Service{Seat::two, ServiceType::mainframe};

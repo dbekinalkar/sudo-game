@@ -121,7 +121,7 @@ std::string render_view(const PlayerView &view) {
     if (!queue.cold_start_nodes.empty()) {
       out << "Cold Start choices:";
       for (const auto node : queue.cold_start_nodes)
-        out << ' ' << campus_node(node).name;
+        out << ' ' << view.map.node(node).name;
       out << '\n';
     }
   }
@@ -136,7 +136,7 @@ std::string render_view(const PlayerView &view) {
       out << '\n';
     } else if (view.gnu->response_choices ==
                std::vector{GnuResponse::copyleft}) {
-      out << "Copyleft at " << campus_node(*view.gnu->copyleft).name
+      out << "Copyleft at " << view.map.node(*view.gnu->copyleft).name
           << " | Microsoft enters copyleft CARD_ID or copyleft reveal.\n";
     } else if (view.gnu->response_choices == std::vector{GnuResponse::repo}) {
       out << "GNU must discard " << view.gnu->trim_repo_count
@@ -175,7 +175,7 @@ std::string render_view(const PlayerView &view) {
   if (view.worm && view.worm->setup) {
     const auto &worm = *view.worm;
     out << "Worm (" << worm_profile_name(worm.setup->profile) << ") at "
-        << campus_location_name(*worm.pawn) << '\n';
+        << view.map.location_name(*worm.pawn) << '\n';
     for (std::size_t index = 0; index < worm.modules.size(); ++index) {
       const auto &module = worm.modules[index];
       out << "  " << index + 1 << "  " << module_name(module.type)
@@ -195,7 +195,7 @@ std::string render_view(const PlayerView &view) {
   }
   if (view.battle) {
     const auto &prompt = *view.battle;
-    out << "Battle at " << campus_node(prompt.node).name
+    out << "Battle at " << view.map.node(prompt.node).name
         << " | Waiting for seat " << seat_number(prompt.responder())
         << (prompt.window == BattleWindow::defender_interrupt
                 ? " to respond"
@@ -207,13 +207,13 @@ std::string render_view(const PlayerView &view) {
   }
   if (view.restore) {
     out << "System Restore | Waiting for seat 1 | " << view.restore->count
-        << " removed at " << campus_node(view.restore->from).name << '\n';
+        << " removed at " << view.map.node(view.restore->from).name << '\n';
     if (view.viewer == Seat::one)
       out << "Enter pass or restore CARD_ID.\n";
   }
   if (view.battle_effects) {
     const auto &prompt = *view.battle_effects;
-    out << "After-roll effects at " << campus_node(prompt.node).name
+    out << "After-roll effects at " << view.map.node(prompt.node).name
         << " | Rolls: " << prompt.rolls[0] << " / " << prompt.rolls[1] << '\n';
     if (prompt.responder) {
       out << "Waiting for seat " << seat_number(*prompt.responder) << ':';
@@ -231,12 +231,12 @@ std::string render_view(const PlayerView &view) {
     out << "System Restore | Seat " << seat_number(view.active)
         << " chooses the next node with restore-next NODE:";
     for (const auto &prompt : view.restore_order)
-      out << ' ' << campus_node(prompt.from).name << '=' << prompt.count;
+      out << ' ' << view.map.node(prompt.from).name << '=' << prompt.count;
     out << '\n';
   }
   if (view.casualties) {
     const auto &prompt = *view.casualties;
-    out << "Battle losses at " << campus_node(prompt.node).name << " | Seat "
+    out << "Battle losses at " << view.map.node(prompt.node).name << " | Seat "
         << seat_number(prompt.victim) << " must choose " << prompt.count
         << " after process losses:";
     for (const auto piece : prompt.options)
@@ -283,17 +283,18 @@ std::string render_view(const PlayerView &view) {
 
 std::string render_board(const PlayerView &view) {
   std::ostringstream out;
-  out << "Campus | Processes: seat 1 / seat 2 | Open links\n";
-  for (const auto &node : campus_nodes()) {
+  out << map_name(view.map.kind)
+      << " | Processes: seat 1 / seat 2 | Open links\n";
+  for (const auto &node : view.map.nodes) {
     const auto &state = view.board[node_index(node.id)];
     const auto &processes = state.processes;
     out << node.name << ' ' << node.suit << " | " << processes[0] << " / "
         << processes[1] << " |";
-    for (const auto &link : campus_links()) {
+    for (const auto &link : view.map.links()) {
       if (link.first == node.id) {
-        out << ' ' << campus_node(link.second).name;
+        out << ' ' << view.map.node(link.second).name;
       } else if (link.second == node.id) {
-        out << ' ' << campus_node(link.first).name;
+        out << ' ' << view.map.node(link.first).name;
       }
     }
     out << " | Slots:";
@@ -371,13 +372,14 @@ std::string render_market(const PlayerView &view) {
   return out.str();
 }
 
-std::optional<MoveProcesses> read_move(std::istream &fields) {
+std::optional<MoveProcesses> read_move(std::istream &fields,
+                                       const BoardMap &map) {
   std::string from_name, to_name, amount;
   if (!(fields >> from_name >> to_name >> amount)) {
     return std::nullopt;
   }
-  const auto from = find_campus_node(from_name);
-  const auto to = find_campus_node(to_name);
+  const auto from = map.find_node(from_name);
+  const auto to = map.find_node(to_name);
   std::size_t count{};
   const auto [end, error] =
       std::from_chars(amount.data(), amount.data() + amount.size(), count);
@@ -388,15 +390,15 @@ std::optional<MoveProcesses> read_move(std::istream &fields) {
   return MoveProcesses{*from, *to, count};
 }
 
-std::optional<March> parse_march(std::string_view input) {
+std::optional<March> parse_march(std::string_view input, const BoardMap &map) {
   std::istringstream fields{std::string(input)};
-  const auto first = read_move(fields);
+  const auto first = read_move(fields, map);
   if (!first)
     return std::nullopt;
   fields >> std::ws;
   if (fields.eof())
     return March{*first, {}};
-  const auto second = read_move(fields);
+  const auto second = read_move(fields, map);
   std::string extra;
   if (!second || fields >> extra)
     return std::nullopt;
@@ -413,7 +415,8 @@ std::optional<CardId> parse_card_id(std::string_view input) {
   return card;
 }
 
-std::optional<CompileModule> parse_compile(std::string_view input) {
+std::optional<CompileModule> parse_compile(std::string_view input,
+                                           const BoardMap &map) {
   std::istringstream fields{std::string(input)};
   std::string id;
   if (!(fields >> id)) {
@@ -425,7 +428,7 @@ std::optional<CompileModule> parse_compile(std::string_view input) {
   }
   CompileModule command{*card, {}};
   for (std::string name; fields >> name;) {
-    const auto node = find_campus_node(name);
+    const auto node = map.find_node(name);
     if (!node) {
       return std::nullopt;
     }
@@ -450,7 +453,8 @@ std::optional<SubmitIbmJob> parse_job_submission(std::string_view input) {
                       static_cast<JobColumn>(target - column_names.begin())};
 }
 
-std::optional<RunIbmJob> parse_run_job(std::string_view input) {
+std::optional<RunIbmJob> parse_run_job(std::string_view input,
+                                       const BoardMap &map) {
   std::istringstream fields{std::string(input)};
   std::size_t ordinal{};
   if (!(fields >> ordinal) || ordinal == 0)
@@ -460,18 +464,19 @@ std::optional<RunIbmJob> parse_run_job(std::string_view input) {
     return RunIbmJob{ordinal - 1, {}, {}};
   std::string args, extra;
   std::getline(fields, args);
-  if (const auto node = find_campus_node(args))
+  if (const auto node = map.find_node(args))
     return RunIbmJob{ordinal - 1, node, {}};
   std::istringstream movement{args};
-  const auto move = read_move(movement);
+  const auto move = read_move(movement, map);
   if (!move || movement >> extra)
     return std::nullopt;
   return RunIbmJob{ordinal - 1, {}, move};
 }
 
-bool read_nodes(std::istream &fields, std::vector<NodeId> &nodes) {
+bool read_nodes(std::istream &fields, std::vector<NodeId> &nodes,
+                const BoardMap &map) {
   for (std::string name; fields >> name;) {
-    const auto node = find_campus_node(name);
+    const auto node = map.find_node(name);
     if (!node)
       return false;
     nodes.push_back(*node);
@@ -479,12 +484,13 @@ bool read_nodes(std::istream &fields, std::vector<NodeId> &nodes) {
   return true;
 }
 
-std::optional<BuildService> parse_build(std::string_view input) {
+std::optional<BuildService> parse_build(std::string_view input,
+                                        const BoardMap &map) {
   std::istringstream fields{std::string(input)};
   std::string type, target;
   if (!(fields >> type >> target))
     return std::nullopt;
-  const auto node = find_campus_node(target);
+  const auto node = map.find_node(target);
   if (!node)
     return std::nullopt;
 
@@ -496,24 +502,26 @@ std::optional<BuildService> parse_build(std::string_view input) {
   if (!service)
     return std::nullopt;
   BuildService result{*service, *node, {}};
-  if (!read_nodes(fields, result.payments))
+  if (!read_nodes(fields, result.payments, map))
     return std::nullopt;
   return result;
 }
 
-std::optional<IssueLicense> parse_issue(std::string_view input) {
+std::optional<IssueLicense> parse_issue(std::string_view input,
+                                        const BoardMap &map) {
   std::istringstream fields{std::string(input)};
   std::string id, target, extra;
   if (!(fields >> id >> target) || fields >> extra)
     return std::nullopt;
   const auto card = parse_card_id(id);
-  const auto node = find_campus_node(target);
+  const auto node = map.find_node(target);
   if (!card || !node)
     return std::nullopt;
   return IssueLicense{*card, *node};
 }
 
-std::optional<SetupCommand> parse_setup(std::string_view input) {
+std::optional<SetupCommand> parse_setup(std::string_view input,
+                                        const BoardMap &map) {
   if (input == "setup-gnu")
     return GnuSetup{};
   std::istringstream fields{std::string(input)};
@@ -525,12 +533,12 @@ std::optional<SetupCommand> parse_setup(std::string_view input) {
     std::string name;
     if (!profile || !(fields >> name) || fields >> extra)
       return std::nullopt;
-    const auto region = find_campus_region(name);
+    const auto region = map.find_region(name);
     if (!region)
       return std::nullopt;
     return WormSetup{*profile, *region};
   }
-  const auto node = find_campus_node(home);
+  const auto node = map.find_node(home);
   if (!node)
     return std::nullopt;
   if (command == "setup-virus") {
@@ -548,7 +556,7 @@ std::optional<SetupCommand> parse_setup(std::string_view input) {
       std::string name;
       if (!(fields >> name))
         return std::nullopt;
-      const auto id = find_campus_node(name);
+      const auto id = map.find_node(name);
       if (!id)
         return std::nullopt;
       service = *id;
@@ -568,7 +576,7 @@ std::optional<SetupCommand> parse_setup(std::string_view input) {
   return IbmSetup{*node, *choice};
 }
 
-std::string render_log(const std::vector<LogEntry> &log) {
+std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
   std::ostringstream out;
   for (const auto &entry : log) {
     switch (entry.kind) {
@@ -591,7 +599,7 @@ std::string render_log(const std::vector<LogEntry> &log) {
       const auto &move = *entry.move;
       out << "Seat " << seat_number(*entry.actor) << " moved " << move.count
           << (move.count == 1 ? " process" : " processes") << " from "
-          << campus_node(move.from).name << " to " << campus_node(move.to).name;
+          << map.node(move.from).name << " to " << map.node(move.to).name;
       break;
     }
     case EventKind::turn_started:
@@ -599,7 +607,7 @@ std::string render_log(const std::vector<LogEntry> &log) {
       break;
     case EventKind::battle_started:
       out << "Seat " << seat_number(*entry.actor) << " started a battle at "
-          << campus_node(*entry.battle_node).name;
+          << map.node(*entry.battle_node).name;
       break;
     case EventKind::interrupt_played:
       out << "Seat " << seat_number(*entry.actor) << " played ";
@@ -607,7 +615,7 @@ std::string render_log(const std::vector<LogEntry> &log) {
       break;
     case EventKind::battle_result: {
       const auto &result = *entry.battle_result;
-      out << "Battle at " << campus_node(result.node).name << " | ";
+      out << "Battle at " << map.node(result.node).name << " | ";
       if (result.rolls) {
         out << "Dice (attacker / defender): " << (*result.rolls)[0] << " / "
             << (*result.rolls)[1] << " | ";
@@ -638,17 +646,17 @@ std::string render_log(const std::vector<LogEntry> &log) {
     case EventKind::faction_set_up:
       if (const auto *microsoft = std::get_if<MicrosoftSetup>(&*entry.setup)) {
         out << "Microsoft set up HQ at "
-            << campus_node(microsoft->headquarters).name;
+            << map.node(microsoft->headquarters).name;
       } else if (const auto *ibm = std::get_if<IbmSetup>(&*entry.setup)) {
-        out << "IBM set up a Mainframe at " << campus_node(ibm->home).name
+        out << "IBM set up a Mainframe at " << map.node(ibm->home).name
             << " with the " << operator_name(ibm->system_operator)
             << " operator";
       } else if (const auto *worm = std::get_if<WormSetup>(&*entry.setup)) {
         out << "Worm chose the " << worm_profile_name(worm->profile)
-            << " profile at " << campus_location_name(worm->region);
+            << " profile at " << map.location_name(worm->region);
       } else if (const auto *virus = std::get_if<VirusSetup>(&*entry.setup)) {
         out << "Virus placed its first Infected Host at "
-            << campus_node(virus->home).name;
+            << map.node(virus->home).name;
       } else {
         out << "GNU set up the Repo";
       }
@@ -663,25 +671,25 @@ std::string render_log(const std::vector<LogEntry> &log) {
               : *entry.actor == Seat::one                   ? "Microsoft"
                                                             : "IBM")
           << " built a " << service_name(*entry.service) << " at "
-          << campus_node(*entry.battle_node).name << " for " << entry.amount
+          << map.node(*entry.battle_node).name << " for " << entry.amount
           << " points";
       break;
     case EventKind::license_issued:
       out << "Microsoft issued a license at "
-          << campus_node(*entry.battle_node).name << " by spending ";
+          << map.node(*entry.battle_node).name << " by spending ";
       write_card(out, *entry.card);
       break;
     case EventKind::init_licenses_placed:
       out << "Microsoft placed " << entry.amount << " Init license(s) at "
-          << campus_node(*entry.battle_node).name;
+          << map.node(*entry.battle_node).name;
       break;
     case EventKind::processes_recruited:
       out << "Seat " << seat_number(*entry.actor) << " recruited "
-          << entry.amount << " at " << campus_node(*entry.battle_node).name;
+          << entry.amount << " at " << map.node(*entry.battle_node).name;
       break;
     case EventKind::processes_restored:
       out << "Microsoft restored " << entry.amount << " to HQ at "
-          << campus_node(*entry.battle_node).name << " by spending ";
+          << map.node(*entry.battle_node).name << " by spending ";
       write_card(out, *entry.card);
       break;
     case EventKind::job_submitted:
@@ -720,18 +728,18 @@ std::string render_log(const std::vector<LogEntry> &log) {
       out << " to the GNU Repo";
       break;
     case EventKind::adoption_placed:
-      out << "GNU placed Adoption at " << campus_node(*entry.battle_node).name
+      out << "GNU placed Adoption at " << map.node(*entry.battle_node).name
           << " and scored " << entry.amount;
       break;
     case EventKind::maintainer_trained:
       out << "GNU trained a Maintainer";
       break;
     case EventKind::worm_moved:
-      out << "Worm moved to " << campus_location_name(*entry.location);
+      out << "Worm moved to " << map.location_name(*entry.location);
       break;
     case EventKind::worm_scanned:
       out << "Worm found " << module_name(*entry.module) << " at "
-          << campus_location_name(*entry.location);
+          << map.location_name(*entry.location);
       break;
     case EventKind::worm_module_damaged:
       out << "Worm damaged " << module_name(*entry.module);
@@ -760,7 +768,7 @@ std::string render_log(const std::vector<LogEntry> &log) {
       break;
     case EventKind::worm_terminated:
       out << "Worm removed a Microsoft piece at "
-          << campus_node(*entry.battle_node).name;
+          << map.node(*entry.battle_node).name;
       break;
     case EventKind::virus_targeted:
       out << "Virus targeted " << virus_suit_name(*entry.target)
@@ -780,7 +788,7 @@ std::string render_log(const std::vector<LogEntry> &log) {
         out << "GNU Clean Install";
       out << " removed " << entry.amount << " piece(s) from seat "
           << seat_number(*entry.actor) << " at "
-          << campus_node(*entry.battle_node).name;
+          << map.node(*entry.battle_node).name;
       break;
     }
     out << ".\n";
@@ -922,10 +930,12 @@ std::string_view cli_help() {
 
 std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
                            bool controls_history, std::string_view input) {
+  const auto &map = match.board_map();
 #ifdef SUDO_GAME_TERMINAL
   if (input == "screen") {
     return render_terminal(match.view_for(viewer),
-                           render_log(match.log_for(viewer)), controls_history);
+                           render_log(match.log_for(viewer), map),
+                           controls_history);
   }
 #endif
   if (input == "help") {
@@ -945,7 +955,7 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     return render_market(match.view_for(viewer));
   }
   if (input == "log") {
-    return render_log(match.log_for(viewer));
+    return render_log(match.log_for(viewer), map);
   }
 
   if (input == "discard-pile") {
@@ -963,7 +973,7 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
 
   CommandStatus status;
   if (input.starts_with("setup-")) {
-    const auto setup = parse_setup(input);
+    const auto setup = parse_setup(input, map);
     if (!setup) {
       return "Usage: setup-microsoft HQ LICENSE BUILD UPDATE or setup-ibm "
              "CORNER OPERATOR or setup-gnu or setup-worm PROFILE REGION\n";
@@ -983,7 +993,7 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     const auto card = parse_card_id(id);
     std::optional<NodeId> node;
     if (fields >> destination) {
-      node = find_campus_node(destination);
+      node = map.find_node(destination);
       if (!node || fields >> extra)
         return "Usage: infect|replicate CARD_ID NODE or virus-score|store "
                "CARD_ID\n";
@@ -995,12 +1005,12 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
                           VirusAction{VirusRun{kind, *card, node}});
   } else if (input.starts_with("raid ")) {
     const auto arguments = input.substr(5);
-    if (const auto node = find_campus_node(arguments)) {
+    if (const auto node = map.find_node(arguments)) {
       status = match.submit(viewer, expected,
                             VirusAction{VirusRaid{*node, {}, true}});
     } else {
       std::istringstream fields{std::string(arguments)};
-      const auto move = read_move(fields);
+      const auto move = read_move(fields, map);
       std::string follow, extra;
       const bool battle = static_cast<bool>(fields >> follow);
       if (!move || (battle && follow != "battle") || fields >> extra)
@@ -1009,7 +1019,7 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
                             VirusAction{VirusRaid{move->from, move, battle}});
     }
   } else if (input.starts_with("convert ")) {
-    const auto node = find_campus_node(input.substr(8));
+    const auto node = map.find_node(input.substr(8));
     if (!node)
       return "Usage: convert NODE\n";
     status = match.submit(viewer, expected, VirusAction{VirusConvert{*node}});
@@ -1018,7 +1028,7 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     std::string target, name, extra;
     if (!(fields >> target >> name) || fields >> extra)
       return "Usage: replace NODE SLOT (1..3)\n";
-    const auto node = find_campus_node(target);
+    const auto node = map.find_node(target);
     const auto slot = parse_card_id(name);
     if (!node || !slot || *slot < 1 || *slot > 3)
       return "Usage: replace NODE SLOT (1..3)\n";
@@ -1028,9 +1038,9 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
   } else if (input.starts_with("hop ") || input.starts_with("worm-move ")) {
     const auto name = input.substr(input.find(' ') + 1);
     const auto hop = input.starts_with("hop ");
-    if (const auto node = find_campus_node(name))
+    if (const auto node = map.find_node(name))
       status = match.submit(viewer, expected, WormMove{*node, hop});
-    else if (const auto region = find_campus_region(name))
+    else if (const auto region = map.find_region(name))
       status = match.submit(viewer, expected, WormMove{*region, hop});
     else
       return "Usage: hop NODE|REGION or worm-move NODE\n";
@@ -1120,7 +1130,7 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
                            : "Usage: distribute NODE SOURCE_ID ...\n";
     std::string target;
     fields >> target;
-    const auto node = find_campus_node(target);
+    const auto node = map.find_node(target);
     if (!node)
       return usage;
     std::vector<CardId> sources;
@@ -1165,7 +1175,7 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     }
     status = match.submit(viewer, expected, command);
   } else if (input.starts_with("recruit ") || input.starts_with("organize ")) {
-    const auto node = find_campus_node(input.substr(input.find(' ') + 1));
+    const auto node = map.find_node(input.substr(input.find(' ') + 1));
     if (!node)
       return "Usage: recruit NODE or organize NODE\n";
     const auto action = input.starts_with("recruit ") ? GnuSyncKind::recruit
@@ -1188,7 +1198,7 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     status = match.submit(viewer, expected, DiscardCard{*card});
   } else if (input == "compile" || input.starts_with("compile ")) {
     const auto command = input.starts_with("compile ")
-                             ? parse_compile(input.substr(8))
+                             ? parse_compile(input.substr(8), map)
                              : std::nullopt;
     if (!command) {
       return "Usage: compile CARD_ID NODE [NODE ...]\n";
@@ -1197,7 +1207,7 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
   } else if (input == "move" || input.starts_with("move ")) {
     std::istringstream fields{input.size() > 5 ? std::string(input.substr(5))
                                                : ""};
-    const auto move = read_move(fields);
+    const auto move = read_move(fields, map);
     std::string extra;
     if (!move || fields >> extra) {
       return "Usage: move FROM TO COUNT, with Campus node names such as A1 "
@@ -1205,7 +1215,7 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     }
     status = match.submit(viewer, expected, *move);
   } else if (input.starts_with("march ")) {
-    const auto march = parse_march(input.substr(6));
+    const auto march = parse_march(input.substr(6), map);
     if (!march)
       return "Usage: march FROM TO COUNT [FROM TO COUNT]\n";
     status = match.submit(viewer, expected, *march);
@@ -1227,29 +1237,29 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     if (!fields.eof()) {
       std::string args, extra;
       std::getline(fields, args);
-      effect.node = find_campus_node(args);
+      effect.node = map.find_node(args);
       if (!effect.node) {
         std::istringstream movement{args};
-        effect.move = read_move(movement);
+        effect.move = read_move(movement, map);
         if (!effect.move || movement >> extra)
           return "Usage: use CARD_ID [NODE [TO COUNT]]\n";
       }
     }
     status = match.submit(viewer, expected, effect);
   } else if (input.starts_with("build ")) {
-    const auto build = parse_build(input.substr(6));
+    const auto build = parse_build(input.substr(6), map);
     if (!build)
       return "Usage: build license|server|update NODE [PAYMENT ...]\n";
     status = match.submit(viewer, expected, *build);
   } else if (input.starts_with("issue ")) {
-    const auto issue = parse_issue(input.substr(6));
+    const auto issue = parse_issue(input.substr(6), map);
     if (!issue)
       return "Usage: issue CARD_ID NODE\n";
     status = match.submit(viewer, expected, *issue);
   } else if (input.starts_with("licenses ")) {
     PlaceInitLicenses allocation{};
     std::istringstream fields{std::string(input.substr(9))};
-    if (!read_nodes(fields, allocation.nodes))
+    if (!read_nodes(fields, allocation.nodes, map))
       return "Usage: licenses NODE [NODE ...]\n";
     status = match.submit(viewer, expected, allocation);
   } else if (input.starts_with("submit ")) {
@@ -1258,12 +1268,12 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
       return "Usage: submit CARD_ID recruit|move|battle|build\n";
     status = match.submit(viewer, expected, *job);
   } else if (input.starts_with("job ")) {
-    const auto job = parse_run_job(input.substr(4));
+    const auto job = parse_run_job(input.substr(4), map);
     if (!job)
       return "Usage: job INDEX [NODE [TO COUNT]]\n";
     status = match.submit(viewer, expected, *job);
   } else if (input.starts_with("cold-start ")) {
-    const auto node = find_campus_node(input.substr(11));
+    const auto node = map.find_node(input.substr(11));
     if (!node)
       return "Usage: cold-start NODE\n";
     status = match.submit(viewer, expected, ColdStart{*node});
@@ -1276,12 +1286,12 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     RollOut roll_out{};
     std::istringstream fields{input.size() > 9 ? std::string(input.substr(9))
                                                : ""};
-    if (!read_nodes(fields, roll_out.nodes))
+    if (!read_nodes(fields, roll_out.nodes, map))
       return "Usage: roll-out [NODE ...]\n";
     status = match.submit(viewer, expected, roll_out);
   } else if (input == "battle" || input.starts_with("battle ")) {
     const auto node = input.starts_with("battle ")
-                          ? find_campus_node(input.substr(7))
+                          ? map.find_node(input.substr(7))
                           : std::nullopt;
     if (!node) {
       return "Usage: battle NODE, with a Campus node name such as C1.\n";
@@ -1309,7 +1319,7 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
         viewer, expected,
         OrderBattleEffects{input.back() == '1' ? Seat::one : Seat::two});
   } else if (input.starts_with("restore-next ")) {
-    const auto node = find_campus_node(input.substr(13));
+    const auto node = map.find_node(input.substr(13));
     if (!node)
       return "Usage: restore-next NODE\n";
     status = match.submit(viewer, expected, ChooseRestoreNode{*node});
@@ -1342,8 +1352,8 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
          render_view(match.view_for(viewer));
 }
 
-void run_local(std::uint32_t seed, MatchMode mode) {
-  MatchSession match(seed, mode);
+void run_local(std::uint32_t seed, MatchMode mode, MapKind map) {
+  MatchSession match(seed, mode, map);
   auto viewer = match.view_for(Seat::one).active;
   std::cout << "Local two-seat match | Seed: " << seed << '\n'
             << cli_help() << "Use seat 1 or seat 2 to switch the local view.\n"

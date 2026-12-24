@@ -2112,3 +2112,34 @@ TEST_CASE("Virus battles collect defeated defenders as Samples and Host Loss "
     CHECK(match.view_for(Seat::one).virus == lost.virus);
   }
 }
+
+TEST_CASE(
+    "Backbone shuffles printed suits and records topology with the match") {
+  MatchSession match(42, MatchMode::prototype, MapKind::backbone);
+  const auto initial = match.view_for(Seat::one);
+  const auto &map = initial.map;
+  REQUIRE(map.find_node("1"));
+  REQUIRE(map.find_node("10"));
+  REQUIRE(map.find_node("11"));
+  const auto first = *map.find_node("1");
+  const auto ten = *map.find_node("10");
+  const auto eleven = *map.find_node("11");
+  CHECK(map.opposite_corner(first) == map.find_node("3"));
+  CHECK(map.find_region("F8") == RegionId::f8);
+  CHECK(map.adjacent(RegionId::f1, RegionId::f2));
+  CHECK_FALSE(map.link_is_open(ten, eleven));
+  CHECK(map.link_is_open(first, eleven));
+  for (const auto suit : {"Compute", "Storage", "Network"})
+    CHECK(std::ranges::count(map.nodes, suit, &CampusNode::suit) == 4);
+  CHECK(std::holds_alternative<AbandonedHost>(
+      initial.board[node_index(eleven)].slots[0]));
+  const auto actor = initial.active;
+  REQUIRE(actor == Seat::one);
+  REQUIRE(match.submit(actor, match.revision(), MoveProcesses{first, ten, 1}) ==
+          CommandStatus::accepted);
+  CHECK(match.submit(actor, match.revision(), MoveProcesses{ten, eleven, 1}) ==
+        CommandStatus::move_requires_link);
+  const auto replay = MatchSession::replay(match.record());
+  REQUIRE(replay);
+  CHECK(replay->view_for(actor) == match.view_for(actor));
+}

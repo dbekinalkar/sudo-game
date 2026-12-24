@@ -92,9 +92,20 @@ struct WormScan {};
 struct ChooseWormDamage {
   std::vector<std::size_t> modules;
 };
-struct RunSubroutine {
-  std::size_t index;
-  bool draw;
+struct WormAid {
+  std::size_t payment;
+  CardId card;
+  std::optional<Module> take;
+};
+struct WormRepair {
+  std::size_t module;
+};
+struct WormSteal {};
+struct WormSalvage {
+  CardId card;
+};
+struct WormHideout {
+  std::vector<std::size_t> modules;
 };
 enum class Casualty {
   slot_one,
@@ -103,6 +114,18 @@ enum class Casualty {
   license,
   headquarters,
   adoption
+};
+struct WormTerminate {
+  std::optional<Casualty> target;
+};
+struct WormTrim {
+  std::vector<std::size_t> modules;
+};
+using WormAction = std::variant<WormAid, WormRepair, WormSteal, WormSalvage,
+                                WormHideout, WormTerminate, WormTrim>;
+struct RunSubroutine {
+  std::size_t index;
+  bool draw;
 };
 struct ChooseCasualties {
   std::vector<Casualty> pieces;
@@ -153,7 +176,7 @@ using Command = std::variant<
     OrderBattleEffects, ChooseBattleEffects, ChooseRestoreNode, CommitCode,
     Distribute, CleanInstall, TrainMaintainer, GnuSyncAction, CopyleftResponse,
     TrimRepo, OrderGnuResponses, WormRefresh, WormMove, WormScan, RunSubroutine,
-    ChooseWormDamage>;
+    ChooseWormDamage, WormAction>;
 
 struct PlayedCommand {
   Seat actor;
@@ -197,6 +220,7 @@ enum class CommandStatus {
   worm_refresh_required,
   invalid_worm_action,
   worm_damage_required,
+  worm_trim_required,
   choose_casualties,
   invalid_job,
   submit_job_required,
@@ -308,6 +332,12 @@ enum class EventKind {
   worm_moved,
   worm_scanned,
   worm_module_damaged,
+  worm_module_removed,
+  worm_module_repaired,
+  worm_aided,
+  worm_stole,
+  worm_salvaged,
+  worm_terminated,
   subroutine_completed,
   private_card,
 };
@@ -388,6 +418,7 @@ struct PlayerView {
   std::optional<IbmQueueView> ibm_queue;
   std::optional<GnuView> gnu;
   std::optional<WormView> worm;
+  std::vector<Card> public_discards;
   std::array<std::vector<Card>, 2> play_areas;
   bool can_draw;
   bool can_undo;
@@ -500,6 +531,7 @@ private:
     WormView view;
     std::array<std::optional<Module>, campus_node_count> hosts;
     std::vector<Subroutine> deck;
+    std::size_t aids = 0;
   };
 
   struct GameState {
@@ -538,6 +570,7 @@ private:
     bool gnu_distributions = false;
     bool gnu_copyleft = false;
     bool worm_battles = false;
+    bool worm_actions = false;
   };
 
   struct Event {
@@ -604,6 +637,18 @@ private:
     void damage_worm_modules(const std::vector<std::size_t> &modules);
     std::size_t worm_notoriety(std::size_t processes, std::size_t other_pieces,
                                bool in_battle);
+    bool microsoft_present(NodeId node) const;
+    CommandStatus aid_worm(const WormAid &command);
+    CommandStatus repair_worm(const WormRepair &command);
+    CommandStatus steal_worm();
+    CommandStatus salvage_worm(const WormSalvage &command);
+    CommandStatus hideout_worm(const WormHideout &command);
+    CommandStatus terminate_worm(const WormTerminate &command);
+    CommandStatus trim_worm(const WormTrim &command);
+    CommandStatus worm_action(const WormAction &command);
+    bool worm_module_on_track(std::size_t index) const;
+    std::size_t worm_trim_count() const;
+    void repair_worm_module(std::size_t index);
     void refill_deck();
     CommandStatus move(Seat actor, const MoveProcesses &command);
     CommandStatus start_battle(Seat actor, NodeId node);

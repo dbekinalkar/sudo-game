@@ -39,7 +39,7 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Add Copyleft, Community Defense, and Distribution losses.
   - [x] Add Worm setup, off-grid movement, scanning, and the Subroutine market.
   - [x] Add Worm combat, module damage, and Hostile movement.
-  - [ ] Add Worm Aid, module management, and profile actions.
+  - [x] Add Worm Aid, module management, and the three Base profile actions.
   - [ ] Add Virus turns, Samples, and the shared discard Log.
 - [ ] Add variant map topology and Advanced Setup, including drafting and private starting-hand choices.
 - [ ] Add landmarks and complete hirelings. Schedule bots as their rules become available.

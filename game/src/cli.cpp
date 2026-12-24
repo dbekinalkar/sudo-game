@@ -168,6 +168,9 @@ std::string render_view(const PlayerView &view) {
     if (worm.damage_required)
       out << "Worm uses worm-damage INDEX ... to damage "
           << worm.damage_required << " module(s).\n";
+    if (worm.trim_required)
+      out << "Use trim-worm INDEX ... to remove " << worm.trim_required
+          << " module(s) outside the tracks.\n";
   }
   if (view.battle) {
     const auto &prompt = *view.battle;
@@ -329,6 +332,8 @@ std::string render_market(const PlayerView &view) {
   std::ostringstream out;
   out << "Modules | Market / seat 1 / seat 2\n";
   for (std::size_t index = 0; index < module_index(Module::scanner); ++index) {
+    if (view.worm)
+      out << index + 1 << ". ";
     out << module_name(static_cast<Module>(index)) << " | "
         << view.module_market[index] << " / " << view.compiled_modules[0][index]
         << " / " << view.compiled_modules[1][index] << '\n';
@@ -697,9 +702,31 @@ std::string render_log(const std::vector<LogEntry> &log) {
     case EventKind::worm_module_damaged:
       out << "Worm damaged " << module_name(*entry.module);
       break;
+    case EventKind::worm_module_removed:
+      out << "Worm removed " << module_name(*entry.module);
+      break;
+    case EventKind::worm_module_repaired:
+      out << "Worm repaired " << module_name(*entry.module);
+      break;
+    case EventKind::worm_aided:
+      out << "Worm aided Microsoft with ";
+      write_card(out, *entry.card);
+      if (entry.module)
+        out << " for " << module_name(*entry.module);
+      break;
+    case EventKind::worm_stole:
+    case EventKind::worm_salvaged:
+      out << (entry.kind == EventKind::worm_stole ? "Worm stole "
+                                                  : "Worm salvaged ");
+      write_card(out, *entry.card);
+      break;
     case EventKind::subroutine_completed:
       out << "Worm completed " << entry.subroutine->name << " ("
           << entry.subroutine->suit << ')';
+      break;
+    case EventKind::worm_terminated:
+      out << "Worm removed a Microsoft piece at "
+          << campus_node(*entry.battle_node).name;
       break;
     case EventKind::pieces_removed:
       if (entry.card)
@@ -795,6 +822,8 @@ std::string_view status_message(CommandStatus status) {
     return "Choose a valid Worm action, module and destination.";
   case CommandStatus::worm_damage_required:
     return "Worm must choose the requested number of undamaged modules.";
+  case CommandStatus::worm_trim_required:
+    return "Worm must remove enough modules to fit the inventory.";
   case CommandStatus::restore_order_required:
     return "The active seat must choose a listed node for System Restore.";
   case CommandStatus::choose_casualties:
@@ -872,6 +901,19 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     return render_log(match.log_for(viewer));
   }
 
+  if (input == "discard-pile") {
+    const auto view = match.view_for(viewer);
+    if (view.public_discards.empty())
+      return "No cards available to salvage.\n";
+    std::ostringstream out;
+    for (const auto &card : view.public_discards) {
+      out << card.id << ' ';
+      write_card(out, card.face);
+      out << '\n';
+    }
+    return out.str();
+  }
+
   CommandStatus status;
   if (input.starts_with("setup-")) {
     const auto setup = parse_setup(input);
@@ -890,22 +932,66 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     else
       return "Usage: hop NODE|REGION or worm-move NODE\n";
   } else if (input.starts_with("refresh ") ||
-             input.starts_with("worm-damage ")) {
-    const auto refresh = input.starts_with("refresh ");
-    std::istringstream fields{std::string(input.substr(input.find(' ') + 1))};
+             input.starts_with("worm-damage ") ||
+             input.starts_with("trim-worm ") || input == "hideout" ||
+             input.starts_with("hideout ")) {
+    const auto split = input.find(' ');
+    std::istringstream fields{split == std::string_view::npos
+                                  ? ""
+                                  : std::string(input.substr(split + 1))};
     std::vector<std::size_t> indices;
     for (std::string id; fields >> id;) {
       const auto index = parse_card_id(id);
       if (!index || *index == 0)
-        return "Usage: refresh INDEX ... or worm-damage INDEX ...\n";
+        return "Enter the module indices from view.\n";
       indices.push_back(*index - 1);
     }
-    const Command command = refresh
-                                ? Command{WormRefresh{std::move(indices)}}
-                                : Command{ChooseWormDamage{std::move(indices)}};
+    const Command command =
+        input.starts_with("refresh ") ? Command{WormRefresh{std::move(indices)}}
+        : input.starts_with("worm-damage ")
+            ? Command{ChooseWormDamage{std::move(indices)}}
+        : input.starts_with("trim-worm ")
+            ? Command{WormAction{WormTrim{std::move(indices)}}}
+            : Command{WormAction{WormHideout{std::move(indices)}}};
     status = match.submit(viewer, expected, command);
-  } else if (input == "scan") {
-    status = match.submit(viewer, expected, WormScan{});
+  } else if (input.starts_with("aid ")) {
+    std::istringstream fields{std::string(input.substr(4))};
+    std::string payment, id, taken, extra;
+    if (!(fields >> payment >> id))
+      return "Usage: aid INDEX CARD_ID [MODULE_ID]\n";
+    const auto index = parse_card_id(payment);
+    const auto card = parse_card_id(id);
+    if (!index || !*index || !card)
+      return "Usage: aid INDEX CARD_ID [MODULE_ID]\n";
+    WormAid aid{static_cast<std::size_t>(*index - 1), *card, {}};
+    if (fields >> taken) {
+      const auto module = parse_card_id(taken);
+      if (!module || !*module || *module > module_index(Module::scanner) ||
+          fields >> extra)
+        return "Use the module number from market.\n";
+      aid.take = static_cast<Module>(*module - 1);
+    }
+    status = match.submit(viewer, expected, WormAction{aid});
+  } else if (input == "steal") {
+    status = match.submit(viewer, expected, WormAction{WormSteal{}});
+  } else if (input.starts_with("salvage ") || input.starts_with("repair ")) {
+    const auto index = parse_card_id(input.substr(input.find(' ') + 1));
+    if (!index || !*index)
+      return "Usage: salvage CARD_ID or repair INDEX\n";
+    const WormAction command =
+        input.starts_with("salvage ")
+            ? WormAction{WormSalvage{*index}}
+            : WormAction{WormRepair{static_cast<std::size_t>(*index - 1)}};
+    status = match.submit(viewer, expected, command);
+  } else if (input == "terminate" || input.starts_with("terminate ")) {
+    WormTerminate command{};
+    if (input.starts_with("terminate ")) {
+      const auto target = std::ranges::find(casualty_names, input.substr(10));
+      if (target == casualty_names.end())
+        return "Usage: terminate [slot1|slot2|slot3|license|hq]\n";
+      command.target = static_cast<Casualty>(target - casualty_names.begin());
+    }
+    status = match.submit(viewer, expected, WormAction{command});
   } else if (input.starts_with("subroutine ")) {
     std::istringstream fields{std::string(input.substr(11))};
     std::string id, reward, extra;

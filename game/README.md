@@ -84,7 +84,7 @@ Use `tui-gnu 42` or `gnu 42` to start a Microsoft–GNU match. In connected play
 
 ### Worm playtest
 
-Use `tui-worm 42`, `worm 42`, or `serve-worm PORT [SEED]` to start with Microsoft and Worm. Worm enters `setup-worm thief|recycler|ranger F1..F7`. Use `hop NODE|REGION` during Init, then `worm-move NODE`, `scan`, or `subroutine INDEX score|draw` during Run. Use `view` for module indices and `market` for Subroutines. Enter `battle NODE` with a ready Exploit and use `worm-damage INDEX ...` when Worm takes hits. Aid and profile actions are pending in the TODO.
+Use `tui-worm 42`, `worm 42`, or `serve-worm PORT [SEED]` to start with Microsoft and Worm. Worm enters `setup-worm thief|recycler|ranger F1..F7`. Use `hop NODE|REGION` during Init, then `worm-move NODE`, `scan`, or `subroutine INDEX score|draw` during Run. Use `view` for module indices and `market` for Subroutines. Enter `battle NODE` with a ready Exploit and use `worm-damage INDEX ...` when Worm takes hits. Use `aid INDEX CARD_ID [MODULE_ID]` to give a matching card and optionally take a compiled module. Thief uses `steal`, Recycler uses `discard-pile` and `salvage CARD_ID`, and Ranger uses `hideout [INDEX ...]`. Use `repair INDEX` to pay a Compiler to repair a module and `trim-worm INDEX ...` when the inventory exceeds capacity in Sync.
 
 ### Server and two clients
 

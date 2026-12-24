@@ -73,6 +73,36 @@ DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
 
 }  // namespace
 
+CommandStatus
+MatchSession::Frame::terminate_worm(const WormTerminate &command) {
+  const auto *id = std::get_if<NodeId>(&*state.worm->view.pawn);
+  if (!id || !microsoft_present(*id) || !exhaust_worm(Module::debugger))
+    return CommandStatus::invalid_worm_action;
+  auto &node = state.board[node_index(*id)];
+  auto choices = targets(node, *id, Seat::one, *state.standard);
+  if (node.processes[0]) {
+    if (command.target)
+      return CommandStatus::invalid_worm_action;
+    choices.clear();
+  } else {
+    if (!command.target ||
+        std::ranges::find(choices, *command.target) == choices.end())
+      return CommandStatus::invalid_worm_action;
+    choices = {*command.target};
+  }
+  const auto loss =
+      remove_pieces(node, *id, Seat::one, *state.standard, 1, choices);
+  worm_notoriety(loss.processes, loss.services + loss.tokens, false);
+  events.push_back({.kind = EventKind::worm_terminated,
+                    .actor = Seat::one,
+                    .card = {},
+                    .battle_node = *id,
+                    .amount = 1});
+  score({0, loss.services + loss.tokens});
+  queue_restore(*id, loss.processes);
+  return CommandStatus::accepted;
+}
+
 CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
   const auto index = node_index(command.node);
   if (index >= state.board.size() || !state.gnu->adopted[index])

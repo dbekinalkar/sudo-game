@@ -6,6 +6,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(sudo_game_core STATIC
   src/decks/cards.cpp
   src/decks/deck_effects.cpp
+  src/factions/advanced_setup.cpp
   src/factions/gnu.cpp
   src/factions/ibm.cpp
   src/factions/microsoft.cpp
@@ -43,7 +44,11 @@ include(CTest)
 if(BUILD_TESTING AND NOT EMSCRIPTEN)
   find_package(Catch2 3 CONFIG QUIET)
   if(Catch2_FOUND)
-    add_executable(sudo_game_tests tests/game_test.cpp tests/match_test.cpp)
+    add_executable(sudo_game_tests
+      tests/game_test.cpp
+      tests/match_test.cpp
+      tests/setup_test.cpp
+    )
     target_link_libraries(sudo_game_tests PRIVATE sudo_game_core Catch2::Catch2WithMain)
 
     include(Catch)

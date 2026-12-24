@@ -188,10 +188,13 @@ bool MatchSession::Frame::place_init_licenses(
 bool MatchSession::Frame::queue_restore(
     NodeId node, std::size_t count,
     std::optional<InterruptContinuation> continuation, bool was_replaced) {
+  const auto microsoft = state.standard
+                             ? state.standard->seat_for(Faction::microsoft)
+                             : std::nullopt;
   if (!state.faction_actions || state.winner || count == 0 ||
       !state.standard->microsoft || state.standard->headquarters_destroyed) {
-    if (!was_replaced)
-      collect_crash_dump(Seat::one, count);
+    if (!was_replaced && microsoft)
+      collect_crash_dump(*microsoft, count);
     return false;
   }
   state.restore = PendingRestore{{node, count}, continuation, was_replaced};
@@ -200,27 +203,29 @@ bool MatchSession::Frame::queue_restore(
 
 CommandStatus MatchSession::Frame::restore(const RestoreResponse &response) {
   const auto pending = *state.restore;
+  const auto microsoft = state.standard->seat_for(Faction::microsoft).value();
+  const auto seat = seat_index(microsoft);
   if (response.card) {
-    auto &hand = state.hands[0];
+    auto &hand = state.hands[seat];
     const auto card = std::ranges::find(hand, *response.card);
     if (card == hand.end())
       return CommandStatus::card_not_in_hand;
-    const auto suit = action_suit(Seat::one, *card);
+    const auto suit = action_suit(microsoft, *card);
     if (suit != "Root" && !state.map.matches(pending.prompt.from, suit))
       return CommandStatus::invalid_restore;
 
     const auto hq = state.standard->microsoft->headquarters;
-    state.board[node_index(hq)].processes[0] += pending.prompt.count;
+    state.board[node_index(hq)].processes[seat] += pending.prompt.count;
     discard_card(*card);
     events.push_back({.kind = EventKind::processes_restored,
-                      .actor = Seat::one,
+                      .actor = microsoft,
                       .card = *card,
                       .battle_node = hq,
                       .amount = pending.prompt.count});
     hand.erase(card);
     refill_deck();
   } else if (!pending.was_replaced)
-    collect_crash_dump(Seat::one, pending.prompt.count);
+    collect_crash_dump(microsoft, pending.prompt.count);
   state.restore.reset();
   if (pending.continuation)
     finish_interrupt(*pending.continuation);

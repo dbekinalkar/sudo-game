@@ -325,8 +325,10 @@ void MatchSession::Frame::resolve_privilege_claim(Seat actor) {
 }
 
 void MatchSession::Frame::collect_crash_dump(Seat owner, std::size_t count) {
-  if (!count || (!has_effect(Seat::one, Effect::crash_dumps) &&
-                 !has_effect(Seat::two, Effect::crash_dumps)))
+  if (!count ||
+      std::ranges::none_of(state.turn_order.participating(), [this](Seat seat) {
+        return has_effect(seat, Effect::crash_dumps);
+      }))
     return;
   state.crash_dump_processes[seat_index(owner)] += count;
   events.push_back({.kind = EventKind::crash_dump_collected,

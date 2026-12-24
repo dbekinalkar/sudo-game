@@ -15,13 +15,13 @@ std::vector<Casualty> targets(const NodeState &node, NodeId id, Seat victim,
     if (service && service->owner == victim)
       options.push_back(static_cast<Casualty>(index));
   }
-  if (victim == Seat::one) {
+  if (standard.faction_for(victim) == Faction::microsoft) {
     options.insert(options.end(), standard.licenses[node_index(id)],
                    Casualty::license);
     if (standard.microsoft && standard.microsoft->headquarters == id &&
         !standard.headquarters_destroyed)
       options.push_back(Casualty::headquarters);
-  } else if (adoption)
+  } else if (adoption && standard.faction_for(victim) == Faction::gnu)
     options.push_back(Casualty::adoption);
   return options;
 }
@@ -297,7 +297,7 @@ void MatchSession::Frame::advance_damage() {
     const auto seat = seat_index(victim);
     if (damage.chosen[seat])
       continue;
-    if (victim == Seat::two && worm_at(id)) {
+    if (state.faction_for(victim) == Faction::worm && worm_at(id)) {
       if (!damage.worm_modules) {
         auto options = undamaged_worm_modules();
         const auto required = std::min(damage.hits[seat], options.size());
@@ -343,12 +343,10 @@ void MatchSession::Frame::advance_damage() {
       *resolved.chosen[defender_index]);
   if (resolved.worm_modules)
     damage_worm_modules(*resolved.worm_modules);
-  if (state.virus) {
-    const auto &virus =
-        attacker == Seat::two ? attacker_losses : defender_losses;
-    for (std::size_t loss = 0; loss < virus.infected_hosts; ++loss)
-      lose_virus_host();
-  }
+  const auto hosts_lost =
+      attacker_losses.infected_hosts + defender_losses.infected_hosts;
+  for (std::size_t loss = 0; loss < hosts_lost; ++loss)
+    lose_virus_host();
   if (attacker_losses.distribution || defender_losses.distribution)
     lose_distribution(id);
   if (attacker_losses.adoption || defender_losses.adoption) {
@@ -371,67 +369,85 @@ void MatchSession::Frame::advance_damage() {
   SeatCounts points{};
   points[attacker_index] = defender_losses.services + defender_losses.tokens;
   points[defender_index] = attacker_losses.services + attacker_losses.tokens;
-  if (worm_at(id)) {
-    const auto &enemy =
-        attacker == Seat::one ? attacker_losses : defender_losses;
-    points[1] +=
-        worm_notoriety(enemy.processes, enemy.services + enemy.tokens, true);
-  }
-  if (state.ibm_queue && points[1] > 0 && !resolved.battle.ibm_salvage_scored &&
+  const auto attacker_faction = state.faction_for(attacker);
+  const auto defender_faction = state.faction_for(defender);
+  if (attacker_faction == Faction::worm && worm_at(id))
+    points[attacker_index] +=
+        worm_notoriety(defender_losses.processes,
+                       defender_losses.services + defender_losses.tokens, true);
+  if (defender_faction == Faction::worm && worm_at(id))
+    points[defender_index] +=
+        worm_notoriety(attacker_losses.processes,
+                       attacker_losses.services + attacker_losses.tokens, true);
+
+  const auto ibm = state.standard->seat_for(Faction::ibm);
+  if (state.ibm_queue && ibm && points[seat_index(*ibm)] > 0 &&
+      !resolved.battle.ibm_salvage_scored &&
       state.standard->ibm->system_operator == IbmOperator::salvage) {
-    ++points[1];
+    ++points[seat_index(*ibm)];
     if (resolved.continuation)
       resolved.continuation->battle.ibm_salvage_scored = true;
   }
   score(points);
-  const auto microsoft_losses = attacker == Seat::one
-                                    ? attacker_losses.processes
-                                    : defender_losses.processes;
-  const auto rival_losses = attacker == Seat::two ? attacker_losses.processes
-                                                  : defender_losses.processes;
+
+  SeatCounts losses{};
+  losses[attacker_index] = attacker_losses.processes;
+  losses[defender_index] = defender_losses.processes;
   const auto virus_samples =
-      state.virus && defender == Seat::two ? rival_losses : 0;
+      defender_faction == Faction::virus ? defender_losses.processes : 0;
   const auto hub = state.map.landmark(LandmarkKind::storage_hub);
   if (!state.winner && hub && *hub != id && state.map.matches(id, "Storage")) {
-    const auto eligible_rivals = can_place_outside_hq(*hub) ? rival_losses : 0;
-    if (microsoft_losses || eligible_rivals) {
-      std::optional<Seat> responder;
-      if (microsoft_losses == 0)
-        responder = Seat::two;
-      else if (eligible_rivals == 0)
-        responder = Seat::one;
-      state.storage_hub = PendingStorageHub{
-          {id, *hub, responder, {microsoft_losses, eligible_rivals}},
-          microsoft_losses,
-          rival_losses,
-          virus_samples,
-          resolved.continuation};
+    auto eligible = losses;
+    if (!can_place_outside_hq(*hub)) {
+      for (const auto seat : {attacker, defender}) {
+        if (state.faction_for(seat) != Faction::microsoft)
+          eligible[seat_index(seat)] = 0;
+      }
+    }
+    const bool attacker_eligible = eligible[attacker_index] != 0;
+    const bool defender_eligible = eligible[defender_index] != 0;
+    if (attacker_eligible || defender_eligible) {
+      const auto responder =
+          attacker_eligible && defender_eligible
+              ? std::nullopt
+              : std::optional{attacker_eligible ? attacker : defender};
+      state.storage_hub = PendingStorageHub{{id, *hub, responder, eligible},
+                                            losses,
+                                            virus_samples,
+                                            resolved.continuation};
       return;
     }
   }
-  finish_battle_losses(id, microsoft_losses, rival_losses, virus_samples,
-                       resolved.continuation);
+  finish_battle_losses(id, losses, virus_samples, resolved.continuation);
 }
 
 void MatchSession::Frame::finish_battle_losses(
-    NodeId node, std::size_t microsoft_losses, std::size_t rival_losses,
-    std::size_t virus_samples,
+    NodeId node, SeatCounts losses, std::size_t virus_samples,
     std::optional<InterruptContinuation> continuation) {
   if (virus_samples) {
+    const auto virus = state.standard->seat_for(Faction::virus).value();
+    losses[seat_index(virus)] -= virus_samples;
     state.virus->samples += virus_samples;
     events.push_back({.kind = EventKind::virus_sampled,
-                      .actor = Seat::two,
+                      .actor = virus,
                       .card = {},
                       .amount = virus_samples});
   }
-  collect_crash_dump(Seat::two, rival_losses - virus_samples);
-  if (!queue_restore(node, microsoft_losses, continuation) && continuation)
+  const auto microsoft = state.standard->seat_for(Faction::microsoft);
+  for (const auto seat : state.turn_order.participating()) {
+    if (seat != microsoft)
+      collect_crash_dump(seat, losses[seat_index(seat)]);
+  }
+  const auto restoring = microsoft ? losses[seat_index(*microsoft)] : 0;
+  if (!queue_restore(node, restoring, continuation) && continuation)
     finish_interrupt(*continuation);
 }
 
 CommandStatus
 MatchSession::Frame::order_storage_hub(const OrderStorageHub &command) {
-  if (seat_index(command.first) >= state.turn_order.count)
+  const auto index = seat_index(command.first);
+  if (index >= state.turn_order.count ||
+      state.storage_hub->prompt.counts[index] == 0)
     return CommandStatus::storage_hub_required;
   state.storage_hub->prompt.responder = command.first;
   return CommandStatus::accepted;
@@ -451,23 +467,21 @@ MatchSession::Frame::choose_storage_hub(Seat actor,
                       .battle_node = pending.prompt.hub,
                       .amount = count,
                       .landmark = LandmarkKind::storage_hub});
-    if (actor == Seat::one)
-      pending.microsoft_losses = 0;
-    else {
-      pending.rival_losses = 0;
+    pending.losses[index] = 0;
+    if (state.faction_for(actor) == Faction::virus)
       pending.virus_samples = 0;
-    }
   }
   count = 0;
-  if (pending.prompt.counts[seat_index(opponent(actor))]) {
-    pending.prompt.responder = opponent(actor);
-  } else {
-    const auto resolved = pending;
-    state.storage_hub.reset();
-    finish_battle_losses(resolved.prompt.from, resolved.microsoft_losses,
-                         resolved.rival_losses, resolved.virus_samples,
-                         resolved.continuation);
+  for (const auto seat : state.turn_order.participating()) {
+    if (pending.prompt.counts[seat_index(seat)] != 0) {
+      pending.prompt.responder = seat;
+      return CommandStatus::accepted;
+    }
   }
+  const auto resolved = pending;
+  state.storage_hub.reset();
+  finish_battle_losses(resolved.prompt.from, resolved.losses,
+                       resolved.virus_samples, resolved.continuation);
   return CommandStatus::accepted;
 }
 

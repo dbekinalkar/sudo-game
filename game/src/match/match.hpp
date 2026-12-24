@@ -715,8 +715,7 @@ private:
 
   struct PendingStorageHub {
     StorageHubPrompt prompt;
-    std::size_t microsoft_losses;
-    std::size_t rival_losses;
+    SeatCounts losses;
     std::size_t virus_samples;
     std::optional<InterruptContinuation> continuation;
   };
@@ -944,8 +943,8 @@ private:
     CommandStatus choose_storage_hub(Seat actor,
                                      const ChooseStorageHub &command);
     void
-    finish_battle_losses(NodeId node, std::size_t microsoft_losses,
-                         std::size_t rival_losses, std::size_t virus_samples,
+    finish_battle_losses(NodeId node, SeatCounts losses,
+                         std::size_t virus_samples,
                          std::optional<InterruptContinuation> continuation);
     void discard_card(CardId card);
     void draw_source();
@@ -1113,6 +1112,8 @@ private:
     std::vector<NodeId> cold_start_nodes() const;
     bool can_start_battle(Seat actor, NodeId node,
                           std::optional<Seat> defender = {}) const;
+    std::optional<Seat> battle_defender(Seat actor, NodeId node,
+                                        std::optional<Seat> chosen) const;
     CommandStatus validate_move(Seat actor, const MoveProcesses &command,
                                 MovementRule rule = MovementRule::normal) const;
     IbmQueueView view_ibm_queue() const;

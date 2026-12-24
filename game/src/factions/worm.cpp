@@ -300,10 +300,11 @@ std::size_t MatchSession::Frame::worm_notoriety(std::size_t processes,
 bool MatchSession::Frame::microsoft_present(NodeId node) const {
   const auto index = node_index(node);
   const auto &setup = *state.standard;
-  return state.board[index].occupied_by(Seat::one) ||
-         setup.licenses[index] != 0 ||
-         (!setup.headquarters_destroyed &&
-          setup.microsoft->headquarters == node);
+  const auto microsoft = setup.seat_for(Faction::microsoft);
+  return microsoft && (state.board[index].occupied_by(*microsoft) ||
+                       setup.licenses[index] != 0 ||
+                       (setup.microsoft && !setup.headquarters_destroyed &&
+                        setup.microsoft->headquarters == node));
 }
 
 CommandStatus MatchSession::Frame::worm_action(const WormAction &command) {

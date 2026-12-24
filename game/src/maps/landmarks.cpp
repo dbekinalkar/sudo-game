@@ -53,10 +53,14 @@ bool MatchSession::Frame::faction_present(Seat actor, NodeId node) const {
   const auto index = node_index(node);
   if (index >= state.board.size())
     return false;
-  if (actor == Seat::one)
+  const auto faction = state.faction_for(actor);
+  if (faction == Faction::microsoft)
     return microsoft_present(node);
-  return state.board[index].occupied_by(actor) || worm_at(node) ||
-         (state.gnu && state.gnu->adopted[index]);
+  if (faction == Faction::worm && worm_at(node))
+    return true;
+  if (faction == Faction::gnu && state.gnu && state.gnu->adopted[index])
+    return true;
+  return state.board[index].occupied_by(actor);
 }
 
 std::size_t MatchSession::Frame::available_processes(Seat actor) const {

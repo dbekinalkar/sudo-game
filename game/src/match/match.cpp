@@ -524,18 +524,26 @@ bool MatchSession::Frame::has_effect(Seat actor, Effect effect) const {
 
 std::optional<Seat> MatchSession::Frame::ruler_at(NodeId node) const {
   const auto index = node_index(node);
+  if (!state.standard)
+    return state.board[index].ruler();
+
+  const auto &standard = *state.standard;
   ProcessCounts token_strength{};
-  if (has_effect(Seat::one, Effect::access_control_list)) {
-    const auto &standard = *state.standard;
+  const auto microsoft = standard.seat_for(Faction::microsoft);
+  if (microsoft && has_effect(*microsoft, Effect::access_control_list)) {
     const bool owns_hq = standard.microsoft &&
                          !standard.headquarters_destroyed &&
                          standard.microsoft->headquarters == node;
-    token_strength[0] = 2 * (standard.licenses[index] + owns_hq);
+    token_strength[seat_index(*microsoft)] =
+        2 * (standard.licenses[index] + owns_hq);
   }
-  if (state.gnu && state.gnu->adopted[index] &&
-      has_effect(Seat::two, Effect::access_control_list))
-    token_strength[1] = 2;
-  return state.board[index].ruler(state.ibm_queue.has_value(), token_strength);
+  const auto gnu = standard.seat_for(Faction::gnu);
+  if (gnu && state.gnu && state.gnu->adopted[index] &&
+      has_effect(*gnu, Effect::access_control_list))
+    token_strength[seat_index(*gnu)] = 2;
+  const auto priority =
+      state.ibm_queue ? standard.seat_for(Faction::ibm) : std::nullopt;
+  return state.board[index].ruler(priority, token_strength);
 }
 
 bool MatchSession::Frame::compilation_piece_at(Seat actor, NodeId node) const {
@@ -1347,6 +1355,7 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     initial.draft_landmarks(landmarks);
   if (mode != MatchMode::prototype) {
     initial.state.standard.emplace().waiting = initial.state.active;
+    initial.state.standard->factions = legacy_roster(mode);
     initial.state.faction_actions = version >= microsoft_record_version;
     initial.state.interactive_licenses = version >= license_record_version;
     initial.state.manual_casualties = version >= casualty_record_version;
@@ -1776,7 +1785,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (status != CommandStatus::accepted)
       return status;
   } else if (setup) {
-    if (!state.standard->apply(actor, *setup, state.board, state.map)) {
+    if (!state.standard->apply(actor, *setup, state.board, state.map,
+                               state.turn_order, true)) {
       return CommandStatus::invalid_setup;
     }
     if (state.ibm_queue && std::holds_alternative<IbmSetup>(*setup)) {

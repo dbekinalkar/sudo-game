@@ -95,6 +95,59 @@ MatchSession::Frame::hijack_process(Seat actor, const HijackProcess &command) {
   return CommandStatus::accepted;
 }
 
+CommandStatus MatchSession::Frame::use_worker(Seat actor,
+                                              const UseWorker &command) {
+  const auto index = seat_index(actor);
+  auto &area = state.play_areas[index];
+  const auto worker = std::ranges::find(area, command.worker);
+  auto &used = state.used_effects[index];
+  if (worker == area.end() ||
+      std::ranges::find(used, command.worker) != used.end())
+    return CommandStatus::invalid_effect;
+  const auto card = card_by_id(*worker);
+  if (card.effect->effect != Effect::worker)
+    return CommandStatus::invalid_effect;
+
+  const auto *movement = std::get_if<MoveProcesses>(&command.action);
+  const auto node =
+      movement ? movement->from : std::get<StartBattle>(command.action).node;
+  if (node_index(node) >= state.board.size() ||
+      !state.map.matches(node, card.face.suit))
+    return CommandStatus::invalid_effect;
+
+  if (command.payment == command.worker) {
+    area.erase(worker);
+  } else {
+    auto &hand = state.hands[index];
+    const auto found = std::ranges::find(hand, command.payment);
+    if (found == hand.end())
+      return CommandStatus::card_not_in_hand;
+    const auto suit = card_by_id(*found).face.suit;
+    if (suit != "Root" && suit != card.face.suit)
+      return CommandStatus::invalid_effect;
+    hand.erase(found);
+  }
+  used.push_back(command.worker);
+  events.push_back(
+      {.kind = EventKind::effect_used, .actor = actor, .card = command.worker});
+  discard_card(command.payment);
+  events.push_back(
+      {.kind = EventKind::discarded, .actor = actor, .card = command.payment});
+  refill_deck();
+  if (state.worm && actor == Seat::two) {
+    if (movement) {
+      if (movement->count != 1 || movement->shuttle ||
+          !worm_at(movement->from) ||
+          node_index(movement->to) >= state.board.size())
+        return CommandStatus::invalid_worm_action;
+      return move_worm(WormMove{movement->to, false});
+    }
+    if (!exhaust_worm(Module::exploit))
+      return CommandStatus::invalid_worm_action;
+  }
+  return movement ? move(actor, *movement) : start_battle(actor, node);
+}
+
 void MatchSession::Frame::offer_init_effects() {
   auto &turn = *state.turn;
   if (turn.init_effects.size() == 1) {

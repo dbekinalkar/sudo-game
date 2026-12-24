@@ -1462,6 +1462,31 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     if (!card)
       return "Usage: init-order CARD_ID\n";
     status = match.submit(viewer, expected, SelectInitEffect{*card});
+  } else if (input.starts_with("worker ")) {
+    std::istringstream fields{std::string(input.substr(7))};
+    std::string effect, payment, action, name, extra;
+    constexpr auto usage = "Usage: worker EFFECT_ID PAYMENT_ID "
+                           "move FROM TO COUNT | battle NODE\n";
+    if (!(fields >> effect >> payment >> action))
+      return usage;
+    const auto worker = parse_card_id(effect);
+    const auto cost = parse_card_id(payment);
+    if (!worker || !cost)
+      return usage;
+    if (action == "move") {
+      const auto move = read_move(fields, map);
+      if (!move || fields >> extra)
+        return usage;
+      status = match.submit(viewer, expected, UseWorker{*worker, *cost, *move});
+    } else {
+      if (action != "battle" || !(fields >> name) || fields >> extra)
+        return usage;
+      const auto node = map.find_node(name);
+      if (!node)
+        return usage;
+      status = match.submit(viewer, expected,
+                            UseWorker{*worker, *cost, StartBattle{*node}});
+    }
   } else if (input.starts_with("hijack ")) {
     std::istringstream fields{std::string(input.substr(7))};
     std::string card, payment, name, extra;

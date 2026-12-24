@@ -73,6 +73,7 @@ enum class Effect {
   package_theft,
   access_control_list,
   process_hijacking,
+  worker,
   pending,
 };
 

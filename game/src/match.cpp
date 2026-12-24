@@ -798,9 +798,8 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.board,
       state.battle ? std::optional{state.battle->prompt} : std::nullopt,
       state.restore ? std::optional{state.restore->prompt} : std::nullopt,
-      state.immediate_effect && !state.restore
-          ? state.immediate_effect->restores
-          : std::vector<RestorePrompt>{},
+      state.immediate_effect ? state.immediate_effect->restores
+                             : std::vector<RestorePrompt>{},
       state.damage ? state.damage->prompt : std::nullopt,
       state.after_roll ? std::optional{state.after_roll->prompt} : std::nullopt,
       state.scores,

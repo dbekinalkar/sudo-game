@@ -22,11 +22,13 @@ std::string_view exploit_suit(Effect effect) {
 
 void MatchSession::Frame::offer_battle_effects(
     const BattlePrompt &battle, std::array<std::size_t, 2> rolls) {
-  BattleEffectsPrompt prompt{battle.node, rolls, {}, {}};
+  BattleEffectsPrompt prompt{battle.node, rolls, {}, {}, {}};
   for (const auto seat : {Seat::one, Seat::two}) {
     const auto index = seat_index(seat);
     for (const auto card : state.play_areas[index]) {
       const auto effect = card_by_id(card).effect->effect;
+      if (effect == Effect::aggressive_execution && seat == battle.attacker)
+        prompt.aggressive = seat;
       if (effect == Effect::firewall ||
           (effect == Effect::brute_force && seat == battle.attacker) ||
           (effect == Effect::intrusion_prevention && seat != battle.attacker) ||
@@ -36,8 +38,10 @@ void MatchSession::Frame::offer_battle_effects(
       }
     }
   }
-  const bool one = !prompt.available[0].empty();
-  const bool two = !prompt.available[1].empty();
+  const bool one =
+      !prompt.available[0].empty() || prompt.aggressive == Seat::one;
+  const bool two =
+      !prompt.available[1].empty() || prompt.aggressive == Seat::two;
   if (!one && !two) {
     resolve_rolled_battle(battle, rolls, {});
     return;
@@ -55,11 +59,14 @@ MatchSession::Frame::order_battle_effects(const OrderBattleEffects &command) {
   return CommandStatus::accepted;
 }
 
-CommandStatus
-MatchSession::Frame::choose_battle_effects(Seat actor,
-                                           const ChooseBattleEffects &command) {
+CommandStatus MatchSession::Frame::choose_battle_effects(
+    Seat actor, const ChooseBattleEffects &command,
+    const std::optional<CardId> *aggressive) {
   auto &battle = *state.after_roll;
   const auto index = seat_index(actor);
+  const bool must_resolve = battle.prompt.aggressive == actor;
+  if (must_resolve != (aggressive != nullptr))
+    return CommandStatus::battle_effects_required;
   auto options = battle.prompt.available[index];
   for (const auto card : command.cards) {
     const auto found = std::ranges::find(options, card);
@@ -68,6 +75,33 @@ MatchSession::Frame::choose_battle_effects(Seat actor,
     options.erase(found);
   }
   auto &area = state.play_areas[index];
+  if (aggressive) {
+    auto &hand = state.hands[index];
+    const auto card = std::ranges::find_if(area, [](CardId id) {
+      return card_by_id(id).effect->effect == Effect::aggressive_execution;
+    });
+    if (*aggressive) {
+      const auto payment = std::ranges::find(hand, **aggressive);
+      if (payment == hand.end())
+        return CommandStatus::card_not_in_hand;
+      const auto suit = card_by_id(*payment).face.suit;
+      if (suit != "Root" && !state.map.matches(battle.battle.node, suit))
+        return CommandStatus::invalid_effect;
+      discard_card(*payment);
+      events.push_back(
+          {.kind = EventKind::discarded, .actor = actor, .card = *payment});
+      hand.erase(payment);
+      refill_deck();
+    } else {
+      hand.push_back(*card);
+    }
+    events.push_back(
+        {.kind = EventKind::effect_used, .actor = actor, .card = *card});
+    if (!*aggressive)
+      area.erase(card);
+    ++battle.modifiers.extra_hits[index];
+    battle.prompt.aggressive.reset();
+  }
   for (const auto card : command.cards) {
     const auto effect = card_by_id(card).effect->effect;
     bool discard_effect =
@@ -131,7 +165,8 @@ MatchSession::Frame::choose_battle_effects(Seat actor,
   }
   battle.prompt.available[index].clear();
   const auto other = opponent(actor);
-  if (!battle.prompt.available[seat_index(other)].empty()) {
+  if (!battle.prompt.available[seat_index(other)].empty() ||
+      battle.prompt.aggressive == other) {
     battle.prompt.responder = other;
     return CommandStatus::accepted;
   }

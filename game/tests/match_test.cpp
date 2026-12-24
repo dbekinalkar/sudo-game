@@ -3055,3 +3055,46 @@ TEST_CASE("Build Automation compiles without activation or publicly shows an "
   CHECK_FALSE(match.view_for(Seat::one).turn->phase_offer);
   CHECK(match.view_for(Seat::one).turn->phase == Phase::init);
 }
+
+TEST_CASE(
+    "Aggressive Execution requires a decision and adds a hit on a zero roll") {
+  const bool retain = GENERATE(true, false);
+  MatchSession match(436, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                             .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{112, {NodeId::a1}});
+  play(Seat::one, StartBattle{NodeId::d2});
+  REQUIRE(match.view_for(Seat::two).battle);
+  play(Seat::two, BattleResponse{});
+  const auto before = match.view_for(Seat::one);
+  REQUIRE(before.battle_effects);
+  CHECK(before.battle_effects->rolls == std::array<std::size_t, 2>{0, 0});
+  CHECK(before.battle_effects->aggressive == Seat::one);
+  CHECK(match.submit(Seat::one, match.revision(), ChooseBattleEffects{}) ==
+        CommandStatus::battle_effects_required);
+  const ChooseAggressiveExecution choice{
+      retain ? std::optional<CardId>{103} : std::nullopt, {}};
+  play(Seat::one, choice);
+  const auto after = match.view_for(Seat::one);
+  CHECK(after.board[node_index(NodeId::d2)].processes == ProcessCounts{1, 0});
+  if (retain) {
+    REQUIRE_FALSE(after.play_areas[0].empty());
+    CHECK(after.play_areas[0].front().id == 112);
+    REQUIRE_FALSE(after.virus->log.empty());
+    CHECK(after.virus->log.back().id == 103);
+  } else {
+    CHECK(after.play_areas[0].empty());
+    CHECK(after.hand.back().id == 112);
+  }
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  play(Seat::one, choice);
+  CHECK(match.view_for(Seat::one).board == after.board);
+  CHECK(match.view_for(Seat::one).hand == after.hand);
+}

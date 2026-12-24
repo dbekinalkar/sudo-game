@@ -42,7 +42,8 @@ constexpr std::uint32_t immediate_choice_record_version = 30;
 constexpr std::uint32_t control_effect_record_version = 31;
 constexpr std::uint32_t worker_record_version = 32;
 constexpr std::uint32_t build_automation_record_version = 33;
-constexpr std::uint32_t record_version = build_automation_record_version;
+constexpr std::uint32_t aggressive_record_version = 34;
+constexpr std::uint32_t record_version = aggressive_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -871,6 +872,10 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       if (state.record_version < build_automation_record_version)
         return CommandStatus::invalid_effect;
       break;
+    case Effect::aggressive_execution:
+      if (state.record_version < aggressive_record_version)
+        return CommandStatus::invalid_effect;
+      break;
     case Effect::zero_day:
     case Effect::data_broker:
     case Effect::peer_exchange:
@@ -1482,7 +1487,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *restore = std::get_if<RestoreResponse>(&command);
   const auto *restore_node = std::get_if<ChooseRestoreNode>(&command);
   const auto *casualties = std::get_if<ChooseCasualties>(&command);
-  const auto *effects = std::get_if<ChooseBattleEffects>(&command);
+  const auto *aggressive = std::get_if<ChooseAggressiveExecution>(&command);
+  const auto *effects = aggressive ? &aggressive->effects
+                                   : std::get_if<ChooseBattleEffects>(&command);
   const auto *effect_order = std::get_if<OrderBattleEffects>(&command);
   if (landmark) {
     if (actor != current.state.landmark_setup->placer)
@@ -1563,6 +1570,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   if (current.state.turn && !gift && !storage_hub && !storage_order &&
       !copyleft && !trim_repo && !gnu_order && !worm_damage) {
     const auto status = compile_choice ? current.check_phase(*compile)
+                        : aggressive   ? current.check_phase(*effects)
                                        : current.check_phase(command);
     if (status != CommandStatus::accepted)
       return status;
@@ -1647,8 +1655,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (status != CommandStatus::accepted)
       return status;
   } else if (effects || effect_order) {
-    const auto status = effects ? next.choose_battle_effects(actor, *effects)
-                                : next.order_battle_effects(*effect_order);
+    const auto status =
+        effects
+            ? next.choose_battle_effects(
+                  actor, *effects, aggressive ? &aggressive->payment : nullptr)
+            : next.order_battle_effects(*effect_order);
     if (status != CommandStatus::accepted)
       return status;
   } else if (init_order) {
@@ -1862,6 +1873,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != immediate_choice_record_version &&
        record.version != control_effect_record_version &&
        record.version != worker_record_version &&
+       record.version != build_automation_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

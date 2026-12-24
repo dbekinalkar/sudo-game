@@ -276,8 +276,13 @@ std::string render_view(const PlayerView &view) {
       for (const auto card : prompt.available[seat_index(*prompt.responder)])
         out << ' ' << card << '=' << card_by_id(card).face.name;
       out << '\n';
-      if (view.viewer == prompt.responder)
-        out << "Enter effects CARD_ID [CARD_ID ...] or pass.\n";
+      if (view.viewer == prompt.responder) {
+        if (prompt.aggressive == prompt.responder)
+          out << "Aggressive Execution | aggressive return|PAYMENT_ID "
+                 "[OTHER_EFFECT_ID ...]\n";
+        else
+          out << "Enter effects CARD_ID [CARD_ID ...] or pass.\n";
+      }
     } else {
       out << "The active seat chooses response order with effect-order 1 or "
              "effect-order 2.\n";
@@ -1618,16 +1623,35 @@ static std::string execute_request(MatchSession &match, Seat viewer,
                              : view.restore ? Command{RestoreResponse{}}
                                             : Command{BattleResponse{}};
     status = match.submit(viewer, expected, response);
-  } else if (input.starts_with("effects ")) {
-    std::istringstream fields{std::string(input.substr(8))};
+  } else if (input.starts_with("effects ") ||
+             input.starts_with("aggressive ")) {
+    const bool aggressive = input.starts_with("aggressive ");
+    std::istringstream fields{std::string(input.substr(aggressive ? 11 : 8))};
+    constexpr auto aggressive_usage =
+        "Usage: aggressive return|PAYMENT_ID [OTHER_EFFECT_ID ...]\n";
+    std::optional<CardId> payment;
+    if (aggressive) {
+      std::string cost;
+      if (!(fields >> cost))
+        return aggressive_usage;
+      if (cost != "return") {
+        payment = parse_card_id(cost);
+        if (!payment)
+          return aggressive_usage;
+      }
+    }
     ChooseBattleEffects response{};
     for (std::string id; fields >> id;) {
       const auto card = parse_card_id(id);
       if (!card)
-        return "Usage: effects CARD_ID [CARD_ID ...]\n";
+        return aggressive ? aggressive_usage
+                          : "Usage: effects CARD_ID [CARD_ID ...]\n";
       response.cards.push_back(*card);
     }
-    status = match.submit(viewer, expected, response);
+    status = aggressive ? match.submit(viewer, expected,
+                                       ChooseAggressiveExecution{
+                                           payment, std::move(response)})
+                        : match.submit(viewer, expected, response);
   } else if (input == "effect-order 1" || input == "effect-order 2") {
     status = match.submit(
         viewer, expected,

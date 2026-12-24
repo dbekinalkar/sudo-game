@@ -82,7 +82,9 @@ std::string command_panel(const PlayerView &view) {
             << '/' << prompt.rolls[1] << "  |  ";
     if (!prompt.responder)
       return only(view.active, choices.str() + "effect-order 1|2");
-    choices << "pass  |  effects CARD_ID ... (";
+    choices << (prompt.aggressive == prompt.responder
+                    ? "aggressive return|PAYMENT_ID [OTHER_EFFECT_ID ...] ("
+                    : "pass  |  effects CARD_ID ... (");
     for (const auto id : prompt.available[seat_index(*prompt.responder)])
       choices << ' ' << id;
     choices << " )";

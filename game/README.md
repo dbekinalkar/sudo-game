@@ -112,6 +112,8 @@ Use `worker EFFECT_ID PAYMENT_ID move FROM TO COUNT` or `worker EFFECT_ID PAYMEN
 
 At a Build Automation prompt, use `compile CARD_ID` without compilation nodes. For Process Fork and Package Theft, include the `at` or `trade` choice. If nothing can be compiled, enter `end` to reveal the hand and continue Init.
 
+When Aggressive Execution prompts after a roll, use `aggressive return` or `aggressive PAYMENT_ID`. Append any other after-roll effect IDs to resolve them too.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

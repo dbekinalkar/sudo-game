@@ -646,6 +646,7 @@ struct PlayerView {
   std::optional<MovementEffectPrompt> movement_effect;
   bool abstraction_used;
   SeatOrder turn_order;
+  std::vector<Card> available_monopolies;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -663,6 +664,7 @@ struct MatchRecord {
   DeckKind deck = DeckKind::base;
   Revision revision = 0;
   std::size_t landmarks = 0;
+  std::optional<FactionRoster> factions;
 };
 
 struct MatchConfiguration {
@@ -672,6 +674,7 @@ struct MatchConfiguration {
   bool advanced = false;
   DeckKind deck = DeckKind::base;
   std::size_t landmarks = 0;
+  std::optional<FactionRoster> factions;
 };
 
 class MatchSession {
@@ -831,6 +834,7 @@ private:
     SeatArray<std::vector<CardId>> hands;
     std::vector<CardId> deck;
     std::vector<CardId> discard;
+    std::vector<CardId> available_monopolies;
     CampusBoard board{};
     BoardMap map;
     std::optional<LandmarkSetup> landmark_setup;
@@ -949,6 +953,7 @@ private:
                          std::size_t virus_samples,
                          std::optional<InterruptContinuation> continuation);
     void discard_card(CardId card);
+    void discard_to_board(CardId card);
     void draw_source();
     void add_source(CardId card, Seat actor);
     CommandStatus commit_code(const CommitCode &command);

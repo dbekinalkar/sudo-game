@@ -1,7 +1,10 @@
 #include "factions/advanced_setup.hpp"
+#include "persistence/record.hpp"
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <sstream>
 
 using namespace sudo_game;
 
@@ -106,5 +109,66 @@ TEST_CASE("Multiplayer decks append one Monopoly of each suit") {
       REQUIRE(card.monopoly);
       CHECK(card == card_by_id(card.id));
     }
+  }
+}
+
+TEST_CASE(
+    "Configured Standard rosters deal private hands and replay placement") {
+  const auto count = GENERATE(3U, 4U);
+  const FactionRoster factions{Faction::gnu, Faction::microsoft, Faction::ibm,
+                               count == 4 ? std::optional{Faction::virus}
+                                          : std::nullopt};
+  MatchSession match(53, MatchConfiguration{.mode = MatchMode::standard,
+                                            .factions = factions});
+  const auto initial = match.view_for(Seat::one);
+  REQUIRE(initial.turn_order.count == count);
+  CHECK(initial.turn_order.participating().front() == initial.active);
+  CHECK(initial.deck_size == 54 - 3 * count);
+
+  constexpr std::array placements{
+      MicrosoftSetup{NodeId::a1, {NodeId::a1, NodeId::a2, NodeId::b1}},
+      MicrosoftSetup{NodeId::a3, {NodeId::a3, NodeId::a2, NodeId::b4}},
+      MicrosoftSetup{NodeId::d1, {NodeId::d1, NodeId::b1, NodeId::d2}},
+      MicrosoftSetup{NodeId::d3, {NodeId::d3, NodeId::c1, NodeId::c2}},
+  };
+  for (const auto seat : initial.turn_order.participating()) {
+    const auto view = match.view_for(seat);
+    REQUIRE(view.standard->waiting == seat);
+    CHECK(view.hand.size() == 3);
+    CHECK(view.standard->faction_for(seat) == factions[seat_index(seat)]);
+    const auto log = match.log_for(seat);
+    for (const auto &entry : log) {
+      if (entry.kind == EventKind::drew)
+        CHECK(entry.card.has_value() == (entry.actor == seat));
+    }
+    const auto play = [&](SetupCommand command) {
+      return match.submit(seat, match.revision(), command) ==
+             CommandStatus::accepted;
+    };
+    if (seat == Seat::one) {
+      REQUIRE(play(GnuSetup{}));
+    } else {
+      REQUIRE(std::ranges::any_of(placements, [&](const auto &placement) {
+        if (seat == Seat::two)
+          return play(placement);
+        if (seat == Seat::three)
+          return play(IbmSetup{placement.headquarters, IbmOperator::compiler});
+        return play(VirusSetup{placement.headquarters, VirusSuit::compute});
+      }));
+    }
+  }
+  REQUIRE_FALSE(match.view_for(initial.active).standard->waiting);
+  REQUIRE(match.view_for(initial.active).turn);
+
+  std::stringstream history;
+  REQUIRE(write_match_record(history, match.record()));
+  const auto saved = read_match_record(history);
+  REQUIRE(saved);
+  CHECK(saved->factions == factions);
+  const auto restored = MatchSession::replay(*saved);
+  REQUIRE(restored);
+  for (const auto seat : initial.turn_order.participating()) {
+    CHECK(restored->view_for(seat) == match.view_for(seat));
+    CHECK(restored->log_for(seat) == match.log_for(seat));
   }
 }

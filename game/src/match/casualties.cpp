@@ -118,14 +118,20 @@ CommandStatus MatchSession::Frame::virus_replace(const VirusReplace &command) {
   auto &node = state.board[index];
   auto &slot = node.slots[command.slot];
   const auto *service = std::get_if<Service>(&slot);
-  if (!service || service->owner != Seat::one)
+  const auto virus_seat = state.standard->seat_for(Faction::virus).value();
+  if (!service || service->owner == virus_seat)
     return CommandStatus::invalid_virus_action;
-  remove_pieces(node, command.node, Seat::one, *state.standard, 0,
-                {static_cast<Casualty>(command.slot)});
+  const auto loss =
+      remove_pieces(node, command.node, service->owner, *state.standard, 0,
+                    {static_cast<Casualty>(command.slot)});
+  if (loss.distribution)
+    lose_distribution(command.node);
   if (!place_virus_host(command.node))
     return CommandStatus::invalid_virus_action;
   virus.samples -= cost;
-  score({0, 1});
+  SeatCounts points{};
+  points[seat_index(virus_seat)] = 1;
+  score(points);
   return CommandStatus::accepted;
 }
 

@@ -19,11 +19,11 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Let Microsoft choose where limited Init licenses go.
   - [x] Handle battle losses of license and HQ tokens with the correct casualty choices.
 - [x] Implement IBM's jobs, Mainframe Priority, System ABEND, and Sync scoring.
-- [ ] Implement the remaining Base effects and complete a match through victory in both CLI modes.
+- [x] Implement the remaining Base effects and complete a match through victory in both CLI modes.
   - [x] Add typed Base effect costs, persistent play areas, and private Packet Sniffer inspection.
   - [x] Add phase-start windows and public after-roll battle effect windows.
   - [x] Resolve the three immediate Base effects and order System Restore after simultaneous losses.
-  - [ ] Verify the remaining persistent Base effects.
+  - [x] Verify the remaining persistent Base effects.
   - [x] Play a seeded Standard match to victory in the standalone and connected CLIs.
 
 ## 3. Native terminal interface

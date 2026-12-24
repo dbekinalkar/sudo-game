@@ -78,6 +78,10 @@ After the battle dice roll, use `effects CARD_ID [CARD_ID ...]` to activate the 
 
 Compute Failure, Data Corruption, and Network Outage remove enemy pieces from every node of the matching suit. If several System Restore responses are due, the active seat uses `restore-next NODE` to select the next affected node.
 
+### GNU playtest
+
+Use `tui-gnu 42` or `gnu 42` to start a Microsoft–GNU match. In connected play use `serve-gnu PORT [SEED]`. GNU enters `setup-gnu` to draw three Source cards into its Repo. During Init, use `distribute NODE SOURCE_ID ...` to spend matching Sources and place Adoption. During Run, use `commit CARD_ID` to move a card from hand to the Repo. The `view` command shows Source identities to GNU and the Repo count to Microsoft. Distribution and Maintainer rules are pending in the TODO.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

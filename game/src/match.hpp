@@ -52,6 +52,13 @@ struct RestoreResponse {
 struct ChooseRestoreNode {
   NodeId from;
 };
+struct CommitCode {
+  CardId card;
+};
+struct Distribute {
+  NodeId node;
+  std::vector<CardId> sources;
+};
 enum class Casualty { slot_one, slot_two, slot_three, license, headquarters };
 struct ChooseCasualties {
   std::vector<Casualty> pieces;
@@ -94,12 +101,14 @@ struct CompileModule {
   std::vector<NodeId> nodes;
 };
 
-using Command = std::variant<
-    DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
-    CompileModule, SetupCommand, March, RunAsAdministrator, BuildService,
-    IssueLicense, RollOut, RestoreResponse, PlaceInitLicenses, ChooseCasualties,
-    SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator, UseEffect,
-    OrderBattleEffects, ChooseBattleEffects, ChooseRestoreNode>;
+using Command =
+    std::variant<DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle,
+                 BattleResponse, CompileModule, SetupCommand, March,
+                 RunAsAdministrator, BuildService, IssueLicense, RollOut,
+                 RestoreResponse, PlaceInitLicenses, ChooseCasualties,
+                 SubmitIbmJob, RunIbmJob, ColdStart, ChooseIbmOperator,
+                 UseEffect, OrderBattleEffects, ChooseBattleEffects,
+                 ChooseRestoreNode, CommitCode, Distribute>;
 
 struct PlayedCommand {
   Seat actor;
@@ -133,6 +142,8 @@ enum class CommandStatus {
   restore_response_required,
   invalid_restore,
   restore_order_required,
+  invalid_source,
+  invalid_adoption,
   choose_casualties,
   invalid_job,
   submit_job_required,
@@ -238,6 +249,8 @@ enum class EventKind {
   effect_compiled,
   effect_used,
   pieces_removed,
+  source_added,
+  adoption_placed,
   private_card,
 };
 
@@ -276,6 +289,13 @@ struct LogEntry {
   bool operator==(const LogEntry &) const = default;
 };
 
+struct GnuView {
+  std::size_t repo_size;
+  std::vector<Card> sources;
+  std::array<bool, campus_node_count> adopted;
+  bool operator==(const GnuView &) const = default;
+};
+
 struct PlayerView {
   Revision revision;
   Seat viewer;
@@ -298,6 +318,7 @@ struct PlayerView {
   std::optional<StandardSetup> standard;
   std::optional<StandardTurn> turn;
   std::optional<IbmQueueView> ibm_queue;
+  std::optional<GnuView> gnu;
   std::array<std::vector<Card>, 2> play_areas;
   bool can_draw;
   bool can_undo;
@@ -389,6 +410,11 @@ private:
     bool choosing_operator = false;
   };
 
+  struct GnuState {
+    std::vector<CardId> repo;
+    std::array<bool, campus_node_count> adopted{};
+  };
+
   struct GameState {
     Seat active = Seat::one;
     std::array<std::vector<CardId>, 2> hands;
@@ -404,6 +430,7 @@ private:
     std::optional<StandardSetup> standard;
     std::optional<StandardTurn> turn;
     std::optional<IbmQueue> ibm_queue;
+    std::optional<GnuState> gnu;
     std::optional<PendingBattle> battle;
     std::optional<PendingRestore> restore;
     std::optional<PendingImmediateEffect> immediate_effect;
@@ -443,6 +470,11 @@ private:
     std::vector<Event> events;
 
     void draw(Seat actor);
+    void draw_source();
+    void add_source(CardId card, Seat actor);
+    CommandStatus commit_code(const CommitCode &command);
+    CommandStatus distribute(const Distribute &command);
+    GnuView view_gnu(Seat viewer) const;
     void refill_deck();
     CommandStatus move(Seat actor, const MoveProcesses &command);
     CommandStatus start_battle(Seat actor, NodeId node);

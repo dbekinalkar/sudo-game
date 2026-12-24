@@ -40,16 +40,21 @@ std::string render_view(const PlayerView &view) {
     auto restoring = view.restore ? view.restore->count : 0;
     for (const auto &pending : view.restore_order)
       restoring += pending.count;
-    out << "Process reserves (Microsoft / IBM): "
-        << process_reserve(view.board, Seat::one) - restoring << " / "
-        << process_reserve(view.board, Seat::two) << '\n';
+    out << "Process reserves (Microsoft / " << (view.gnu ? "GNU" : "IBM")
+        << "): " << process_reserve(view.board, Seat::one) - restoring << " / "
+        << (view.gnu ? std::size_t{10} : process_reserve(view.board, Seat::two))
+        << '\n';
     if (setup.waiting) {
       out << "Standard setup | Waiting for seat " << seat_number(*setup.waiting)
-          << (*setup.waiting == Seat::one ? " (Microsoft)\n" : " (IBM)\n");
+          << (*setup.waiting == Seat::one ? " (Microsoft)\n"
+              : view.gnu                  ? " (GNU)\n"
+                                          : " (IBM)\n");
       if (view.viewer == setup.waiting) {
         out << (*setup.waiting == Seat::one
                     ? "Choose a corner HQ and three service locations with "
                       "setup-microsoft HQ LICENSE BUILD UPDATE.\n"
+                : view.gnu
+                    ? "Enter setup-gnu to draw the starting Repo.\n"
                     : "Choose a corner and an operator (compiler, "
                       "provisioning, strike, salvage) with setup-ibm CORNER "
                       "OPERATOR.\n");
@@ -101,6 +106,14 @@ std::string render_view(const PlayerView &view) {
       out << "Cold Start choices:";
       for (const auto node : queue.cold_start_nodes)
         out << ' ' << campus_node(node).name;
+      out << '\n';
+    }
+  }
+  if (view.gnu) {
+    out << "GNU Repo: " << view.gnu->repo_size << " Source card(s)\n";
+    for (const auto &source : view.gnu->sources) {
+      out << "  " << source.id << "  ";
+      write_card(out, source.face);
       out << '\n';
     }
   }
@@ -232,6 +245,8 @@ std::string render_board(const PlayerView &view) {
     if (view.standard && view.standard->licenses[node_index(node.id)] != 0) {
       out << " | Licenses: " << view.standard->licenses[node_index(node.id)];
     }
+    if (view.gnu && view.gnu->adopted[node_index(node.id)])
+      out << " | GNU Adoption";
     out << '\n';
   }
   return out.str();
@@ -409,6 +424,8 @@ std::optional<IssueLicense> parse_issue(std::string_view input) {
 }
 
 std::optional<SetupCommand> parse_setup(std::string_view input) {
+  if (input == "setup-gnu")
+    return GnuSetup{};
   std::istringstream fields{std::string(input)};
   std::string command, home, extra;
   if (!(fields >> command >> home))
@@ -513,11 +530,12 @@ std::string render_log(const std::vector<LogEntry> &log) {
       if (const auto *microsoft = std::get_if<MicrosoftSetup>(&*entry.setup)) {
         out << "Microsoft set up HQ at "
             << campus_node(microsoft->headquarters).name;
-      } else {
-        const auto &ibm = std::get<IbmSetup>(*entry.setup);
-        out << "IBM set up a Mainframe at " << campus_node(ibm.home).name
-            << " with the " << operator_name(ibm.system_operator)
+      } else if (const auto *ibm = std::get_if<IbmSetup>(&*entry.setup)) {
+        out << "IBM set up a Mainframe at " << campus_node(ibm->home).name
+            << " with the " << operator_name(ibm->system_operator)
             << " operator";
+      } else {
+        out << "GNU set up the Repo";
       }
       break;
     case EventKind::phase_started:
@@ -574,6 +592,18 @@ std::string render_log(const std::vector<LogEntry> &log) {
     case EventKind::private_card:
       out << "Private card: ";
       write_card(out, *entry.card);
+      break;
+    case EventKind::source_added:
+      out << "Added ";
+      if (entry.card)
+        write_card(out, *entry.card);
+      else
+        out << "a card";
+      out << " to the GNU Repo";
+      break;
+    case EventKind::adoption_placed:
+      out << "GNU placed Adoption at " << campus_node(*entry.battle_node).name
+          << " and scored " << entry.amount;
       break;
     case EventKind::pieces_removed:
       write_card(out, *entry.card);
@@ -645,6 +675,11 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_restore:
     return "System Restore requires an open prompt and a card matching the "
            "node of removal.";
+  case CommandStatus::invalid_source:
+    return "Choose the required number of distinct Source cards matching the "
+           "node.";
+  case CommandStatus::invalid_adoption:
+    return "Choose a node eligible for a GNU Adoption token.";
   case CommandStatus::restore_order_required:
     return "The active seat must choose a listed node for System Restore.";
   case CommandStatus::choose_casualties:
@@ -727,9 +762,29 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     const auto setup = parse_setup(input);
     if (!setup) {
       return "Usage: setup-microsoft HQ LICENSE BUILD UPDATE or setup-ibm "
-             "CORNER OPERATOR\n";
+             "CORNER OPERATOR or setup-gnu\n";
     }
     status = match.submit(viewer, expected, *setup);
+  } else if (input.starts_with("commit ")) {
+    const auto card = parse_card_id(input.substr(7));
+    if (!card)
+      return "Usage: commit CARD_ID\n";
+    status = match.submit(viewer, expected, CommitCode{*card});
+  } else if (input.starts_with("distribute ")) {
+    std::istringstream fields{std::string(input.substr(11))};
+    std::string target;
+    fields >> target;
+    const auto node = find_campus_node(target);
+    if (!node)
+      return "Usage: distribute NODE SOURCE_ID ...\n";
+    Distribute distribution{*node, {}};
+    for (std::string id; fields >> id;) {
+      const auto card = parse_card_id(id);
+      if (!card)
+        return "Usage: distribute NODE SOURCE_ID ...\n";
+      distribution.sources.push_back(*card);
+    }
+    status = match.submit(viewer, expected, distribution);
   } else if (input == "undo" || input == "redo") {
     if (!controls_history) {
       return "History controls belong to the host seat.\n";

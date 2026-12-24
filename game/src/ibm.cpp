@@ -56,7 +56,7 @@ std::optional<JobColumn> MatchSession::Frame::next_job_column() const {
   return std::nullopt;
 }
 
-bool MatchSession::Frame::can_place_ibm(NodeId id) const {
+bool MatchSession::Frame::can_place_outside_hq(NodeId id) const {
   return node_index(id) < state.board.size() &&
          (!state.standard->microsoft ||
           state.standard->headquarters_destroyed ||
@@ -74,7 +74,7 @@ std::vector<NodeId> MatchSession::Frame::cold_start_nodes() const {
   std::vector<NodeId> choices;
   for (const auto &item : campus_nodes()) {
     const auto &node = state.board[node_index(item.id)];
-    if (!can_place_ibm(item.id) ||
+    if (!can_place_outside_hq(item.id) ||
         std::ranges::none_of(std::span(node.slots).first(item.expansion_slots),
                              [](const auto &slot) {
                                return std::holds_alternative<std::monostate>(
@@ -161,12 +161,12 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command) {
     auto &node = state.board[node_index(id)];
     switch (*column) {
     case JobColumn::recruit:
-      return can_place_ibm(id) && has_mainframe(node) &&
+      return can_place_outside_hq(id) && has_mainframe(node) &&
              process_reserve(state.board, Seat::two) >= recruit_count;
     case JobColumn::battle:
       return can_start_battle(Seat::two, id);
     case JobColumn::build:
-      return mainframes > 0 && can_place_ibm(id) &&
+      return mainframes > 0 && can_place_outside_hq(id) &&
              node.ruler(true) == Seat::two && !has_mainframe(node) &&
              std::ranges::any_of(usable_slots(node, id), [](const auto &slot) {
                return std::holds_alternative<std::monostate>(slot);
@@ -263,7 +263,7 @@ void MatchSession::Frame::abend() {
       if (!job.card || base_card(*job.card).face.suit == "Root")
         ++penalty;
       if (job.card)
-        state.discard.push_back(*job.card);
+        discard_card(*job.card);
     }
     column.clear();
   }

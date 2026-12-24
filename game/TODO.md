@@ -40,7 +40,7 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Add Worm setup, off-grid movement, scanning, and the Subroutine market.
   - [x] Add Worm combat, module damage, and Hostile movement.
   - [x] Add Worm Aid, module management, and the three Base profile actions.
-  - [ ] Add Virus turns, Samples, and the shared discard Log.
+  - [x] Add Virus turns, Samples, and the shared discard Log.
 - [ ] Add variant map topology and Advanced Setup, including drafting and private starting-hand choices.
 - [ ] Add landmarks and complete hirelings. Schedule bots as their rules become available.
 - [ ] Add durable match records, reconnectable player seats, and an explicit multiplayer undo policy.

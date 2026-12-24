@@ -123,6 +123,26 @@ struct WormTrim {
 };
 using WormAction = std::variant<WormAid, WormRepair, WormSteal, WormSalvage,
                                 WormHideout, WormTerminate, WormTrim>;
+enum class VirusRunKind { infect, replicate, score, store };
+struct VirusRun {
+  VirusRunKind kind;
+  CardId card;
+  std::optional<NodeId> node;
+};
+struct VirusRaid {
+  NodeId source;
+  std::optional<MoveProcesses> move;
+  bool battle;
+};
+struct VirusConvert {
+  NodeId node;
+};
+struct VirusReplace {
+  NodeId node;
+  std::size_t slot;
+};
+using VirusAction =
+    std::variant<VirusRun, VirusRaid, VirusConvert, VirusReplace>;
 struct RunSubroutine {
   std::size_t index;
   bool draw;
@@ -176,7 +196,7 @@ using Command = std::variant<
     OrderBattleEffects, ChooseBattleEffects, ChooseRestoreNode, CommitCode,
     Distribute, CleanInstall, TrainMaintainer, GnuSyncAction, CopyleftResponse,
     TrimRepo, OrderGnuResponses, WormRefresh, WormMove, WormScan, RunSubroutine,
-    ChooseWormDamage, WormAction>;
+    ChooseWormDamage, WormAction, VirusAction>;
 
 struct PlayedCommand {
   Seat actor;
@@ -221,6 +241,7 @@ enum class CommandStatus {
   invalid_worm_action,
   worm_damage_required,
   worm_trim_required,
+  invalid_virus_action,
   choose_casualties,
   invalid_job,
   submit_job_required,
@@ -338,6 +359,9 @@ enum class EventKind {
   worm_stole,
   worm_salvaged,
   worm_terminated,
+  virus_targeted,
+  virus_revealed,
+  virus_sampled,
   subroutine_completed,
   private_card,
 };
@@ -377,6 +401,7 @@ struct LogEntry {
   std::optional<CampusLocation> location;
   std::optional<Module> module;
   std::optional<Subroutine> subroutine;
+  std::optional<VirusSuit> target;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -418,6 +443,7 @@ struct PlayerView {
   std::optional<IbmQueueView> ibm_queue;
   std::optional<GnuView> gnu;
   std::optional<WormView> worm;
+  std::optional<VirusView> virus;
   std::vector<Card> public_discards;
   std::array<std::vector<Card>, 2> play_areas;
   bool can_draw;
@@ -534,6 +560,16 @@ private:
     std::size_t aids = 0;
   };
 
+  struct VirusState {
+    VirusSuit target = VirusSuit::compute;
+    bool exposed = false;
+    bool sync_drew = false;
+    std::size_t samples = 0;
+    std::array<bool, 3> scored{};
+    std::vector<CardId> log;
+    std::vector<CardId> revealed;
+  };
+
   struct GameState {
     Seat active = Seat::one;
     std::array<std::vector<CardId>, 2> hands;
@@ -551,6 +587,7 @@ private:
     std::optional<IbmQueue> ibm_queue;
     std::optional<GnuState> gnu;
     std::optional<WormState> worm;
+    std::optional<VirusState> virus;
     std::optional<PendingCopyleft> copyleft;
     std::optional<InterruptContinuation> gnu_interrupt;
     std::optional<GnuResponse> gnu_response;
@@ -591,6 +628,7 @@ private:
     std::optional<CampusLocation> location = std::nullopt;
     std::optional<Module> module = std::nullopt;
     std::optional<Subroutine> subroutine = std::nullopt;
+    std::optional<VirusSuit> target = std::nullopt;
   };
 
   struct Frame {
@@ -600,6 +638,7 @@ private:
     std::vector<Event> events;
 
     void draw(Seat actor);
+    void discard_card(CardId card);
     void draw_source();
     void add_source(CardId card, Seat actor);
     CommandStatus commit_code(const CommitCode &command);
@@ -649,6 +688,19 @@ private:
     bool worm_module_on_track(std::size_t index) const;
     std::size_t worm_trim_count() const;
     void repair_worm_module(std::size_t index);
+    VirusView view_virus() const;
+    void start_virus_init();
+    void return_virus_reveals();
+    CommandStatus check_virus_phase(const Command &command) const;
+    CommandStatus virus_action(const VirusAction &command);
+    CommandStatus virus_run(const VirusRun &command);
+    CommandStatus virus_raid(const VirusRaid &command);
+    CommandStatus virus_convert(const VirusConvert &command);
+    CommandStatus virus_replace(const VirusReplace &command);
+    std::size_t virus_reserve() const;
+    std::array<std::size_t, 3> virus_hosts() const;
+    bool place_virus_host(NodeId node);
+    void lose_virus_host();
     void refill_deck();
     CommandStatus move(Seat actor, const MoveProcesses &command);
     CommandStatus start_battle(Seat actor, NodeId node);
@@ -692,7 +744,7 @@ private:
     void add_system_jobs();
     void reset_ibm_turn();
     std::optional<JobColumn> next_job_column() const;
-    bool can_place_ibm(NodeId node) const;
+    bool can_place_outside_hq(NodeId node) const;
     std::vector<NodeId> cold_start_nodes() const;
     bool can_start_battle(Seat actor, NodeId node) const;
     CommandStatus validate_move(Seat actor, const MoveProcesses &command) const;

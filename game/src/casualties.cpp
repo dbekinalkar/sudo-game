@@ -32,6 +32,7 @@ struct DamageLosses {
   std::size_t tokens = 0;
   bool distribution = false;
   bool adoption = false;
+  std::size_t infected_hosts = 0;
 };
 
 DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
@@ -60,6 +61,8 @@ DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
       const auto type = std::get<Service>(slot).type;
       if (type == ServiceType::distribution)
         losses.distribution = true;
+      else if (type == ServiceType::infected_host)
+        ++losses.infected_hosts;
       else
         ++standard.service_tracks[static_cast<std::size_t>(type)];
       slot = std::monostate{};
@@ -100,6 +103,29 @@ MatchSession::Frame::terminate_worm(const WormTerminate &command) {
                     .amount = 1});
   score({0, loss.services + loss.tokens});
   queue_restore(*id, loss.processes);
+  return CommandStatus::accepted;
+}
+
+CommandStatus MatchSession::Frame::virus_replace(const VirusReplace &command) {
+  auto &virus = *state.virus;
+  const auto index = node_index(command.node);
+  const auto cost = virus.exposed ? 2U : 3U;
+  if (index >= state.board.size() || !can_place_outside_hq(command.node) ||
+      campus_node(command.node).suit != virus_suit_name(virus.target) ||
+      virus.samples < cost ||
+      command.slot >= campus_node(command.node).expansion_slots)
+    return CommandStatus::invalid_virus_action;
+  auto &node = state.board[index];
+  auto &slot = node.slots[command.slot];
+  const auto *service = std::get_if<Service>(&slot);
+  if (!service || service->owner != Seat::one)
+    return CommandStatus::invalid_virus_action;
+  remove_pieces(node, command.node, Seat::one, *state.standard, 0,
+                {static_cast<Casualty>(command.slot)});
+  if (!place_virus_host(command.node))
+    return CommandStatus::invalid_virus_action;
+  virus.samples -= cost;
+  score({0, 1});
   return CommandStatus::accepted;
 }
 
@@ -188,6 +214,8 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
                       node.processes[seat_index(victim)], options);
     if (losses.distribution)
       lose_distribution(printed.id);
+    for (std::size_t loss = 0; loss < losses.infected_hosts; ++loss)
+      lose_virus_host();
     if (losses.adoption) {
       state.gnu->adopted[index] = false;
       state.gnu->activated[index] = false;
@@ -227,7 +255,7 @@ void MatchSession::Frame::advance_immediate_effect() {
       choose_restore_node({pending.restores.front().from});
     return;
   }
-  state.discard.push_back(pending.card);
+  discard_card(pending.card);
   state.immediate_effect.reset();
   refill_deck();
 }
@@ -312,6 +340,19 @@ void MatchSession::Frame::advance_damage() {
       *resolved.chosen[defender_index]);
   if (resolved.worm_modules)
     damage_worm_modules(*resolved.worm_modules);
+  if (state.virus) {
+    const auto &virus =
+        attacker == Seat::two ? attacker_losses : defender_losses;
+    if (defender == Seat::two && virus.processes) {
+      state.virus->samples += virus.processes;
+      events.push_back({.kind = EventKind::virus_sampled,
+                        .actor = Seat::two,
+                        .card = {},
+                        .amount = virus.processes});
+    }
+    for (std::size_t loss = 0; loss < virus.infected_hosts; ++loss)
+      lose_virus_host();
+  }
   if (attacker_losses.distribution || defender_losses.distribution)
     lose_distribution(id);
   if (attacker_losses.adoption || defender_losses.adoption) {

@@ -78,7 +78,7 @@ void MatchSession::Frame::lose_distribution(NodeId node) {
     const auto face = base_card(card).face.suit;
     if (face != "Root" && face != suit)
       return false;
-    state.discard.push_back(card);
+    discard_card(card);
     events.push_back({EventKind::discarded, Seat::two, card});
     return true;
   });
@@ -97,7 +97,7 @@ void MatchSession::Frame::draw_source() {
 void MatchSession::Frame::add_source(CardId card, Seat actor) {
   auto &repo = state.gnu->repo;
   if (repo.size() >= 5 && gnu_distributions_on_board() == 0) {
-    state.discard.push_back(card);
+    discard_card(card);
     events.push_back({EventKind::discarded, Seat::two, card});
   } else {
     repo.push_back(card);
@@ -152,7 +152,7 @@ bool MatchSession::Frame::spend_sources(NodeId node,
     if (face != "Root" && face != suit)
       return false;
     repo.erase(found);
-    state.discard.push_back(card);
+    discard_card(card);
     events.push_back({EventKind::discarded, Seat::two, card});
   }
   refill_deck();
@@ -187,7 +187,7 @@ MatchSession::Frame::train_maintainer(const TrainMaintainer &command) {
                has_distribution(state.board[node_index(printed.id)]);
       }))
     return CommandStatus::invalid_distribution;
-  state.discard.push_back(*card);
+  discard_card(*card);
   events.push_back({EventKind::discarded, Seat::two, *card});
   hand.erase(card);
   refill_deck();
@@ -298,7 +298,7 @@ CommandStatus MatchSession::Frame::trim_repo(const TrimRepo &command) {
     if (found == repo.end())
       return CommandStatus::invalid_source;
     repo.erase(found);
-    state.discard.push_back(card);
+    discard_card(card);
     events.push_back({EventKind::discarded, Seat::two, card});
   }
   refill_deck();

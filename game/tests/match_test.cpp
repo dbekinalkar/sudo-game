@@ -1996,3 +1996,119 @@ TEST_CASE(
     CHECK(match.view_for(Seat::two).turn->phase == Phase::sync);
   }
 }
+
+TEST_CASE(
+    "Virus uses the public card Log and locks revealed cards until Sync") {
+  MatchSession match(42, MatchMode::microsoft_virus);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(submit(seat, command) == CommandStatus::accepted);
+  };
+  const auto end = [&](Seat seat, int count) {
+    for (int step = 0; step < count; ++step)
+      play(seat, EndTurn{});
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a3, {NodeId::a3, NodeId::b4, NodeId::b3}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d1, VirusSuit::storage}});
+  end(Seat::one, 1);
+  play(Seat::one, IssueLicense{18, NodeId::a3});
+  const auto logged = match.view_for(Seat::two);
+  CHECK(logged.discard_size == 0);
+  REQUIRE(logged.virus->log.size() == 1);
+  CHECK(logged.virus->log.front().id == 18);
+  CHECK(logged.virus == match.view_for(Seat::one).virus);
+  end(Seat::one, 2);
+
+  const auto targeted = match.view_for(Seat::two);
+  CHECK(targeted.virus->target == VirusSuit::network);
+  CHECK_FALSE(targeted.virus->exposed);
+  CHECK(targeted.virus->log.empty());
+  CHECK(targeted.top_discard->name == "Process Migration");
+  end(Seat::two, 1);
+  CHECK(submit(Seat::two,
+               VirusAction{VirusRun{VirusRunKind::replicate, 8, NodeId::b1}}) ==
+        CommandStatus::invalid_virus_action);
+  play(Seat::two, VirusAction{VirusRun{VirusRunKind::store, 8, {}}});
+  play(Seat::two, VirusAction{VirusRun{VirusRunKind::infect, 26, NodeId::d1}});
+  CHECK(submit(Seat::two, VirusAction{VirusRun{VirusRunKind::score, 26, {}}}) ==
+        CommandStatus::card_not_in_hand);
+  play(Seat::two,
+       VirusAction{VirusRun{VirusRunKind::replicate, 6, NodeId::b1}});
+  const auto run = match.view_for(Seat::one);
+  CHECK(run.virus->hosts[1] == 2);
+  CHECK(run.virus->samples == 1);
+  CHECK(run.virus->revealed.size() == 3);
+  CHECK(run.hand_sizes[1] == 0);
+  end(Seat::two, 1);
+  const auto sync = match.view_for(Seat::two);
+  CHECK(sync.hand.size() == 3);
+  CHECK(sync.virus->revealed.empty());
+  end(Seat::two, 1);
+  CHECK(match.view_for(Seat::two).hand.size() == 5);
+  end(Seat::two, 1);
+  end(Seat::one, 3);
+
+  CHECK(match.view_for(Seat::two).virus->exposed);
+  CHECK(submit(Seat::two, VirusAction{VirusConvert{NodeId::c1}}) ==
+        CommandStatus::invalid_virus_action);
+  play(Seat::two, VirusAction{VirusConvert{NodeId::b1}});
+  const auto converted = match.view_for(Seat::one);
+  CHECK(converted.virus->samples == 0);
+  CHECK((converted.board[node_index(NodeId::b1)].processes ==
+         ProcessCounts{0, 3}));
+  CHECK(converted.restore == RestorePrompt{NodeId::b1, 1});
+  const auto replayed = MatchSession::replay(match.record());
+  REQUIRE(replayed);
+  CHECK(replayed->view_for(Seat::one) == converted);
+}
+
+TEST_CASE("Virus battles collect defeated defenders as Samples and Host Loss "
+          "discards reproducibly into the Log") {
+  MatchSession match(42, MatchMode::microsoft_virus);
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  const auto end = [&](Seat seat, int count) {
+    for (int step = 0; step < count; ++step)
+      play(seat, EndTurn{});
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  end(Seat::one, 1);
+
+  SECTION("Removed defending processes become Samples before System Restore") {
+    play(Seat::one, StartBattle{NodeId::c1});
+    play(Seat::two, BattleResponse{});
+    CHECK(match.view_for(Seat::one).virus->samples == 1);
+    CHECK(match.view_for(Seat::one).restore == RestorePrompt{NodeId::c1, 1});
+  }
+
+  SECTION("Raid can empty a node and a lost host discards a random card") {
+    end(Seat::one, 2);
+    end(Seat::two, 1);
+    play(Seat::two, VirusAction{VirusRun{VirusRunKind::store, 8, {}}});
+    end(Seat::two, 3);
+    end(Seat::one, 3);
+    play(Seat::two,
+         VirusAction{VirusRaid{
+             NodeId::d3, MoveProcesses{NodeId::d3, NodeId::c1, 4}, false}});
+    end(Seat::two, 4);
+    end(Seat::one, 1);
+    play(Seat::one, March{{NodeId::d1, NodeId::d2, 1},
+                          MoveProcesses{NodeId::d2, NodeId::d3, 1}});
+    play(Seat::one, StartBattle{NodeId::d3});
+    play(Seat::two, BattleResponse{});
+    const auto lost = match.view_for(Seat::one);
+    CHECK(lost.virus->hosts[2] == 0);
+    REQUIRE(lost.virus->log.size() == 1);
+    CHECK(lost.scores[0] == 1);
+    REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+    play(Seat::two, BattleResponse{});
+    CHECK(match.view_for(Seat::one).virus == lost.virus);
+  }
+}

@@ -44,13 +44,15 @@ std::string render_view(const PlayerView &view) {
     for (const auto &pending : view.restore_order)
       restoring += pending.count;
     out << "Process reserves (Microsoft / "
-        << (view.gnu    ? "GNU"
-            : view.worm ? "Worm"
-                        : "IBM")
+        << (view.gnu     ? "GNU"
+            : view.worm  ? "Worm"
+            : view.virus ? "Virus"
+                         : "IBM")
         << "): " << process_reserve(view.board, Seat::one) - restoring << " / "
-        << (view.gnu ? std::to_string(view.gnu->reserve)
-            : view.worm
-                ? "-"
+        << (view.gnu    ? std::to_string(view.gnu->reserve)
+            : view.worm ? "-"
+            : view.virus
+                ? std::to_string(view.virus->reserve)
                 : std::to_string(process_reserve(view.board, Seat::two)))
         << '\n';
     if (setup.waiting) {
@@ -58,6 +60,7 @@ std::string render_view(const PlayerView &view) {
           << (*setup.waiting == Seat::one ? " (Microsoft)\n"
               : view.gnu                  ? " (GNU)\n"
               : view.worm                 ? " (Worm)\n"
+              : view.virus                ? " (Virus)\n"
                                           : " (IBM)\n");
       if (view.viewer == setup.waiting) {
         out << (*setup.waiting == Seat::one
@@ -66,6 +69,8 @@ std::string render_view(const PlayerView &view) {
                 : view.gnu ? "Enter setup-gnu to draw the starting Repo.\n"
                 : view.worm
                     ? "Choose setup-worm thief|recycler|ranger F1..F7.\n"
+                : view.virus
+                    ? "Choose setup-virus CORNER Compute|Storage|Network.\n"
                     : "Choose a corner and an operator (compiler, "
                       "provisioning, strike, salvage) with setup-ibm CORNER "
                       "OPERATOR.\n");
@@ -149,6 +154,22 @@ std::string render_view(const PlayerView &view) {
             << view.gnu->maintainers << " | end to draw\n";
       else
         out << "GNU Sync draw complete.\n";
+    }
+  }
+  if (view.virus && view.standard->virus) {
+    const auto &virus = *view.virus;
+    out << "Virus target: " << virus_suit_name(virus.target)
+        << (virus.exposed ? " (Exposed)" : "")
+        << " | Samples: " << virus.samples << '\n';
+    out << "Virus Log (" << virus.log.size() << "):";
+    for (const auto &card : virus.log)
+      out << ' ' << card.id << ' ' << card.face.name;
+    out << '\n';
+    if (!virus.revealed.empty()) {
+      out << "Revealed:";
+      for (const auto &card : virus.revealed)
+        out << ' ' << card.id << ' ' << card.face.name;
+      out << '\n';
     }
   }
   if (view.worm && view.worm->setup) {
@@ -512,6 +533,15 @@ std::optional<SetupCommand> parse_setup(std::string_view input) {
   const auto node = find_campus_node(home);
   if (!node)
     return std::nullopt;
+  if (command == "setup-virus") {
+    std::string name;
+    if (!(fields >> name) || fields >> extra)
+      return std::nullopt;
+    const auto target = parse_virus_suit(name);
+    if (!target)
+      return std::nullopt;
+    return VirusSetup{*node, *target};
+  }
   if (command == "setup-microsoft") {
     MicrosoftSetup result{*node, {}};
     for (auto &service : result.services) {
@@ -616,6 +646,9 @@ std::string render_log(const std::vector<LogEntry> &log) {
       } else if (const auto *worm = std::get_if<WormSetup>(&*entry.setup)) {
         out << "Worm chose the " << worm_profile_name(worm->profile)
             << " profile at " << campus_location_name(worm->region);
+      } else if (const auto *virus = std::get_if<VirusSetup>(&*entry.setup)) {
+        out << "Virus placed its first Infected Host at "
+            << campus_node(virus->home).name;
       } else {
         out << "GNU set up the Repo";
       }
@@ -625,9 +658,10 @@ std::string render_log(const std::vector<LogEntry> &log) {
           << phase_name(*entry.phase);
       break;
     case EventKind::service_built:
-      out << (*entry.service == ServiceType::distribution ? "GNU"
-              : *entry.actor == Seat::one                 ? "Microsoft"
-                                                          : "IBM")
+      out << (*entry.service == ServiceType::infected_host  ? "Virus"
+              : *entry.service == ServiceType::distribution ? "GNU"
+              : *entry.actor == Seat::one                   ? "Microsoft"
+                                                            : "IBM")
           << " built a " << service_name(*entry.service) << " at "
           << campus_node(*entry.battle_node).name << " for " << entry.amount
           << " points";
@@ -728,6 +762,17 @@ std::string render_log(const std::vector<LogEntry> &log) {
       out << "Worm removed a Microsoft piece at "
           << campus_node(*entry.battle_node).name;
       break;
+    case EventKind::virus_targeted:
+      out << "Virus targeted " << virus_suit_name(*entry.target)
+          << (entry.amount ? " (Exposed)" : "");
+      break;
+    case EventKind::virus_revealed:
+      out << "Virus revealed ";
+      write_card(out, *entry.card);
+      break;
+    case EventKind::virus_sampled:
+      out << "Virus collected " << entry.amount << " Sample(s)";
+      break;
     case EventKind::pieces_removed:
       if (entry.card)
         write_card(out, *entry.card);
@@ -822,6 +867,8 @@ std::string_view status_message(CommandStatus status) {
     return "Choose a valid Worm action, module and destination.";
   case CommandStatus::worm_damage_required:
     return "Worm must choose the requested number of undamaged modules.";
+  case CommandStatus::invalid_virus_action:
+    return "Choose a legal Virus target, card, and Sample payment.";
   case CommandStatus::worm_trim_required:
     return "Worm must remove enough modules to fit the inventory.";
   case CommandStatus::restore_order_required:
@@ -922,6 +969,62 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
              "CORNER OPERATOR or setup-gnu or setup-worm PROFILE REGION\n";
     }
     status = match.submit(viewer, expected, *setup);
+  } else if (input.starts_with("virus-score ") || input.starts_with("store ") ||
+             input.starts_with("infect ") || input.starts_with("replicate ")) {
+    const auto split = input.find(' ');
+    const auto name = input.substr(0, split);
+    const auto kind = name == "infect"        ? VirusRunKind::infect
+                      : name == "replicate"   ? VirusRunKind::replicate
+                      : name == "virus-score" ? VirusRunKind::score
+                                              : VirusRunKind::store;
+    std::istringstream fields{std::string(input.substr(split + 1))};
+    std::string id, destination, extra;
+    fields >> id;
+    const auto card = parse_card_id(id);
+    std::optional<NodeId> node;
+    if (fields >> destination) {
+      node = find_campus_node(destination);
+      if (!node || fields >> extra)
+        return "Usage: infect|replicate CARD_ID NODE or virus-score|store "
+               "CARD_ID\n";
+    }
+    if (!card)
+      return "Usage: infect|replicate CARD_ID NODE or virus-score|store "
+             "CARD_ID\n";
+    status = match.submit(viewer, expected,
+                          VirusAction{VirusRun{kind, *card, node}});
+  } else if (input.starts_with("raid ")) {
+    const auto arguments = input.substr(5);
+    if (const auto node = find_campus_node(arguments)) {
+      status = match.submit(viewer, expected,
+                            VirusAction{VirusRaid{*node, {}, true}});
+    } else {
+      std::istringstream fields{std::string(arguments)};
+      const auto move = read_move(fields);
+      std::string follow, extra;
+      const bool battle = static_cast<bool>(fields >> follow);
+      if (!move || (battle && follow != "battle") || fields >> extra)
+        return "Usage: raid NODE or raid FROM TO COUNT [battle]\n";
+      status = match.submit(viewer, expected,
+                            VirusAction{VirusRaid{move->from, move, battle}});
+    }
+  } else if (input.starts_with("convert ")) {
+    const auto node = find_campus_node(input.substr(8));
+    if (!node)
+      return "Usage: convert NODE\n";
+    status = match.submit(viewer, expected, VirusAction{VirusConvert{*node}});
+  } else if (input.starts_with("replace ")) {
+    std::istringstream fields{std::string(input.substr(8))};
+    std::string target, name, extra;
+    if (!(fields >> target >> name) || fields >> extra)
+      return "Usage: replace NODE SLOT (1..3)\n";
+    const auto node = find_campus_node(target);
+    const auto slot = parse_card_id(name);
+    if (!node || !slot || *slot < 1 || *slot > 3)
+      return "Usage: replace NODE SLOT (1..3)\n";
+    status = match.submit(
+        viewer, expected,
+        VirusAction{VirusReplace{*node, static_cast<std::size_t>(*slot - 1)}});
   } else if (input.starts_with("hop ") || input.starts_with("worm-move ")) {
     const auto name = input.substr(input.find(' ') + 1);
     const auto hop = input.starts_with("hop ");

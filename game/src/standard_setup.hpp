@@ -1,11 +1,18 @@
 #pragma once
 
 #include "campus.hpp"
+#include "virus.hpp"
 #include "worm.hpp"
 
 namespace sudo_game {
 
-enum class MatchMode { prototype, standard, microsoft_gnu, microsoft_worm };
+enum class MatchMode {
+  prototype,
+  standard,
+  microsoft_gnu,
+  microsoft_worm,
+  microsoft_virus
+};
 enum class IbmOperator { compiler, provisioning, strike, salvage };
 enum class JobColumn { recruit, move, battle, build };
 
@@ -26,7 +33,7 @@ struct GnuSetup {
 };
 
 using SetupCommand =
-    std::variant<MicrosoftSetup, IbmSetup, GnuSetup, WormSetup>;
+    std::variant<MicrosoftSetup, IbmSetup, GnuSetup, WormSetup, VirusSetup>;
 
 struct StandardSetup {
   std::optional<Seat> waiting;
@@ -34,6 +41,7 @@ struct StandardSetup {
   std::optional<IbmSetup> ibm;
   bool gnu = false;
   bool worm = false;
+  std::optional<VirusSetup> virus;
   std::array<std::size_t, 4> service_tracks{};
   std::array<JobColumn, 2> system_jobs{};
   std::size_t license_supply = 8;

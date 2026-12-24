@@ -313,6 +313,7 @@ enum class CommandStatus {
   invalid_effect,
   exchange_gift_required,
   init_order_required,
+  compile_required,
   battle_effects_required,
   invalid_compilation_pieces,
   module_unavailable,
@@ -448,6 +449,7 @@ enum class EventKind {
   package_taken,
   package_gifted,
   process_hijacked,
+  hand_revealed,
 };
 
 struct IbmJobView {
@@ -873,7 +875,10 @@ private:
     CommandStatus choose_battle_effects(Seat actor,
                                         const ChooseBattleEffects &command);
     CommandStatus compile(Seat actor, const CompileModule &command,
-                          const CompileChoice *choice = nullptr);
+                          const CompileChoice *choice = nullptr,
+                          bool free = false);
+    bool can_compile_automatically(Seat actor) const;
+    void finish_build_automation(Seat actor);
     CommandStatus compile_immediate_choice(Seat actor, const Card &card,
                                            const CompileChoice &choice);
     CommandStatus hijack_process(Seat actor, const HijackProcess &command);

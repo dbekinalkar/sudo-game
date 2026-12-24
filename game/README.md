@@ -110,6 +110,8 @@ Access Control List adds your tokens to node control. With Process Hijacking com
 
 Use `worker EFFECT_ID PAYMENT_ID move FROM TO COUNT` or `worker EFFECT_ID PAYMENT_ID battle NODE` once per Worker in Run. Use the Worker’s ID for both IDs to spend the Worker itself.
 
+At a Build Automation prompt, use `compile CARD_ID` without compilation nodes. For Process Fork and Package Theft, include the `at` or `trade` choice. If nothing can be compiled, enter `end` to reveal the hand and continue Init.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

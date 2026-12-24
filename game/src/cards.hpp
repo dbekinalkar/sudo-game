@@ -74,6 +74,7 @@ enum class Effect {
   access_control_list,
   process_hijacking,
   worker,
+  build_automation,
   pending,
 };
 

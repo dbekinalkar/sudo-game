@@ -110,6 +110,10 @@ std::string command_panel(const PlayerView &view) {
            "draw  |  discard CARD_ID  |  end";
   if (view.turn->phase_offer) {
     switch (*view.turn->phase_offer) {
+    case Effect::build_automation:
+      return "Build Automation | compile CARD_ID [at NODE | trade GIFT_ID "
+             "TAKE_ID]\n"
+             "end to reveal if you cannot compile";
     case Effect::data_synchronization:
     case Effect::free_trial:
       return "use CARD_ID  |  end to pass";

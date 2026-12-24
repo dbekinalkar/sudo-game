@@ -41,7 +41,8 @@ constexpr std::uint32_t movement_effect_record_version = 29;
 constexpr std::uint32_t immediate_choice_record_version = 30;
 constexpr std::uint32_t control_effect_record_version = 31;
 constexpr std::uint32_t worker_record_version = 32;
-constexpr std::uint32_t record_version = worker_record_version;
+constexpr std::uint32_t build_automation_record_version = 33;
+constexpr std::uint32_t record_version = build_automation_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -468,7 +469,8 @@ void MatchSession::Frame::start_turn() {
     const auto effect = card_by_id(card).effect->effect;
     if (effect == Effect::data_synchronization || effect == Effect::zero_day ||
         effect == Effect::data_broker || effect == Effect::virtual_lan ||
-        effect == Effect::backbone_telemetry)
+        effect == Effect::backbone_telemetry ||
+        effect == Effect::build_automation)
       state.turn->init_effects.push_back(card);
   }
   offer_init_effects();
@@ -555,6 +557,11 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
                : CommandStatus::accepted;
   if (!state.turn->phase_offer && !state.turn->init_effects.empty())
     return CommandStatus::init_order_required;
+  if (state.turn->phase_offer == Effect::build_automation)
+    return std::holds_alternative<CompileModule>(command) ||
+                   std::holds_alternative<EndTurn>(command)
+               ? CommandStatus::accepted
+               : CommandStatus::wrong_phase;
   if (state.turn->phase_offer)
     return std::holds_alternative<UseEffect>(command) ||
                    std::holds_alternative<ChooseEffectCards>(command) ||
@@ -642,6 +649,17 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
 CommandStatus MatchSession::Frame::end_phase(bool abended) {
   auto &turn = *state.turn;
   if (turn.phase_offer) {
+    if (turn.phase_offer == Effect::build_automation) {
+      if (can_compile_automatically(state.active))
+        return CommandStatus::compile_required;
+      events.push_back({.kind = EventKind::hand_revealed,
+                        .actor = state.active,
+                        .card = {}});
+      for (const auto card : state.hands[seat_index(state.active)])
+        events.push_back({.kind = EventKind::hand_revealed,
+                          .actor = state.active,
+                          .card = card});
+    }
     close_phase_offer();
     return CommandStatus::accepted;
   }
@@ -791,7 +809,8 @@ void MatchSession::Frame::finish_sync_start() {
 
 CommandStatus MatchSession::Frame::compile(Seat actor,
                                            const CompileModule &command,
-                                           const CompileChoice *choice) {
+                                           const CompileChoice *choice,
+                                           bool free) {
   auto &hand = state.hands[seat_index(actor)];
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end()) {
@@ -848,6 +867,10 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       if (state.record_version < worker_record_version)
         return CommandStatus::invalid_effect;
       break;
+    case Effect::build_automation:
+      if (state.record_version < build_automation_record_version)
+        return CommandStatus::invalid_effect;
+      break;
     case Effect::zero_day:
     case Effect::data_broker:
     case Effect::peer_exchange:
@@ -885,8 +908,9 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       return CommandStatus::invalid_effect;
     icons = definition.effect->icons;
   }
-  const auto cost =
-      std::ranges::count_if(icons, [](auto icon) { return !icon.empty(); });
+  const auto cost = free ? 0 : std::ranges::count_if(icons, [](auto icon) {
+    return !icon.empty();
+  });
   if (command.nodes.size() != static_cast<std::size_t>(cost)) {
     return CommandStatus::invalid_compilation_pieces;
   }
@@ -974,11 +998,10 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   const bool compiler_operator =
       state.standard && state.standard->ibm &&
       state.standard->ibm->system_operator == IbmOperator::compiler;
-  const auto base_points =
-      !gnu && !worm && selected.front()->type == ServiceType::mainframe &&
-              !compiler_operator
-          ? std::size_t{1}
-          : recipe->points;
+  const bool ibm = free ? actor == Seat::two && state.ibm_queue.has_value()
+                        : !selected.empty() &&
+                              selected.front()->type == ServiceType::mainframe;
+  const auto base_points = ibm && !compiler_operator ? 1 : recipe->points;
   const auto cluster = state.map.landmark(LandmarkKind::build_cluster);
   auto &cluster_used = state.used_landmarks[static_cast<std::size_t>(
       LandmarkKind::build_cluster)];
@@ -1728,11 +1751,16 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (state.turn)
       ++state.turn->actions_spent;
   } else if (compile) {
+    const bool automated =
+        state.turn && state.turn->phase_offer == Effect::build_automation;
     const auto status = next.compile(
-        actor, *compile, compile_choice ? &compile_choice->choice : nullptr);
+        actor, *compile, compile_choice ? &compile_choice->choice : nullptr,
+        automated);
     if (status != CommandStatus::accepted) {
       return status;
     }
+    if (automated)
+      next.finish_build_automation(actor);
   } else if (build || issue || roll_out) {
     const auto status = build   ? next.build(actor, *build)
                         : issue ? next.issue_license(actor, *issue)
@@ -1833,6 +1861,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != movement_effect_record_version &&
        record.version != immediate_choice_record_version &&
        record.version != control_effect_record_version &&
+       record.version != worker_record_version &&
        record.version != record_version) ||
       (record.mode == MatchMode::standard &&
        record.version < standard_setup_record_version) ||

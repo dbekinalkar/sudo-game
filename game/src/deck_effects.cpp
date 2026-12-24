@@ -148,6 +148,53 @@ CommandStatus MatchSession::Frame::use_worker(Seat actor,
   return movement ? move(actor, *movement) : start_battle(actor, node);
 }
 
+bool MatchSession::Frame::can_compile_automatically(Seat actor) const {
+  const auto &hand = state.hands[seat_index(actor)];
+  for (const auto id : hand) {
+    const auto card = card_by_id(id);
+    std::optional<CompileChoice> choice;
+    if (card.effect && card.effect->effect == Effect::process_fork) {
+      const auto node =
+          std::ranges::find_if(state.map.nodes, [&](const CampusNode &item) {
+            return faction_present(actor, item.id) &&
+                   (actor == Seat::one || can_place_outside_hq(item.id));
+          });
+      if (node == state.map.nodes.end())
+        continue;
+      choice = node->id;
+    } else if (card.effect && card.effect->effect == Effect::package_theft) {
+      const auto &area = state.play_areas[seat_index(opponent(actor))];
+      const auto gift =
+          std::ranges::find_if(hand, [id](CardId item) { return item != id; });
+      if (gift == hand.end() || area.empty())
+        continue;
+      choice = CompiledCardTrade{*gift, area.front()};
+    }
+    Frame probe{state, random, {}, {}};
+    if (probe.compile(actor, {id, {}}, choice ? &*choice : nullptr, true) ==
+        CommandStatus::accepted)
+      return true;
+  }
+  return false;
+}
+
+void MatchSession::Frame::finish_build_automation(Seat actor) {
+  auto &area = state.play_areas[seat_index(actor)];
+  const auto automation = std::ranges::find_if(area, [](CardId card) {
+    return card_by_id(card).effect->effect == Effect::build_automation;
+  });
+  events.push_back(
+      {.kind = EventKind::effect_used, .actor = actor, .card = *automation});
+  discard_card(*automation);
+  area.erase(automation);
+  refill_deck();
+  if (state.winner) {
+    state.turn->phase_offer.reset();
+    return;
+  }
+  close_phase_offer();
+}
+
 void MatchSession::Frame::offer_init_effects() {
   auto &turn = *state.turn;
   if (turn.init_effects.size() == 1) {

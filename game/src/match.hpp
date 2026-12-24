@@ -266,6 +266,9 @@ struct UseDynamicLinking {
   Module module;
   CardAction action;
 };
+struct BatchMove {
+  std::variant<MoveProcesses, WormMove> move;
+};
 
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
@@ -280,7 +283,7 @@ using Command = std::variant<
     ChooseEffectCards, ExchangeGift, SelectInitEffect, CompileWithChoice,
     HijackProcess, UseWorker, ChooseAggressiveExecution, SelectBeforeRoll,
     ResolveWatchdog, ResolveDeployment, PlayExceptionHandler, UseDynamicLinking,
-    OrchestrateBattle>;
+    OrchestrateBattle, BatchMove>;
 
 struct PlayedCommand {
   Seat actor;
@@ -344,6 +347,7 @@ enum class CommandStatus {
   compile_required,
   before_roll_required,
   orchestration_required,
+  batch_move_required,
   battle_effects_required,
   invalid_compilation_pieces,
   module_unavailable,
@@ -695,6 +699,10 @@ private:
     BattlePrompt battle;
     BeforeRollPrompt prompt;
   };
+  struct PendingBatchProcessing {
+    CardId card;
+    std::optional<NodeId> destination;
+  };
 
   struct IbmJob {
     std::optional<CardId> card;
@@ -767,6 +775,7 @@ private:
     std::array<ModuleCounts, 2> exhausted_modules{};
     ProcessCounts crash_dump_processes{};
     std::optional<CardId> orchestrating;
+    std::optional<PendingBatchProcessing> batch_processing;
     std::array<std::vector<CardId>, 2> play_areas;
     std::array<std::vector<CardId>, 2> used_effects;
     std::optional<StandardSetup> standard;
@@ -957,6 +966,13 @@ private:
     CommandStatus orchestrate_battle(Seat actor,
                                      const OrchestrateBattle &command);
     void finish_orchestration();
+    bool battle_pending() const;
+    bool can_batch_move() const;
+    CommandStatus batch_move(const BatchMove &command);
+    bool offer_batch_processing();
+    void discard_batch_processing(CardId card);
+    void advance_batch_processing();
+    void start_run();
     CommandStatus compile_immediate_choice(Seat actor, const Card &card,
                                            const CompileChoice &choice);
     CommandStatus hijack_process(Seat actor, const HijackProcess &command);

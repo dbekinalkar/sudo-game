@@ -138,6 +138,10 @@ std::string command_panel(const PlayerView &view) {
     case Effect::remote_orchestration:
       return "Remote Orchestration | orchestrate PAYMENT_ID NODE 1|2\n"
              "end if no battle is possible";
+    case Effect::batch_processing:
+      return view.viewer == Seat::two && view.worm
+                 ? "Batch Processing | batch worm NODE"
+                 : "Batch Processing | batch FROM TO COUNT";
     case Effect::data_synchronization:
     case Effect::free_trial:
       return "use CARD_ID  |  end to pass";

@@ -130,6 +130,11 @@ std::string render_view(const PlayerView &view) {
           out << "orchestrate PAYMENT_ID NODE ATTACKER_SEAT, or end if no "
                  "battle is possible.\n";
           break;
+        case Effect::batch_processing:
+          out << (view.viewer == Seat::two && view.worm
+                      ? "batch worm NODE\n"
+                      : "batch FROM TO COUNT\n");
+          break;
         case Effect::zero_day:
         case Effect::data_broker:
         case Effect::interrupt_handler:
@@ -147,7 +152,8 @@ std::string render_view(const PlayerView &view) {
           break;
         }
         if (*view.turn->phase_offer != Effect::build_automation &&
-            *view.turn->phase_offer != Effect::remote_orchestration)
+            *view.turn->phase_offer != Effect::remote_orchestration &&
+            *view.turn->phase_offer != Effect::batch_processing)
           out << " or end to pass.\n";
       }
     }
@@ -1128,6 +1134,8 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::orchestration_required:
     return "Remote Orchestration requires a battle when a matching payment "
            "and legal attacker are available.";
+  case CommandStatus::batch_move_required:
+    return "Batch Processing requires a move before Run.";
   case CommandStatus::invalid_effect:
     return "That card effect is unavailable in the current state or timing "
            "window.";
@@ -1567,6 +1575,27 @@ static std::string execute_request(MatchSession &match, Seat viewer,
                                         effect_action})
                      : match.submit(viewer, expected,
                                     UseWorker{*id, *cost, effect_action});
+  } else if (input.starts_with("batch ")) {
+    const auto arguments = input.substr(6);
+    constexpr auto usage =
+        "Usage: batch [shuttle] FROM TO COUNT | batch worm NODE\n";
+    if (arguments.starts_with("worm ")) {
+      const auto node = map.find_node(arguments.substr(5));
+      if (!node)
+        return usage;
+      status =
+          match.submit(viewer, expected, BatchMove{WormMove{*node, false}});
+    } else {
+      const bool shuttle = arguments.starts_with("shuttle ");
+      std::istringstream fields{
+          std::string(shuttle ? arguments.substr(8) : arguments)};
+      auto move = read_move(fields, map);
+      std::string extra;
+      if (!move || fields >> extra)
+        return usage;
+      move->shuttle = shuttle;
+      status = match.submit(viewer, expected, BatchMove{*move});
+    }
   } else if (input.starts_with("orchestrate ")) {
     std::istringstream fields{std::string(input.substr(12))};
     std::string card, name, attacker, extra;

@@ -54,7 +54,8 @@ Work through one playable slice at a time. Check off a slice after its rule test
   - [x] Resolve Dynamic Linking with tracked exhaustion of compiled modules.
   - [x] Resolve Privilege Claim in two-seat games, where Monopoly cards are removed at setup.
   - [x] Resolve Crash Dumps after Storage Hub, System Restore, and other effects that keep losses out of supply.
-  - [ ] Resolve Batch Processing, Follow-up Execution, Pipeline, and Retry Attack across compound actions.
+  - [x] Resolve Batch Processing's end-of-Init move and battle.
+  - [ ] Resolve Follow-up Execution, Pipeline, and Retry Attack across compound actions.
   - [x] Resolve Remote Orchestration with the forced attacker retaining its choices during battle.
   - [ ] Resolve Compute, Storage, and Network Abstraction and the `sudo` rule override.
 - [ ] Add variant map topology and Advanced Setup, including drafting and private starting-hand choices.

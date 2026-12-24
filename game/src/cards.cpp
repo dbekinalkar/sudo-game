@@ -472,7 +472,7 @@ constexpr std::array automation_definitions{
                    1,
                    false,
                    {},
-                   EffectRecipe{Effect::pending, {"Network"}}},
+                   EffectRecipe{Effect::retry_attack, {"Network"}}},
     CardDefinition{"Pipeline",
                    "Compute",
                    1,

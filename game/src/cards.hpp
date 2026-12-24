@@ -84,6 +84,7 @@ enum class Effect {
   crash_dumps,
   remote_orchestration,
   batch_processing,
+  retry_attack,
   pending,
 };
 

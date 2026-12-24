@@ -124,6 +124,9 @@ std::string command_panel(const PlayerView &view) {
                     (view.battle->exception_handler_available
                          ? "  |  exception spend|PAYMENT_ID"
                          : ""));
+  if (view.retry_attack)
+    return only(view.retry_attack->attacker,
+                "Retry Attack | retry-attack | pass");
   if (view.viewer != view.active)
     return waiting_for(view.active);
   if (!view.turn)

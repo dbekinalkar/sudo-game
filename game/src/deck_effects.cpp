@@ -267,16 +267,9 @@ void MatchSession::Frame::resolve_crash_dumps(Seat actor, CardId card) {
 
 bool MatchSession::Frame::can_orchestrate(Seat actor) const {
   const auto &hand = state.hands[seat_index(actor)];
-  const bool rival_can_attack =
-      !state.worm ||
-      std::ranges::any_of(state.worm->view.modules,
-                          [](const WormModule &module) {
-                            return module.type == Module::exploit &&
-                                   module.ready && !module.damaged;
-                          });
   return std::ranges::any_of(state.map.nodes, [&](const CampusNode &node) {
-    if (!can_start_battle(Seat::one, node.id) &&
-        (!rival_can_attack || !can_start_battle(Seat::two, node.id)))
+    if (!can_take_battle(Seat::one, node.id) &&
+        !can_take_battle(Seat::two, node.id))
       return false;
     return std::ranges::any_of(hand, [&](CardId card) {
       const auto suit = card_by_id(card).face.suit;
@@ -331,9 +324,44 @@ void MatchSession::Frame::finish_orchestration() {
 }
 
 bool MatchSession::Frame::battle_pending() const {
+  return state.retry_attack || battle_responses_pending();
+}
+
+bool MatchSession::Frame::battle_responses_pending() const {
   return state.battle || state.before_roll || state.after_roll ||
          state.damage || state.storage_hub || state.restore ||
          !gnu_responses().empty();
+}
+
+bool MatchSession::Frame::can_take_battle(Seat attacker, NodeId node) const {
+  if (!can_start_battle(attacker, node))
+    return false;
+  return attacker != Seat::two || !state.worm ||
+         std::ranges::any_of(state.worm->view.modules,
+                             [](const WormModule &module) {
+                               return module.type == Module::exploit &&
+                                      module.ready && !module.damaged;
+                             });
+}
+
+void MatchSession::Frame::offer_retry_attack() {
+  if (!state.winner && battle_responses_pending())
+    return;
+  const auto candidate = *state.retry_candidate;
+  state.retry_candidate.reset();
+  if (!state.winner && can_take_battle(candidate.attacker, candidate.node))
+    state.retry_attack = candidate;
+}
+
+CommandStatus
+MatchSession::Frame::resolve_retry_attack(Seat actor,
+                                          const ResolveRetryAttack &command) {
+  const auto prompt = *state.retry_attack;
+  state.retry_attack.reset();
+  if (!command.retry)
+    return CommandStatus::accepted;
+  settle_battle_card(actor, prompt.card, std::nullopt, prompt.node);
+  return take_card_action(actor, StartBattle{prompt.node});
 }
 
 bool MatchSession::Frame::can_batch_move() const {

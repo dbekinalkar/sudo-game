@@ -269,6 +269,13 @@ std::string render_view(const PlayerView &view) {
         out << "Exception Handler | exception spend|PAYMENT_ID\n";
     }
   }
+  if (view.retry_attack) {
+    const auto &prompt = *view.retry_attack;
+    out << "Retry Attack at " << view.map.node(prompt.node).name << " | Seat "
+        << seat_number(prompt.attacker) << " may retry.\n";
+    if (view.viewer == prompt.attacker)
+      out << "Enter retry-attack or pass.\n";
+  }
   if (view.exchange_giver)
     out << "Seat " << seat_number(*view.exchange_giver)
         << " must finish the exchange with gift CARD_ID.\n";
@@ -1136,6 +1143,8 @@ std::string_view status_message(CommandStatus status) {
            "and legal attacker are available.";
   case CommandStatus::batch_move_required:
     return "Batch Processing requires a move before Run.";
+  case CommandStatus::retry_attack_required:
+    return "Wait for the attacker to enter retry-attack or pass.";
   case CommandStatus::invalid_effect:
     return "That card effect is unavailable in the current state or timing "
            "window.";
@@ -1723,14 +1732,17 @@ static std::string execute_request(MatchSession &match, Seat viewer,
         OrderStorageHub{input.back() == '1' ? Seat::one : Seat::two});
   } else if (input == "storage-hub") {
     status = match.submit(viewer, expected, ChooseStorageHub{true});
+  } else if (input == "retry-attack") {
+    status = match.submit(viewer, expected, ResolveRetryAttack{true});
   } else if (input == "pass") {
     const auto view = match.view_for(viewer);
     const Command response = view.storage_hub ? Command{ChooseStorageHub{false}}
                              : view.battle_effects
                                  ? Command{ChooseBattleEffects{}}
-                             : view.restore     ? Command{RestoreResponse{}}
-                             : view.before_roll ? Command{ResolveDeployment{}}
-                                                : Command{BattleResponse{}};
+                             : view.restore      ? Command{RestoreResponse{}}
+                             : view.before_roll  ? Command{ResolveDeployment{}}
+                             : view.retry_attack ? Command{ResolveRetryAttack{}}
+                                                 : Command{BattleResponse{}};
     status = match.submit(viewer, expected, response);
   } else if (input.starts_with("pre-roll ")) {
     const auto card = parse_card_id(input.substr(9));

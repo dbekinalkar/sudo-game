@@ -120,6 +120,8 @@ As defender with Exception Handler compiled, enter `exception spend` to spend th
 
 Use `link-module EFFECT_ID MODULE_INDEX move FROM TO COUNT` or `link-module EFFECT_ID MODULE_INDEX battle NODE` once per Run. Find module indices and exhausted copies in `market`. Exhaustion persists at the end of the turn.
 
+Privilege Claim discards at the end of Sync. Two-seat setup removes Monopoly cards, so there is none to take.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

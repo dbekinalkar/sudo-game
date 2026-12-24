@@ -346,7 +346,7 @@ constexpr std::array automation_definitions{
                    1,
                    false,
                    {},
-                   EffectRecipe{Effect::pending, {"Storage"}}},
+                   EffectRecipe{Effect::privilege_claim, {"Storage"}}},
     CardDefinition{"GDB", "Root", 1, false,
                    ModuleRecipe{Module::debugger, "Compute", 1, 1}},
     CardDefinition{"GDB", "Storage", 1, false,

@@ -3272,3 +3272,32 @@ TEST_CASE(
   REQUIRE(restored);
   CHECK(restored->view_for(Seat::one) == match.view_for(Seat::one));
 }
+
+TEST_CASE("Privilege Claim discards at Sync without taking a Monopoly in "
+          "two-seat play") {
+  MatchSession match(106, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                             .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a1, NodeId::a2, NodeId::b1}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{113, {NodeId::a2}});
+  play(Seat::one, EndTurn{});
+  const auto before = match.view_for(Seat::one);
+  REQUIRE(before.turn->phase == Phase::sync);
+  REQUIRE_FALSE(before.play_areas[0].empty());
+  CHECK(before.play_areas[0].front().id == 113);
+
+  play(Seat::one, EndTurn{});
+  const auto after = match.view_for(Seat::one);
+  CHECK(after.active == Seat::two);
+  CHECK(after.play_areas[0].empty());
+  CHECK(after.scores == before.scores);
+  CHECK(after.hand == before.hand);
+  REQUIRE(after.top_discard);
+  CHECK(after.top_discard->name == "Privilege Claim");
+}

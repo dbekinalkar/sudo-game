@@ -226,6 +226,21 @@ void MatchSession::Frame::finish_build_automation(Seat actor) {
   close_phase_offer();
 }
 
+void MatchSession::Frame::resolve_privilege_claim(Seat actor) {
+  auto &area = state.play_areas[seat_index(actor)];
+  const auto claim = std::ranges::find_if(area, [](CardId card) {
+    return card_by_id(card).effect->effect == Effect::privilege_claim;
+  });
+  if (claim == area.end())
+    return;
+  // Both two-seat setup procedures remove Monopoly cards from the game.
+  events.push_back(
+      {.kind = EventKind::effect_used, .actor = actor, .card = *claim});
+  discard_card(*claim);
+  area.erase(claim);
+  refill_deck();
+}
+
 void MatchSession::Frame::offer_init_effects() {
   auto &turn = *state.turn;
   if (turn.init_effects.size() == 1) {

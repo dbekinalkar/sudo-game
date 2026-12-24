@@ -938,6 +938,7 @@ private:
                           bool free = false);
     bool can_compile_automatically(Seat actor) const;
     void finish_build_automation(Seat actor);
+    void resolve_privilege_claim(Seat actor);
     CommandStatus compile_immediate_choice(Seat actor, const Card &card,
                                            const CompileChoice &choice);
     CommandStatus hijack_process(Seat actor, const HijackProcess &command);

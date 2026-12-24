@@ -200,7 +200,7 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
                                                std::string_view suit) {
   state.immediate_effect = PendingImmediateEffect{card, {}};
   const auto victim = opponent(actor);
-  std::array<std::size_t, 2> points{};
+  SeatCounts points{};
   for (const auto &printed : state.map.nodes) {
     if (!state.map.matches(printed.id, suit))
       continue;
@@ -274,8 +274,7 @@ MatchSession::Frame::choose_restore_node(const ChooseRestoreNode &choice) {
 
 void MatchSession::Frame::begin_damage(
     const BattlePrompt &battle, std::optional<std::array<std::size_t, 2>> rolls,
-    std::array<std::size_t, 2> hits,
-    std::optional<InterruptContinuation> continuation) {
+    SeatCounts hits, std::optional<InterruptContinuation> continuation) {
   state.damage = PendingDamage{battle,
                                BattleResult{battle.node, rolls, 0, 0},
                                hits,
@@ -290,7 +289,11 @@ void MatchSession::Frame::advance_damage() {
   auto &damage = *state.damage;
   const auto id = damage.battle.node;
   auto &node = state.board[node_index(id)];
-  for (const auto victim : {state.active, opponent(state.active)}) {
+  auto victim = state.active;
+  for (std::size_t player = 0; player < state.turn_order.count;
+       ++player, victim = state.turn_order.next(victim)) {
+    if (victim != damage.battle.attacker && victim != damage.battle.defender)
+      continue;
     const auto seat = seat_index(victim);
     if (damage.chosen[seat])
       continue;
@@ -365,7 +368,7 @@ void MatchSession::Frame::advance_damage() {
                     .card = {},
                     .battle_result = result});
 
-  std::array<std::size_t, 2> points{};
+  SeatCounts points{};
   points[attacker_index] = defender_losses.services + defender_losses.tokens;
   points[defender_index] = attacker_losses.services + attacker_losses.tokens;
   if (worm_at(id)) {
@@ -428,7 +431,7 @@ void MatchSession::Frame::finish_battle_losses(
 
 CommandStatus
 MatchSession::Frame::order_storage_hub(const OrderStorageHub &command) {
-  if (seat_index(command.first) >= state.hands.size())
+  if (seat_index(command.first) >= state.turn_order.count)
     return CommandStatus::storage_hub_required;
   state.storage_hub->prompt.responder = command.first;
   return CommandStatus::accepted;

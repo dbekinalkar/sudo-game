@@ -429,7 +429,7 @@ struct BattleEffectsPrompt {
   NodeId node;
   std::array<std::size_t, 2> rolls;
   std::optional<Seat> responder;
-  std::array<std::vector<CardId>, 2> available;
+  SeatArray<std::vector<CardId>> available;
   std::optional<Seat> aggressive;
   bool operator==(const BattleEffectsPrompt &) const = default;
 };
@@ -467,7 +467,7 @@ struct StorageHubPrompt {
   NodeId from;
   NodeId hub;
   std::optional<Seat> responder;
-  std::array<std::size_t, 2> counts;
+  SeatArray<std::size_t> counts;
   bool operator==(const StorageHubPrompt &) const = default;
 };
 
@@ -606,7 +606,7 @@ struct PlayerView {
   Revision revision;
   Seat viewer;
   Seat active;
-  std::array<std::size_t, 2> hand_sizes;
+  SeatArray<std::size_t> hand_sizes;
   std::size_t deck_size;
   std::size_t discard_size;
   std::optional<CardFace> top_discard;
@@ -621,29 +621,30 @@ struct PlayerView {
   std::optional<CasualtyPrompt> casualties;
   std::optional<BattleEffectsPrompt> battle_effects;
   std::optional<Seat> exchange_giver;
-  std::array<std::size_t, 2> scores;
+  SeatArray<std::size_t> scores;
   std::optional<Seat> winner;
   ModuleCounts module_market;
-  std::array<ModuleCounts, 2> compiled_modules;
+  SeatArray<ModuleCounts> compiled_modules;
   std::optional<StandardSetup> standard;
-  std::optional<std::array<bool, 2>> starting_hands_ready;
+  std::optional<SeatArray<bool>> starting_hands_ready;
   std::optional<StandardTurn> turn;
   std::optional<IbmQueueView> ibm_queue;
   std::optional<GnuView> gnu;
   std::optional<WormView> worm;
   std::optional<VirusView> virus;
   std::vector<Card> public_discards;
-  std::array<std::vector<Card>, 2> play_areas;
+  SeatArray<std::vector<Card>> play_areas;
   bool can_draw;
   bool can_undo;
   bool can_redo;
   std::array<std::optional<Seat>, campus_node_count> rulers;
   std::optional<BeforeRollPrompt> before_roll;
-  std::array<ModuleCounts, 2> exhausted_modules;
+  SeatArray<ModuleCounts> exhausted_modules;
   ProcessCounts crash_dump_processes;
   std::optional<RetryAttackPrompt> retry_attack;
   std::optional<MovementEffectPrompt> movement_effect;
   bool abstraction_used;
+  SeatOrder turn_order;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -728,18 +729,18 @@ private:
   struct PendingDamage {
     BattlePrompt battle;
     BattleResult result;
-    std::array<std::size_t, 2> hits;
-    std::array<std::optional<std::vector<Casualty>>, 2> chosen;
+    SeatArray<std::size_t> hits;
+    SeatArray<std::optional<std::vector<Casualty>>> chosen;
     std::optional<InterruptContinuation> continuation;
     std::optional<CasualtyPrompt> prompt;
     std::optional<std::vector<std::size_t>> worm_modules;
   };
 
   struct BattleModifiers {
-    std::array<bool, 2> firewall{};
+    SeatArray<bool> firewall{};
     bool brute_force = false;
     bool intrusion_prevention = false;
-    std::array<std::size_t, 2> extra_hits{};
+    SeatArray<std::size_t> extra_hits{};
   };
 
   struct PendingBattleEffects {
@@ -825,7 +826,8 @@ private:
   struct GameState {
     std::uint32_t record_version = 0;
     Seat active = Seat::one;
-    std::array<std::vector<CardId>, 2> hands;
+    SeatOrder turn_order;
+    SeatArray<std::vector<CardId>> hands;
     std::vector<CardId> deck;
     std::vector<CardId> discard;
     CampusBoard board{};
@@ -833,11 +835,11 @@ private:
     std::optional<LandmarkSetup> landmark_setup;
     std::array<bool, static_cast<std::size_t>(LandmarkKind::count)>
         used_landmarks{};
-    std::array<std::size_t, 2> scores{};
+    SeatArray<std::size_t> scores{};
     std::optional<Seat> winner;
     ModuleCounts module_market{};
-    std::array<ModuleCounts, 2> compiled_modules{};
-    std::array<ModuleCounts, 2> exhausted_modules{};
+    SeatArray<ModuleCounts> compiled_modules{};
+    SeatArray<ModuleCounts> exhausted_modules{};
     ProcessCounts crash_dump_processes{};
     std::optional<CardId> orchestrating;
     std::optional<PendingBatchProcessing> batch_processing;
@@ -845,12 +847,11 @@ private:
     std::optional<RetryAttackPrompt> retry_attack;
     std::vector<PendingMovementEffect> movement_effects;
     std::vector<SuspendedBeforeRoll> suspended_before_roll;
-    std::array<std::vector<CardId>, 2> play_areas;
-    std::array<std::vector<CardId>, 2> used_effects;
-    std::array<bool, 2> used_abstraction{};
+    SeatArray<std::vector<CardId>> play_areas;
+    SeatArray<std::vector<CardId>> used_effects;
+    SeatArray<bool> used_abstraction{};
     std::optional<StandardSetup> standard;
-    std::optional<std::array<std::optional<std::vector<CardId>>, 2>>
-        starting_hands;
+    std::optional<SeatArray<std::optional<std::vector<CardId>>>> starting_hands;
     std::optional<StandardTurn> turn;
     std::optional<IbmQueue> ibm_queue;
     std::optional<GnuState> gnu;
@@ -1073,7 +1074,7 @@ private:
     CommandStatus take_card_action(Seat actor, const CardAction &action);
     CommandStatus continue_card_action(Seat actor, const CardAction &action,
                                        std::optional<NodeId> override_node);
-    void score(std::array<std::size_t, 2> points);
+    void score(SeatArray<std::size_t> points);
     void refresh_services(Seat actor);
     void start_turn();
     void finish_init_start();
@@ -1097,7 +1098,7 @@ private:
     CommandStatus choose_restore_node(const ChooseRestoreNode &choice);
     void begin_damage(const BattlePrompt &battle,
                       std::optional<std::array<std::size_t, 2>> rolls,
-                      std::array<std::size_t, 2> hits,
+                      SeatArray<std::size_t> hits,
                       std::optional<InterruptContinuation> continuation = {});
     void advance_damage();
     CommandStatus choose_casualties(const ChooseCasualties &command);

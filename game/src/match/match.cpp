@@ -121,8 +121,10 @@ MatchSession::Frame::keep_starting_hand(Seat actor,
   choices[index] = std::move(returned);
   events.push_back(
       {.kind = EventKind::starting_hand_kept, .actor = actor, .card = {}});
-  if (choices[0] && choices[1]) {
-    for (const auto &cards : choices)
+  const auto participating = std::span{choices}.first(state.turn_order.count);
+  if (std::ranges::all_of(
+          participating, [](const auto &cards) { return cards.has_value(); })) {
+    for (const auto &cards : participating)
       state.deck.insert(state.deck.end(), cards->begin(), cards->end());
     shuffle(state.deck, random);
     state.starting_hands.reset();
@@ -207,7 +209,7 @@ bool MatchSession::Frame::can_start_battle(Seat actor, NodeId node,
                                            std::optional<Seat> chosen) const {
   const auto defender = chosen.value_or(opponent(actor));
   const auto index = node_index(node);
-  if (defender == actor || seat_index(defender) >= state.hands.size() ||
+  if (defender == actor || seat_index(defender) >= state.turn_order.count ||
       index >= state.board.size() ||
       (state.board[index].processes[seat_index(actor)] == 0 &&
        !(actor == Seat::two && worm_at(node)))) {
@@ -251,7 +253,7 @@ CommandStatus MatchSession::Frame::open_link(Seat actor,
   hand.erase(card);
   refill_deck();
   state.opened_link_this_turn = true;
-  std::array<std::size_t, 2> points{};
+  SeatCounts points{};
   points[seat_index(actor)] = 1;
   score(points);
   return CommandStatus::accepted;
@@ -323,7 +325,7 @@ void MatchSession::Frame::resolve_rolled_battle(
       (modifiers.firewall[attacker_index] ? 0 : std::min(rolls[1], defender)) +
       modifiers.intrusion_prevention + modifiers.extra_hits[defender_index];
   if (state.manual_casualties) {
-    std::array<std::size_t, 2> hits{};
+    SeatCounts hits{};
     hits[seat_index(prompt.attacker)] = defend_hits;
     hits[defender_index] = attack_hits;
     begin_damage(prompt, rolls, hits);
@@ -341,7 +343,7 @@ void MatchSession::Frame::resolve_rolled_battle(
                         prompt.node, rolls, attacker_losses.processes,
                         defender_losses.processes, attacker_losses.services,
                         defender_losses.services}});
-  std::array<std::size_t, 2> points{};
+  SeatCounts points{};
   points[seat_index(prompt.attacker)] = defender_losses.services;
   points[defender_index] = attacker_losses.services;
   score(points);
@@ -423,7 +425,7 @@ MatchSession::Frame::respond_to_battle(Seat actor,
     return CommandStatus::accepted;
   }
   if (state.manual_casualties) {
-    std::array<std::size_t, 2> hits{};
+    SeatCounts hits{};
     hits[seat_index(prompt.attacker)] = pending.interrupt_hits;
     begin_damage(prompt, {}, hits, continuation);
     return CommandStatus::accepted;
@@ -437,7 +439,7 @@ MatchSession::Frame::respond_to_battle(Seat actor,
        .card = {},
        .battle_result = BattleResult{
            prompt.node, {}, losses.processes, 0, losses.services}});
-  std::array<std::size_t, 2> points{};
+  SeatCounts points{};
   points[seat_index(prompt.defender)] = losses.services;
   score(points);
   if (prompt.attacker != Seat::one ||
@@ -446,13 +448,16 @@ MatchSession::Frame::respond_to_battle(Seat actor,
   return CommandStatus::accepted;
 }
 
-void MatchSession::Frame::score(std::array<std::size_t, 2> points) {
-  for (const auto seat : {state.active, opponent(state.active)}) {
+void MatchSession::Frame::score(SeatCounts points) {
+  for (auto seat = state.active;;) {
     auto &total = state.scores[seat_index(seat)];
     total += points[seat_index(seat)];
     if (total >= victory_score && !state.winner) {
       state.winner = seat;
     }
+    seat = state.turn_order.next(seat);
+    if (seat == state.active)
+      break;
   }
 }
 
@@ -759,7 +764,7 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
       return CommandStatus::hand_limit;
     resolve_privilege_claim(state.active);
     if (state.map.relay && rules_at(state.active, *state.map.relay)) {
-      std::array<std::size_t, 2> points{};
+      SeatCounts points{};
       points[seat_index(state.active)] = 1;
       events.push_back({.kind = EventKind::relay_scored,
                         .actor = state.active,
@@ -774,7 +779,7 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
     if (backup && state.hands[seat_index(state.active)].size() <= 1 &&
         !state.deck.empty() && rules_at(state.active, *backup))
       draw(state.active);
-    state.active = opponent(state.active);
+    state.active = state.turn_order.next(state.active);
     start_turn();
     return CommandStatus::accepted;
   }
@@ -1129,7 +1134,7 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   const auto points = base_points +
                       has_effect(actor, Effect::optimizing_compiler) +
                       cluster_bonus;
-  std::array<std::size_t, 2> awards{};
+  SeatCounts awards{};
   awards[seat_index(actor)] = points;
   score(awards);
   events.push_back({.kind = EventKind::module_compiled,
@@ -1222,7 +1227,7 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
       return CommandStatus::invalid_effect;
     announce();
     draw(actor);
-    std::array<std::size_t, 2> points{};
+    SeatCounts points{};
     points[rival] = 1;
     score(points);
     close_phase_offer();
@@ -1259,7 +1264,7 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     if (state.turn->phase != Phase::init || command.node)
       return CommandStatus::invalid_effect;
     announce();
-    std::array<std::size_t, 2> points{};
+    SeatCounts points{};
     points[seat] =
         std::ranges::count_if(state.map.nodes, [&](const auto &node) {
           return rules_at(actor, node.id);
@@ -1281,7 +1286,7 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
     other_hand.erase(other_hand.begin() + index);
     privately_show(actor, taken);
     privately_show(opponent(actor), taken);
-    std::array<std::size_t, 2> points{};
+    SeatCounts points{};
     points[rival] = 1;
     score(points);
     used.push_back(*card);
@@ -1386,11 +1391,22 @@ const BoardMap &MatchSession::board_map() const {
 
 PlayerView MatchSession::view_for(Seat viewer) const {
   const auto &state = frames_[cursor_].state;
+  SeatCounts hand_sizes{};
+  std::optional<SeatArray<bool>> starting_hands_ready;
+  if (state.starting_hands && state.standard && !state.standard->waiting)
+    starting_hands_ready.emplace();
+  for (const auto seat : state.turn_order.participating()) {
+    const auto index = seat_index(seat);
+    hand_sizes[index] = state.hands[index].size();
+    if (starting_hands_ready)
+      (*starting_hands_ready)[index] =
+          (*state.starting_hands)[index].has_value();
+  }
   PlayerView view{
       revision_,
       viewer,
       state.active,
-      {state.hands[0].size(), state.hands[1].size()},
+      hand_sizes,
       state.deck.size(),
       state.discard.size(),
       {},
@@ -1415,10 +1431,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.module_market,
       state.compiled_modules,
       state.standard,
-      state.starting_hands && !state.standard->waiting
-          ? std::optional{std::array{(*state.starting_hands)[0].has_value(),
-                                     (*state.starting_hands)[1].has_value()}}
-          : std::nullopt,
+      starting_hands_ready,
       state.turn,
       state.ibm_queue ? std::optional{frames_[cursor_].view_ibm_queue()}
                       : std::nullopt,
@@ -1444,6 +1457,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
           ? std::optional{state.movement_effects.back().prompt}
           : std::nullopt,
       state.used_abstraction[seat_index(viewer)],
+      state.turn_order,
   };
   for (const auto &node : state.map.nodes)
     view.rulers[node_index(node.id)] = frames_[cursor_].ruler_at(node.id);
@@ -1507,12 +1521,12 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
 
 CommandStatus MatchSession::submit(Seat actor, Revision expected,
                                    Command command, ActionModifiers modifiers) {
-  if (seat_index(actor) >= 2)
+  const auto &current = frames_[cursor_];
+  if (seat_index(actor) >= current.state.turn_order.count)
     return CommandStatus::wrong_turn;
   if (expected != revision_) {
     return CommandStatus::stale_revision;
   }
-  const auto &current = frames_[cursor_];
   if (current.state.winner) {
     return CommandStatus::match_finished;
   }
@@ -1998,7 +2012,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     if (hand.size() > hand_limit) {
       return CommandStatus::hand_limit;
     }
-    state.active = opponent(actor);
+    state.active = state.turn_order.next(actor);
     state.drew_this_turn = false;
     state.used_shuttle = false;
     next.refresh_services(state.active);

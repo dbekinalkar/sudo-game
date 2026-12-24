@@ -8,6 +8,26 @@
 
 using namespace sudo_game;
 
+TEST_CASE("Turn order follows configured seats and wraps") {
+  const SeatOrder order{{Seat::three, Seat::one, Seat::four, Seat::two}, 4};
+  CHECK(order.next(Seat::three) == Seat::one);
+  CHECK(order.next(Seat::one) == Seat::four);
+  CHECK(order.next(Seat::four) == Seat::two);
+  CHECK(order.next(Seat::two) == Seat::three);
+}
+
+TEST_CASE("Node control considers every seat and honors faction priorities") {
+  NodeState node{};
+  const std::optional<Seat> priority{Seat::three};
+  CHECK_FALSE(node.ruler(priority, {}));
+  node.processes = {1, 0, 2, 3};
+  CHECK(node.ruler(priority, {}) == Seat::four);
+  CHECK_FALSE(node.ruler(std::nullopt, {0, 0, 1, 0}));
+  CHECK(node.ruler(priority, {0, 0, 1, 0}) == Seat::three);
+  node.slots[0] = Service{Seat::two, ServiceType::infected_host};
+  CHECK(node.ruler(priority, {}) == Seat::two);
+}
+
 TEST_CASE("Base deck setup is seeded and gives each seat a private hand") {
   const MatchSession match(42);
   const MatchSession repeated(42);
@@ -18,7 +38,7 @@ TEST_CASE("Base deck setup is seeded and gives each seat a private hand") {
   CHECK(second == repeated.view_for(Seat::two));
   CHECK(first.active == Seat::one);
   CHECK(first.deck_size == 44);
-  CHECK(first.hand_sizes == std::array<std::size_t, 2>{3, 3});
+  CHECK(first.hand_sizes == SeatCounts{3, 3});
   REQUIRE(first.hand.size() == 3);
   REQUIRE(second.hand.size() == 3);
   CHECK(first.hand.front().id == 18);
@@ -398,7 +418,7 @@ TEST_CASE("Campus services control nodes and award points when lost") {
   REQUIRE(result.battle_result);
   CHECK(result.battle_result->defender_services_lost == 1);
   CHECK(result.battle_result->defender_losses == 0);
-  CHECK(scored.scores == std::array<std::size_t, 2>{1, 0});
+  CHECK(scored.scores == SeatCounts{1, 0});
   CHECK(std::holds_alternative<std::monostate>(
       scored.board[node_index(NodeId::d3)].slots[0]));
 
@@ -424,7 +444,7 @@ TEST_CASE("Compiling a module changes service readiness, supply, score, and "
   REQUIRE(match.submit(Seat::one, 0, compile) == CommandStatus::accepted);
   const auto compiled = match.view_for(Seat::two);
   const auto result = match.log_for(Seat::two).back();
-  CHECK(compiled.scores == std::array<std::size_t, 2>{2, 0});
+  CHECK(compiled.scores == SeatCounts{2, 0});
   CHECK(compiled.module_market[module_index(Module::compiler)] == 0);
   CHECK(compiled.compiled_modules[0][module_index(Module::compiler)] == 1);
   CHECK(compiled.top_discard == base_card(7).face);
@@ -1149,8 +1169,7 @@ TEST_CASE("Public Firewall responses can be ordered and resubmitted after the "
 
   const auto after = match.view_for(Seat::one);
   CHECK_FALSE(after.battle_effects);
-  CHECK((after.board[node_index(NodeId::a2)].processes ==
-         std::array<std::size_t, 2>{0, 1}));
+  CHECK((after.board[node_index(NodeId::a2)].processes == SeatCounts{0, 1}));
   REQUIRE(after.play_areas[0].size() == 1);
   CHECK(after.play_areas[0].front().id == 9);
   CHECK(after.play_areas[1].empty());
@@ -2270,8 +2289,7 @@ TEST_CASE("Advanced Setup keeps three cards privately and shuffles the return "
     REQUIRE(game.submit(seat, game.revision(), command) ==
             CommandStatus::accepted);
   };
-  REQUIRE((match.view_for(Seat::one).hand_sizes ==
-           std::array<std::size_t, 2>{5, 5}));
+  REQUIRE((match.view_for(Seat::one).hand_sizes == SeatCounts{5, 5}));
   play(match, Seat::one,
        SetupCommand{
            MicrosoftSetup{NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
@@ -2296,7 +2314,7 @@ TEST_CASE("Advanced Setup keeps three cards privately and shuffles the return "
   play(match, Seat::two, second);
   const auto waiting = match.view_for(Seat::one);
   CHECK_FALSE(waiting.turn);
-  CHECK((*waiting.starting_hands_ready == std::array{false, true}));
+  CHECK((*waiting.starting_hands_ready == SeatArray<bool>{false, true}));
   CHECK(waiting.hand == dealt_one.hand);
   CHECK(waiting.deck_size == dealt_one.deck_size);
   CHECK_FALSE(match.log_for(Seat::one).back().card);
@@ -2306,7 +2324,7 @@ TEST_CASE("Advanced Setup keeps three cards privately and shuffles the return "
   play(reversed, Seat::two, second);
   const auto after = match.view_for(Seat::one);
   CHECK_FALSE(after.starting_hands_ready);
-  CHECK((after.hand_sizes == std::array<std::size_t, 2>{3, 3}));
+  CHECK((after.hand_sizes == SeatCounts{3, 3}));
   CHECK(after.deck_size == dealt_one.deck_size + 4);
   CHECK(after == reversed.view_for(Seat::one));
   for (int phase = 0; phase < 2; ++phase) {

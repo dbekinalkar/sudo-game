@@ -48,7 +48,7 @@ constexpr std::size_t node_index(NodeId node) {
 }
 
 constexpr std::size_t campus_node_count = node_index(NodeId::count);
-using ProcessCounts = std::array<std::size_t, 2>;
+using ProcessCounts = SeatCounts;
 
 enum class ServiceType {
   build_server,
@@ -77,6 +77,8 @@ struct NodeState {
   std::array<ExpansionSlot, 3> slots{};
   std::optional<Seat> ruler(bool mainframe_priority = false,
                             ProcessCounts token_strength = {}) const;
+  std::optional<Seat> ruler(std::optional<Seat> tie_priority,
+                            ProcessCounts token_strength) const;
   bool occupied_by(Seat seat) const;
   bool operator==(const NodeState &) const = default;
 };

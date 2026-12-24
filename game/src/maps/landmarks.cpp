@@ -7,9 +7,11 @@
 namespace sudo_game {
 
 void MatchSession::Frame::deal_starting_cards(std::size_t count) {
-  for (const auto seat : {state.active, opponent(state.active)}) {
+  auto seat = state.active;
+  for (std::size_t player = 0; player < state.turn_order.count; ++player) {
     for (std::size_t index = 0; index < count; ++index)
       draw(seat);
+    seat = state.turn_order.next(seat);
   }
 }
 

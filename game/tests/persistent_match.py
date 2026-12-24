@@ -4,19 +4,20 @@ import argparse
 from contextlib import ExitStack
 import os
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 
 from terminal_victory import Terminal
 
 
-def start_server(stack, executable, record):
-    server = Terminal(stack, executable, "--record", str(record), "serve-standard", "0", "42")
+def start_server(stack, executable, record, players=2, mode="serve-standard"):
+    server = Terminal(stack, executable, "--record", str(record), mode, "0", "42")
     address = server.process.stdout.readline().strip()
     assert address.startswith("Listening on "), address
     port = address.rsplit(":", 1)[1]
     codes = {}
-    for seat in (1, 2):
+    for seat in range(1, players + 1):
         line = server.process.stdout.readline().strip()
         assert line.startswith(f"Seat {seat} code: ")
         codes[seat] = line.rsplit(" ", 1)[1]
@@ -180,6 +181,53 @@ def check_setup(executable, directory):
         assert "SUDO lobby" not in game_view and "landmark" in game_view.lower()
 
 
+def check_four_seats(executable, directory):
+    record = directory / "four-seats.sudo"
+    # An empty saved Standard match with GNU, Microsoft, IBM and Virus.
+    record.write_text(
+        "SUDO-MATCH-4\n46 53 0 0 1 0 10 6 12 0 0 0 0 1 2 1 0 1 1 1 4\n",
+        encoding="utf-8",
+    )
+    with ExitStack() as stack:
+        port, codes = start_server(stack, executable, record, 4, "serve-setup")
+        clients = {
+            seat: connect(stack, executable, port, seat, codes[seat])
+            for seat in range(1, 5)
+        }
+        assert "4 players | GNU / Microsoft / IBM / Virus" in clients[1].command("view")
+        for seat in range(1, 4):
+            lobby = clients[seat].command("ready")
+            assert f"Seat {seat} | Ready" in lobby
+            assert "Your hand" not in lobby
+        game = clients[4].command("ready")
+        assert "All seats are ready" in game
+        assert "Score (seat 1 / seat 2 / seat 3 / seat 4): 0 / 0 / 0 / 0" in game
+        first = int(re.search(r"Turn: seat ([1-4])", game)[1])
+        clients[first].command("view")
+        placements = {
+            1: "setup-gnu",
+            2: "setup-microsoft A1 A2 A1 B1",
+            3: "setup-ibm D3 compiler",
+            4: "setup-virus A3 Compute",
+        }
+        assert clients[first].command(placements[first]).startswith("OK.")
+        fourth_log = clients[4].command("log")
+        assert "Seat 4 drew a card" not in fourth_log
+        assert "Seat 3 drew a card" in fourth_log
+        assert "Seat 4 drew a card" in clients[3].command("log")
+        assert "History controls" in clients[4].command("undo")
+
+    with ExitStack() as stack:
+        port, restored_codes = start_server(stack, executable, record, 4, "serve-setup")
+        assert restored_codes == codes
+        fourth = connect(stack, executable, port, 4, restored_codes[4], tui=True)
+        screen = fourth.command("")
+        assert "BOARD" in screen and "LOG  (your seat)" in screen and "COMMANDS" in screen
+        assert "Score 0/0/0/0" in screen
+        assert "Rev 1" in screen
+        assert fourth_log.strip() in fourth.command("log")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
@@ -189,4 +237,5 @@ if __name__ == "__main__":
         check_local(executable, directory)
         check_server(executable, directory)
         check_setup(executable, directory)
+        check_four_seats(executable, directory)
     print("Setup matched launch flags. Local history and private seats survived a restart.")

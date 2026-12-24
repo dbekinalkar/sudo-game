@@ -16,6 +16,17 @@ std::size_t seat_number(Seat seat) {
   return seat_index(seat) + 1;
 }
 
+void write_seat_labels(std::ostream &out, std::size_t players) {
+  for (std::size_t index = 0; index < players; ++index)
+    out << (index ? " / " : "") << "seat " << index + 1;
+}
+
+void write_counts(std::ostream &out, const SeatCounts &counts,
+                  std::size_t players, std::string_view separator = " / ") {
+  for (std::size_t index = 0; index < players; ++index)
+    out << (index ? separator : "") << counts[index];
+}
+
 constexpr std::array<std::string_view, 6> casualty_names{
     "slot1", "slot2", "slot3", "license", "hq", "adoption"};
 
@@ -41,48 +52,70 @@ std::string render_view(const PlayerView &view) {
   if (view.standard) {
     const auto &setup = *view.standard;
     auto restoring = view.restore ? view.restore->count : 0;
-    if (view.storage_hub)
-      restoring += view.storage_hub->counts[0];
+    const auto microsoft = setup.seat_for(Faction::microsoft);
+    if (view.storage_hub && microsoft)
+      restoring += view.storage_hub->counts[seat_index(*microsoft)];
     for (const auto &pending : view.restore_order)
       restoring += pending.count;
-    out << "Process reserves (Microsoft / "
-        << (view.gnu     ? "GNU"
-            : view.worm  ? "Worm"
-            : view.virus ? "Virus"
-                         : "IBM")
-        << "): "
-        << process_reserve(view.board, Seat::one) - restoring -
-               view.crash_dump_processes[0]
-        << " / "
-        << (view.gnu    ? std::to_string(view.gnu->reserve)
-            : view.worm ? "-"
-            : view.virus
-                ? std::to_string(view.virus->reserve)
-                : std::to_string(process_reserve(view.board, Seat::two) -
-                                 view.crash_dump_processes[1]))
-        << '\n';
-    if (view.crash_dump_processes[0] || view.crash_dump_processes[1])
-      out << "Crash Dumps (processes by seat): " << view.crash_dump_processes[0]
-          << " / " << view.crash_dump_processes[1] << '\n';
+    const auto players = view.turn_order.count;
+    out << "Process reserves (";
+    for (std::size_t index = 0; index < players; ++index)
+      out << (index ? " / " : "") << faction_name(*setup.factions[index]);
+    out << "): ";
+    for (std::size_t index = 0; index < players; ++index) {
+      const auto seat = static_cast<Seat>(index);
+      const auto faction = *setup.factions[index];
+      out << (index ? " / " : "");
+      switch (faction) {
+      case Faction::gnu:
+        out << view.gnu->reserve;
+        break;
+      case Faction::worm:
+        out << '-';
+        break;
+      case Faction::virus:
+        out << view.virus->reserve;
+        break;
+      case Faction::ibm:
+      case Faction::microsoft:
+        out << process_reserve(view.board, seat, faction) -
+                   view.crash_dump_processes[index] -
+                   (faction == Faction::microsoft ? restoring : 0);
+        break;
+      }
+    }
+    out << '\n';
+    if (std::ranges::any_of(view.crash_dump_processes,
+                            [](std::size_t count) { return count != 0; })) {
+      out << "Crash Dumps (processes by seat): ";
+      write_counts(out, view.crash_dump_processes, players);
+      out << '\n';
+    }
     if (setup.waiting && !view.landmark_setup) {
+      const auto faction = setup.faction_for(*setup.waiting).value();
       out << "Standard setup | Waiting for seat " << seat_number(*setup.waiting)
-          << (*setup.waiting == Seat::one ? " (Microsoft)\n"
-              : view.gnu                  ? " (GNU)\n"
-              : view.worm                 ? " (Worm)\n"
-              : view.virus                ? " (Virus)\n"
-                                          : " (IBM)\n");
+          << " (" << faction_name(faction) << ")\n";
       if (view.viewer == setup.waiting) {
-        out << (*setup.waiting == Seat::one
-                    ? "Choose a corner HQ and three service locations with "
-                      "setup-microsoft HQ LICENSE BUILD UPDATE.\n"
-                : view.gnu ? "Enter setup-gnu to draw the starting Repo.\n"
-                : view.worm
-                    ? "Choose setup-worm thief|recycler|ranger F1..F7.\n"
-                : view.virus
-                    ? "Choose setup-virus CORNER Compute|Storage|Network.\n"
-                    : "Choose a corner and an operator (compiler, "
-                      "provisioning, strike, salvage) with setup-ibm CORNER "
-                      "OPERATOR.\n");
+        switch (faction) {
+        case Faction::microsoft:
+          out << "Choose a corner HQ and three service locations with "
+                 "setup-microsoft HQ LICENSE BUILD UPDATE.\n";
+          break;
+        case Faction::ibm:
+          out << "Choose a corner and an operator (compiler, "
+                 "provisioning, strike, salvage) with setup-ibm CORNER "
+                 "OPERATOR.\n";
+          break;
+        case Faction::gnu:
+          out << "Enter setup-gnu to draw the starting Repo.\n";
+          break;
+        case Faction::worm:
+          out << "Choose setup-worm thief|recycler|ranger F1..F7.\n";
+          break;
+        case Faction::virus:
+          out << "Choose setup-virus CORNER Compute|Storage|Network.\n";
+          break;
+        }
       }
     }
     if (setup.ibm) {
@@ -102,14 +135,18 @@ std::string render_view(const PlayerView &view) {
     else
       out << "Starting hand selected. Waiting for the other seat.\n";
   }
-  out << "Score (seat 1 / seat 2): " << view.scores[0] << " / "
-      << view.scores[1] << '\n';
+  out << "Score (";
+  write_seat_labels(out, view.turn_order.count);
+  out << "): ";
+  write_counts(out, view.scores, view.turn_order.count);
+  out << '\n';
   if (view.winner) {
     out << "Seat " << seat_number(*view.winner) << " won.\n";
   }
   if (view.turn) {
     out << "Phase: " << phase_name(view.turn->phase);
-    if (view.turn->phase == Phase::run && view.active == Seat::one) {
+    if (view.turn->phase == Phase::run &&
+        view.standard->faction_for(view.active) == Faction::microsoft) {
       out << " | Actions: " << view.turn->actions_spent << " / "
           << view.turn->action_limit;
     }
@@ -131,7 +168,8 @@ std::string render_view(const PlayerView &view) {
                  "battle is possible.\n";
           break;
         case Effect::batch_processing:
-          out << (view.viewer == Seat::two && view.worm
+          out << (view.standard->faction_for(view.viewer) == Faction::worm &&
+                          view.worm
                       ? "batch worm NODE\n"
                       : "batch FROM TO COUNT\n");
           break;
@@ -169,7 +207,8 @@ std::string render_view(const PlayerView &view) {
     if (view.turn->awaiting_licenses)
       out << "Choose Init license locations with licenses NODE [NODE ...].\n";
   }
-  if (view.ibm_queue && view.active == Seat::two) {
+  if (view.ibm_queue &&
+      view.standard->faction_for(view.active) == Faction::ibm) {
     const auto &queue = *view.ibm_queue;
     if (queue.choosing_operator) {
       out << "System ABEND | Choose an operator:";
@@ -210,7 +249,7 @@ std::string render_view(const PlayerView &view) {
       write_card(out, source.face);
       out << '\n';
     }
-    if (view.active == Seat::two && view.turn &&
+    if (view.standard->faction_for(view.active) == Faction::worm && view.turn &&
         view.turn->phase == Phase::sync) {
       if (!view.gnu->sync_drew)
         out << "GNU Sync actions: " << view.turn->actions_spent << " / "
@@ -304,9 +343,11 @@ std::string render_view(const PlayerView &view) {
     }
   }
   if (view.restore) {
-    out << "System Restore | Waiting for seat 1 | " << view.restore->count
-        << " removed at " << view.map.node(view.restore->from).name << '\n';
-    if (view.viewer == Seat::one)
+    const auto microsoft = view.standard->seat_for(Faction::microsoft).value();
+    out << "System Restore | Waiting for seat " << seat_number(microsoft)
+        << " | " << view.restore->count << " removed at "
+        << view.map.node(view.restore->from).name << '\n';
+    if (view.viewer == microsoft)
       out << "Enter pass or restore CARD_ID.\n";
   }
   if (view.before_roll && !view.restore &&
@@ -369,8 +410,15 @@ std::string render_view(const PlayerView &view) {
       out << "Enter casualties PIECE [PIECE ...].\n";
   }
   out << "Deck: " << view.deck_size << " | Discard: " << view.discard_size
-      << " | Hands: " << view.hand_sizes[0] << ", " << view.hand_sizes[1]
-      << '\n';
+      << " | Hands: ";
+  write_counts(out, view.hand_sizes, view.turn_order.count, ", ");
+  out << '\n';
+  if (!view.available_monopolies.empty()) {
+    out << "Available Monopolies:";
+    for (const auto &card : view.available_monopolies)
+      out << "  " << card.id << ' ' << card.face.name;
+    out << '\n';
+  }
   if (view.top_discard) {
     out << "Top discard: ";
     write_card(out, *view.top_discard);
@@ -410,13 +458,14 @@ std::string render_view(const PlayerView &view) {
 
 std::string render_board(const PlayerView &view) {
   std::ostringstream out;
-  out << map_name(view.map.kind)
-      << " | Processes: seat 1 / seat 2 | Open links\n";
+  out << map_name(view.map.kind) << " | Processes: ";
+  write_seat_labels(out, view.turn_order.count);
+  out << " | Open links\n";
   for (const auto &node : view.map.nodes) {
     const auto &state = view.board[node_index(node.id)];
-    const auto &processes = state.processes;
-    out << node.name << ' ' << node.suit << " | " << processes[0] << " / "
-        << processes[1] << " |";
+    out << node.name << ' ' << node.suit << " | ";
+    write_counts(out, state.processes, view.turn_order.count);
+    out << " |";
     for (const auto &link : view.map.links()) {
       if (!view.map.link_is_open(link.first, link.second))
         continue;
@@ -496,15 +545,24 @@ std::string render_jobs(const IbmQueueView &queue) {
 
 std::string render_market(const PlayerView &view) {
   std::ostringstream out;
-  out << "Modules | Market / seat 1 / seat 2\n";
+  out << "Modules | Market / ";
+  write_seat_labels(out, view.turn_order.count);
+  out << '\n';
   for (std::size_t index = 0; index < module_index(Module::scanner); ++index) {
     out << index + 1 << ". " << module_name(static_cast<Module>(index)) << " | "
-        << view.module_market[index] << " / " << view.compiled_modules[0][index]
-        << " / " << view.compiled_modules[1][index];
-    const auto first = view.exhausted_modules[0][index];
-    const auto second = view.exhausted_modules[1][index];
-    if (first || second)
-      out << " | Exhausted: " << first << " / " << second;
+        << view.module_market[index] << " / ";
+    SeatCounts compiled{};
+    SeatCounts exhausted{};
+    for (std::size_t seat = 0; seat < view.turn_order.count; ++seat) {
+      compiled[seat] = view.compiled_modules[seat][index];
+      exhausted[seat] = view.exhausted_modules[seat][index];
+    }
+    write_counts(out, compiled, view.turn_order.count);
+    if (std::ranges::any_of(exhausted,
+                            [](std::size_t count) { return count != 0; })) {
+      out << " | Exhausted: ";
+      write_counts(out, exhausted, view.turn_order.count);
+    }
     out << '\n';
   }
   if (view.worm) {
@@ -836,8 +894,8 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
     case EventKind::service_built:
       out << (*entry.service == ServiceType::infected_host  ? "Virus"
               : *entry.service == ServiceType::distribution ? "GNU"
-              : *entry.actor == Seat::one                   ? "Microsoft"
-                                                            : "IBM")
+              : *entry.service == ServiceType::mainframe    ? "IBM"
+                                                            : "Microsoft")
           << " built a " << service_name(*entry.service) << " at "
           << map.node(*entry.battle_node).name << " for " << entry.amount
           << " points";
@@ -1771,16 +1829,18 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     if (!node)
       return usage;
     if (fields >> target) {
-      const auto seat = parse_card_id(target);
-      if (!seat || *seat < 1 || *seat > 2 || fields >> extra)
+      const auto seat = parse_seat_number(target, match.player_count());
+      if (!seat || fields >> extra)
         return usage;
-      status = submit(StartTargetedBattle{*node, static_cast<Seat>(*seat - 1)});
+      status = submit(StartTargetedBattle{*node, *seat});
     } else {
       status = submit(StartBattle{*node});
     }
-  } else if (input == "storage-order 1" || input == "storage-order 2") {
-    status =
-        submit(OrderStorageHub{input.back() == '1' ? Seat::one : Seat::two});
+  } else if (input.starts_with("storage-order ")) {
+    const auto seat = parse_seat_number(input.substr(14), match.player_count());
+    if (!seat)
+      return "Usage: storage-order SEAT\n";
+    status = submit(OrderStorageHub{*seat});
   } else if (input == "storage-hub") {
     status = submit(ChooseStorageHub{true});
   } else if (input == "retry-attack") {
@@ -1878,9 +1938,11 @@ static std::string execute_request(MatchSession &match, Seat viewer,
         aggressive
             ? submit(ChooseAggressiveExecution{payment, std::move(response)})
             : submit(response);
-  } else if (input == "effect-order 1" || input == "effect-order 2") {
-    status =
-        submit(OrderBattleEffects{input.back() == '1' ? Seat::one : Seat::two});
+  } else if (input.starts_with("effect-order ")) {
+    const auto seat = parse_seat_number(input.substr(13), match.player_count());
+    if (!seat)
+      return "Usage: effect-order SEAT\n";
+    status = submit(OrderBattleEffects{*seat});
   } else if (input.starts_with("restore-next ")) {
     const auto node = map.find_node(input.substr(13));
     if (!node)
@@ -1944,17 +2006,33 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
   return response;
 }
 
+std::optional<Seat> parse_seat_number(std::string_view number,
+                                      std::size_t players) {
+  if (number.size() != 1 || number.front() < '1')
+    return std::nullopt;
+  const auto index = static_cast<std::size_t>(number.front() - '1');
+  return index < players ? std::optional{static_cast<Seat>(index)}
+                         : std::nullopt;
+}
+
 void run_local(MatchSession &match, std::uint32_t seed, const SaveMatch &save) {
   auto viewer = match.view_for(Seat::one).active;
-  std::cout << "Local two-seat match | Seed: " << seed << '\n'
-            << cli_help() << "Use seat 1 or seat 2 to switch the local view.\n"
+  std::cout << "Local match | " << match.player_count()
+            << " seats | Seed: " << seed << '\n'
+            << cli_help() << "Use seat N to switch the local view.\n"
             << render_view(match.view_for(viewer));
 
   std::string input;
   while (std::cout << "> " && std::getline(std::cin, input) &&
          input != "quit") {
-    if (input == "seat 1" || input == "seat 2") {
-      viewer = input == "seat 1" ? Seat::one : Seat::two;
+    if (input.starts_with("seat ")) {
+      const auto seat = parse_seat_number(std::string_view(input).substr(5),
+                                          match.player_count());
+      if (!seat) {
+        std::cout << "Choose a participating seat.\n";
+        continue;
+      }
+      viewer = *seat;
       std::cout << render_view(match.view_for(viewer));
     } else {
       std::cout << handle_request(match, viewer, match.revision(), true, input,

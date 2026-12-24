@@ -28,8 +28,10 @@ constexpr std::string_view join_required = "Seat code required.\n";
 
 class SeatRegistry {
 public:
-  SeatRegistry(std::optional<SeatCodes> codes, bool waiting)
-      : codes_(std::move(codes)), waiting_(waiting) {
+  SeatRegistry(std::optional<SeatCodes> codes, std::size_t count, bool waiting)
+      : codes_(std::move(codes)), count_(count), waiting_(waiting) {
+    if (codes_ && codes_->size() != count_)
+      throw std::invalid_argument("Seat codes do not match the player count.");
   }
 
   bool reconnectable() const {
@@ -44,10 +46,11 @@ public:
         return std::nullopt;
       index = static_cast<std::size_t>(found - codes_->begin());
     } else {
-      const auto free = std::ranges::find(occupied_, false);
-      if (free == occupied_.end())
+      const auto occupied = std::span{occupied_}.first(count_);
+      const auto free = std::ranges::find(occupied, false);
+      if (free == occupied.end())
         return std::nullopt;
-      index = static_cast<std::size_t>(free - occupied_.begin());
+      index = static_cast<std::size_t>(free - occupied.begin());
     }
     if (occupied_[index])
       return std::nullopt;
@@ -69,12 +72,13 @@ public:
 
   void ready(Seat seat) {
     ready_[seat_index(seat)] = true;
-    waiting_ = !std::ranges::all_of(ready_, [](bool value) { return value; });
+    waiting_ = !std::ranges::all_of(std::span{ready_}.first(count_),
+                                    [](bool value) { return value; });
   }
 
   std::string readiness() const {
     std::string result;
-    for (std::size_t index = 0; index < occupied_.size(); ++index) {
+    for (std::size_t index = 0; index < count_; ++index) {
       result += "Seat " + std::to_string(index + 1) + " | " +
                 (ready_[index]      ? "Ready\n"
                  : occupied_[index] ? "Connected\n"
@@ -85,18 +89,26 @@ public:
 
 private:
   std::optional<SeatCodes> codes_;
-  std::array<bool, 2> occupied_{};
-  std::array<bool, 2> ready_{};
+  std::size_t count_;
+  SeatArray<bool> occupied_{};
+  SeatArray<bool> ready_{};
   bool waiting_;
 };
 
-std::string lobby_configuration(const MatchRecord &record) {
+std::string lobby_configuration(const MatchRecord &record, std::size_t count) {
   const auto opponent = record.mode == MatchMode::microsoft_gnu     ? "GNU"
                         : record.mode == MatchMode::microsoft_virus ? "Virus"
                         : record.mode == MatchMode::microsoft_worm  ? "Worm"
                                                                     : "IBM";
   std::ostringstream out;
-  out << "SUDO lobby | 2 players | Microsoft vs. " << opponent << '\n'
+  out << "SUDO lobby | " << count << " players | ";
+  if (record.factions) {
+    for (std::size_t seat = 0; seat < count; ++seat)
+      out << (seat ? " / " : "") << faction_name(*(*record.factions)[seat]);
+  } else {
+    out << "Microsoft vs. " << opponent;
+  }
+  out << '\n'
       << (record.advanced ? "Advanced" : "Standard") << " Setup | "
       << map_name(record.map) << " | " << deck_name(record.deck) << " deck | "
       << record.landmarks << " landmarks\n";
@@ -204,7 +216,9 @@ private:
       if (command == "ready") {
         seats_->ready(*seat_);
         if (!seats_->waiting()) {
-          send("Both seats are ready.\n" +
+          send(std::string(match_.player_count() == 2
+                               ? "Both seats are ready.\n"
+                               : "All seats are ready.\n") +
                handle_request(match_, *seat_, match_.revision(),
                               controls_history(), "view"));
           return;
@@ -233,8 +247,10 @@ public:
          const SaveMatch &save, const std::optional<SeatCodes> &codes,
          const MatchRecord *lobby)
       : acceptor_(io, local_endpoint(port)), match_(match), save_(save),
-        configuration_(lobby ? lobby_configuration(*lobby) : std::string{}),
-        seats_(std::make_shared<SeatRegistry>(codes, lobby != nullptr)) {
+        configuration_(lobby ? lobby_configuration(*lobby, match.player_count())
+                             : std::string{}),
+        seats_(std::make_shared<SeatRegistry>(codes, match.player_count(),
+                                              lobby != nullptr)) {
     std::cout << "Listening on " << acceptor_.local_endpoint() << '\n';
     if (codes) {
       for (std::size_t i = 0; i < codes->size(); ++i)
@@ -314,7 +330,9 @@ void run_client(std::uint16_t port, bool terminal) {
     code += '\n';
     asio::write(socket, asio::buffer(code));
     initial = read_response(socket, input, revision);
-    if (!initial.starts_with("Seat 1 |") && !initial.starts_with("Seat 2 |"))
+    if (!initial.starts_with("Seat ") || initial.size() < 8 ||
+        initial[5] < '1' || initial[5] > '0' + max_seats ||
+        initial.substr(6, 2) != " |")
       throw std::runtime_error(initial);
   }
   const auto request = [&](std::string_view command) -> std::string {
@@ -326,7 +344,7 @@ void run_client(std::uint16_t port, bool terminal) {
     return read_response(socket, input, revision);
   };
   if (terminal) {
-    run_terminal(request, false);
+    run_terminal(request);
     return;
   }
   std::cout << initial;

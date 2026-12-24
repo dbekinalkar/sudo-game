@@ -17,7 +17,7 @@ public:
 
   std::optional<MatchSession> load() const;
   void save(const MatchRecord &record) const;
-  std::array<std::string, 2> seat_codes() const;
+  std::vector<std::string> seat_codes(std::size_t players) const;
 
 private:
   std::filesystem::path path_;

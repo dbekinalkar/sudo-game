@@ -1,5 +1,6 @@
 #include "storage.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <fstream>
@@ -161,10 +162,12 @@ void MatchStorage::save(const MatchRecord &record) const {
   temporary.write(std::move(output).str(), path_);
 }
 
-std::array<std::string, 2> MatchStorage::seat_codes() const {
+std::vector<std::string> MatchStorage::seat_codes(std::size_t players) const {
+  if (players < 2 || players > max_seats)
+    throw std::invalid_argument("Invalid seat count for the match record.");
   auto key_path = path_;
   key_path += ".seats";
-  std::array<std::string, 2> codes;
+  std::vector<std::string> codes;
   const auto valid = [](std::string_view code) {
     return code.size() == 32 &&
            code.find_first_not_of("0123456789abcdef") == std::string_view::npos;
@@ -173,11 +176,18 @@ std::array<std::string, 2> MatchStorage::seat_codes() const {
     if (std::filesystem::is_symlink(
             std::filesystem::symlink_status(key_path)) ||
         !std::filesystem::is_regular_file(key_path) ||
-        std::filesystem::file_size(key_path) != 66)
+        std::filesystem::file_size(key_path) != 33 * players)
       file_error("Invalid seat code file", key_path);
     std::ifstream input(key_path);
-    if (!(input >> codes[0] >> codes[1]) || !valid(codes[0]) ||
-        !valid(codes[1]) || codes[0] == codes[1])
+    for (std::size_t seat = 0; seat < players; ++seat) {
+      std::string code;
+      if (!(input >> code) || !valid(code) ||
+          std::ranges::find(codes, code) != codes.end())
+        file_error("Invalid seat code file", key_path);
+      codes.push_back(std::move(code));
+    }
+    input >> std::ws;
+    if (!input.eof() || input.bad())
       file_error("Invalid seat code file", key_path);
     return codes;
   }
@@ -191,12 +201,16 @@ std::array<std::string, 2> MatchStorage::seat_codes() const {
       result += hex[digit(randomness)];
     return result;
   };
-  codes[0] = generate();
-  do {
-    codes[1] = generate();
-  } while (codes[0] == codes[1]);
+  std::string contents;
+  while (codes.size() < players) {
+    auto code = generate();
+    if (std::ranges::find(codes, code) != codes.end())
+      continue;
+    contents += code + '\n';
+    codes.push_back(std::move(code));
+  }
   TemporaryRecord temporary(key_path);
-  temporary.write(codes[0] + '\n' + codes[1] + '\n', key_path);
+  temporary.write(contents, key_path);
   return codes;
 }
 

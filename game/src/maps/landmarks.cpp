@@ -64,15 +64,15 @@ bool MatchSession::Frame::faction_present(Seat actor, NodeId node) const {
 }
 
 std::size_t MatchSession::Frame::available_processes(Seat actor) const {
-  if (actor == Seat::two) {
-    if (state.gnu)
-      return gnu_reserve();
-    if (state.worm)
-      return 0;
-    if (state.virus)
-      return virus_reserve();
-  }
-  return process_reserve(state.board, actor) -
+  const auto faction = state.faction_for(actor).value_or(
+      actor == Seat::one ? Faction::microsoft : Faction::ibm);
+  if (faction == Faction::gnu)
+    return gnu_reserve();
+  if (faction == Faction::worm)
+    return 0;
+  if (faction == Faction::virus)
+    return virus_reserve();
+  return process_reserve(state.board, actor, faction) -
          state.crash_dump_processes[seat_index(actor)];
 }
 

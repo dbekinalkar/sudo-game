@@ -16,8 +16,11 @@ std::size_t seat_number(Seat seat) {
   return seat_index(seat) + 1;
 }
 
-constexpr std::array<std::string_view, 5> casualty_names{
-    "slot1", "slot2", "slot3", "license", "hq"};
+constexpr std::array<std::string_view, 6> casualty_names{
+    "slot1", "slot2", "slot3", "license", "hq", "adoption"};
+
+constexpr std::array<std::string_view, 3> gnu_response_names{
+    "restore", "copyleft", "repo"};
 
 constexpr std::array<std::string_view, 4> column_names{"recruit", "move",
                                                        "battle", "build"};
@@ -113,6 +116,20 @@ std::string render_view(const PlayerView &view) {
   if (view.gnu) {
     out << "GNU Repo: " << view.gnu->repo_size << " Source card(s)\n";
     out << "GNU Maintainers: " << view.gnu->maintainers << '\n';
+    if (view.gnu->response_choices.size() > 1) {
+      out << "Seat " << seat_number(view.active)
+          << " orders simultaneous effects with gnu-order:";
+      for (const auto choice : view.gnu->response_choices)
+        out << ' ' << gnu_response_names[static_cast<std::size_t>(choice)];
+      out << '\n';
+    } else if (view.gnu->response_choices ==
+               std::vector{GnuResponse::copyleft}) {
+      out << "Copyleft at " << campus_node(*view.gnu->copyleft).name
+          << " | Microsoft enters copyleft CARD_ID or copyleft reveal.\n";
+    } else if (view.gnu->response_choices == std::vector{GnuResponse::repo}) {
+      out << "GNU must discard " << view.gnu->trim_repo_count
+          << " Source card(s) using trim-repo CARD_ID ...\n";
+    }
     for (const auto &source : view.gnu->sources) {
       out << "  " << source.id << "  ";
       write_card(out, source.face);
@@ -701,6 +718,14 @@ std::string_view status_message(CommandStatus status) {
     return "Choose a node eligible for a GNU Adoption token.";
   case CommandStatus::invalid_distribution:
     return "Choose an eligible GNU Distribution action and target.";
+  case CommandStatus::copyleft_required:
+    return "Wait for Microsoft to resolve Copyleft.";
+  case CommandStatus::invalid_copyleft:
+    return "Copyleft needs a matching card. Reveal only if you have none.";
+  case CommandStatus::trim_repo_required:
+    return "GNU must discard the requested number of Source cards.";
+  case CommandStatus::gnu_order_required:
+    return "The active seat must order the simultaneous GNU effects.";
   case CommandStatus::restore_order_required:
     return "The active seat must choose a listed node for System Restore.";
   case CommandStatus::choose_casualties:
@@ -819,6 +844,31 @@ std::string handle_request(MatchSession &match, Seat viewer, Revision expected,
     if (!card)
       return "Usage: train CARD_ID\n";
     status = match.submit(viewer, expected, TrainMaintainer{*card});
+  } else if (input.starts_with("gnu-order ")) {
+    const auto choice = std::ranges::find(gnu_response_names, input.substr(10));
+    if (choice == gnu_response_names.end())
+      return "Usage: gnu-order restore|copyleft|repo\n";
+    status = match.submit(viewer, expected,
+                          OrderGnuResponses{static_cast<GnuResponse>(
+                              choice - gnu_response_names.begin())});
+  } else if (input.starts_with("copyleft ")) {
+    CopyleftResponse command{};
+    if (input != "copyleft reveal") {
+      command.card = parse_card_id(input.substr(9));
+      if (!command.card)
+        return "Usage: copyleft CARD_ID or copyleft reveal\n";
+    }
+    status = match.submit(viewer, expected, command);
+  } else if (input.starts_with("trim-repo ")) {
+    std::istringstream fields{std::string(input.substr(10))};
+    TrimRepo command{};
+    for (std::string id; fields >> id;) {
+      const auto card = parse_card_id(id);
+      if (!card)
+        return "Usage: trim-repo CARD_ID ...\n";
+      command.cards.push_back(*card);
+    }
+    status = match.submit(viewer, expected, command);
   } else if (input.starts_with("recruit ") || input.starts_with("organize ")) {
     const auto node = find_campus_node(input.substr(input.find(' ') + 1));
     if (!node)

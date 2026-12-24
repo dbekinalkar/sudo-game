@@ -39,6 +39,18 @@ std::string command_panel(const PlayerView &view) {
                     ? "setup-microsoft HQ LICENSE BUILD UPDATE"
                     : "setup-ibm CORNER compiler|provisioning|strike|salvage");
   }
+  if (view.gnu && !view.gnu->response_choices.empty()) {
+    if (view.gnu->response_choices.size() > 1)
+      return only(view.active,
+                  "gnu-order restore|copyleft|repo (choices in view)");
+    if (view.gnu->response_choices.front() == GnuResponse::repo)
+      return only(Seat::two, "trim-repo CARD_ID ... (number in view)");
+    if (view.gnu->response_choices.front() == GnuResponse::copyleft)
+      return only(Seat::one,
+                  "Copyleft at " +
+                      std::string(campus_node(*view.gnu->copyleft).name) +
+                      "  |  copyleft CARD_ID  |  copyleft reveal");
+  }
   if (view.battle_effects) {
     const auto &prompt = *view.battle_effects;
     std::ostringstream choices;

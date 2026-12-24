@@ -223,12 +223,115 @@ MatchSession::Frame::gnu_sync_action(const GnuSyncAction &command) {
   return CommandStatus::accepted;
 }
 
+CommandStatus
+MatchSession::Frame::respond_to_copyleft(const CopyleftResponse &response) {
+  auto pending = *state.copyleft;
+  auto &hand = state.hands[0];
+  const auto suit = campus_node(pending.node).suit;
+  const auto matches = [suit](CardId card) {
+    const auto face = base_card(card).face.suit;
+    return face == "Root" || face == suit;
+  };
+  if (response.card) {
+    const auto found = std::ranges::find(hand, *response.card);
+    if (found == hand.end() || !matches(*found))
+      return CommandStatus::invalid_copyleft;
+    hand.erase(found);
+    add_source(*response.card, Seat::one);
+  } else {
+    if (std::ranges::any_of(hand, matches))
+      return CommandStatus::invalid_copyleft;
+    for (const auto card : hand)
+      events.push_back({EventKind::private_card, Seat::one, card, Seat::two});
+    draw_source();
+  }
+  if (!pending.remaining.empty()) {
+    pending.node = pending.remaining.front();
+    pending.remaining.erase(pending.remaining.begin());
+    state.copyleft = std::move(pending);
+    return CommandStatus::accepted;
+  }
+  state.copyleft.reset();
+  if (pending.next_move)
+    return move(Seat::one, *pending.next_move);
+  if (pending.closes_phase_offer)
+    close_phase_offer();
+  resume_gnu_interrupt();
+  return CommandStatus::accepted;
+}
+
+void MatchSession::Frame::queue_copyleft(NodeId node) {
+  if (state.copyleft)
+    state.copyleft->remaining.push_back(node);
+  else
+    state.copyleft = PendingCopyleft{node, {}, false, {}};
+}
+
+std::size_t MatchSession::Frame::repo_trim_count() const {
+  if (!state.gnu_copyleft || !state.gnu || state.gnu->repo.size() <= 5 ||
+      state.winner || gnu_distributions_on_board() != 0)
+    return 0;
+  return state.gnu->repo.size() - 5;
+}
+
+std::vector<GnuResponse> MatchSession::Frame::gnu_responses() const {
+  if (!state.gnu || !state.gnu_copyleft || state.winner)
+    return {};
+  if (state.gnu_response)
+    return {*state.gnu_response};
+  std::vector<GnuResponse> result;
+  if (state.restore)
+    result.push_back(GnuResponse::restore);
+  if (state.copyleft)
+    result.push_back(GnuResponse::copyleft);
+  if (repo_trim_count())
+    result.push_back(GnuResponse::repo);
+  return result;
+}
+
+CommandStatus MatchSession::Frame::trim_repo(const TrimRepo &command) {
+  if (command.cards.size() != repo_trim_count())
+    return CommandStatus::trim_repo_required;
+  auto &repo = state.gnu->repo;
+  for (const auto card : command.cards) {
+    const auto found = std::ranges::find(repo, card);
+    if (found == repo.end())
+      return CommandStatus::invalid_source;
+    repo.erase(found);
+    state.discard.push_back(card);
+    events.push_back({EventKind::discarded, Seat::two, card});
+  }
+  refill_deck();
+  resume_gnu_interrupt();
+  return CommandStatus::accepted;
+}
+
+void MatchSession::Frame::resume_gnu_interrupt() {
+  if (state.copyleft || repo_trim_count())
+    return;
+  if (state.immediate_effect && !state.restore)
+    advance_immediate_effect();
+  if (state.gnu_interrupt) {
+    const auto interrupt = *state.gnu_interrupt;
+    state.gnu_interrupt.reset();
+    finish_interrupt(interrupt);
+  }
+}
+
 GnuView MatchSession::Frame::view_gnu(Seat viewer) const {
   const auto &gnu = *state.gnu;
-  GnuView view{gnu.repo.size(), {},
-               gnu.adopted,     gnu.activated,
-               gnu.maintainers, gnu_reserve(),
-               gnu.sync_drew};
+  GnuView view{gnu.repo.size(),
+               {},
+               gnu.adopted,
+               gnu.activated,
+               gnu.maintainers,
+               gnu_reserve(),
+               gnu.sync_drew,
+               state.copyleft && !state.winner
+                   ? std::optional{state.copyleft->node}
+                   : std::nullopt,
+               repo_trim_count(),
+               gnu_responses()};
   if (viewer == Seat::two) {
     for (const auto card : gnu.repo)
       view.sources.push_back(base_card(card));

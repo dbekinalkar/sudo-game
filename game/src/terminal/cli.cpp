@@ -142,6 +142,21 @@ std::string render_view(const PlayerView &view) {
   out << '\n';
   if (view.winner) {
     out << "Seat " << seat_number(*view.winner) << " won.\n";
+    if (view.coalition_winner)
+      out << "Seat " << seat_number(*view.coalition_winner)
+          << " shares the victory through a coalition.\n";
+  }
+  for (const auto seat : view.turn_order.participating()) {
+    const auto &monopoly = view.active_monopolies[seat_index(seat)];
+    if (!monopoly)
+      continue;
+    out << "Seat " << seat_number(seat) << " activated "
+        << card_by_id(monopoly->card).face.name;
+    if (monopoly->coalition_partner)
+      out << " with seat " << seat_number(*monopoly->coalition_partner);
+    if (!monopoly->score_retained)
+      out << " | Score marker removed";
+    out << '\n';
   }
   if (view.turn) {
     out << "Phase: " << phase_name(view.turn->phase);
@@ -159,6 +174,9 @@ std::string render_view(const PlayerView &view) {
       if (offered != area.end()) {
         out << "Effect prompt: " << offered->face.name << " | ";
         switch (*view.turn->phase_offer) {
+        case Effect::privilege_claim:
+          out << "claim-monopoly CARD_ID [activate]\n";
+          break;
         case Effect::build_automation:
           out << "compile CARD_ID with no compilation nodes, "
                  "or end to reveal if you cannot compile.\n";
@@ -1049,6 +1067,13 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
           << " could no longer complete the next action at "
           << map.node(*entry.battle_node).name;
       break;
+    case EventKind::monopoly_taken:
+    case EventKind::monopoly_activated:
+      out << "Seat " << seat_number(*entry.actor)
+          << (entry.kind == EventKind::monopoly_taken ? " took "
+                                                      : " activated ");
+      write_card(out, *entry.card);
+      break;
     case EventKind::interrupt_recovered:
       out << "Seat " << seat_number(*entry.actor) << " recovered ";
       write_card(out, *entry.card);
@@ -1155,6 +1180,9 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_source:
     return "Choose the required number of distinct Source cards matching the "
            "node.";
+  case CommandStatus::invalid_monopoly:
+    return "Choose an available Monopoly, matching payment, or eligible "
+           "activation.";
   case CommandStatus::invalid_adoption:
     return "Choose a node eligible for a GNU Adoption token.";
   case CommandStatus::invalid_distribution:
@@ -1835,6 +1863,33 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       status = submit(StartTargetedBattle{*node, *seat});
     } else {
       status = submit(StartBattle{*node});
+    }
+  } else if (input.starts_with("take-monopoly ") ||
+             input.starts_with("activate-monopoly ") ||
+             input.starts_with("claim-monopoly ")) {
+    std::istringstream fields{std::string(input)};
+    std::string action, id, choice, extra;
+    fields >> action >> id >> choice;
+    const auto card = parse_card_id(id);
+    constexpr auto usage =
+        "Usage: take-monopoly CARD_ID PAYMENT_ID | activate-monopoly CARD_ID "
+        "[COALITION_SEAT] | claim-monopoly CARD_ID [activate]\n";
+    if (!card || fields >> extra)
+      return usage;
+    if (action == "take-monopoly") {
+      const auto payment = parse_card_id(choice);
+      if (!payment)
+        return usage;
+      status = submit(TakeMonopoly{*card, *payment});
+    } else if (action == "activate-monopoly") {
+      const auto partner = parse_seat_number(choice, match.player_count());
+      if (!choice.empty() && !partner)
+        return usage;
+      status = submit(ActivateMonopoly{*card, partner});
+    } else {
+      if (!choice.empty() && choice != "activate")
+        return usage;
+      status = submit(ClaimMonopoly{*card, choice == "activate"});
     }
   } else if (input.starts_with("storage-order ")) {
     const auto seat = parse_seat_number(input.substr(14), match.player_count());

@@ -157,6 +157,8 @@ std::string command_panel(const PlayerView &view) {
            "draw  |  discard CARD_ID  |  end";
   if (view.turn->phase_offer) {
     switch (*view.turn->phase_offer) {
+    case Effect::privilege_claim:
+      return "Privilege Claim | claim-monopoly CARD_ID [activate]";
     case Effect::build_automation:
       return "Build Automation | compile CARD_ID [at NODE | trade GIFT_ID "
              "TAKE_ID]\n"
@@ -204,6 +206,18 @@ std::string command_panel(const PlayerView &view) {
   }
   std::string run_effects;
   if (view.turn->phase == Phase::run) {
+    if (!view.available_monopolies.empty())
+      run_effects += "take-monopoly CARD_ID PAYMENT_ID\n";
+    const auto seat = seat_index(view.viewer);
+    if (view.scores[seat] >= 10 && !view.active_monopolies[seat] &&
+        std::ranges::any_of(view.hand, [](const Card &card) {
+          return card.monopoly.has_value();
+        })) {
+      if (faction != Faction::worm)
+        run_effects += "activate-monopoly CARD_ID\n";
+      else if (view.turn_order.count == 4)
+        run_effects += "activate-monopoly CARD_ID COALITION_SEAT\n";
+    }
     for (const auto &card : view.play_areas[seat_index(view.viewer)]) {
       if (card.effect->effect == Effect::process_hijacking)
         run_effects +=
@@ -415,6 +429,9 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
                       view.crash_dump_processes.end(), std::size_t{});
   if (crash_dumps)
     out << "  |  Crash Dumps " << crash_dumps;
+  if (view.coalition_winner)
+    out << "  |  Coalition win for seat "
+        << seat_number(*view.coalition_winner);
   out << '\n'
       << std::left << std::setw(board_width) << "BOARD  (processes by seat)"
       << " | LOG  (your seat)\n";
@@ -444,6 +461,11 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
   out << "\nHAND (" << view.hand.size() << ")\n";
   for (const auto &card : view.hand)
     out << card.id << ' ' << card.face.name << "  |  ";
+  if (!view.available_monopolies.empty()) {
+    out << "\nAvailable Monopolies ";
+    for (const auto &card : view.available_monopolies)
+      out << card.id << ' ' << card.face.name << "  |  ";
+  }
   if (view.gnu)
     out << "Repo: " << view.gnu->repo_size << " (view for details)";
   out << '\n' << "COMMANDS\n" << command_panel(view) << '\n';

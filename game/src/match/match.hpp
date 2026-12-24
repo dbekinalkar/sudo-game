@@ -280,6 +280,18 @@ struct ResolveMovementEffect {
   std::optional<CardId> card;
   std::optional<std::variant<MoveProcesses, WormMove>> move;
 };
+struct TakeMonopoly {
+  CardId card;
+  CardId payment;
+};
+struct ActivateMonopoly {
+  CardId card;
+  std::optional<Seat> partner;
+};
+struct ClaimMonopoly {
+  CardId card;
+  bool activate = false;
+};
 
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
@@ -295,7 +307,7 @@ using Command = std::variant<
     HijackProcess, UseWorker, ChooseAggressiveExecution, SelectBeforeRoll,
     ResolveWatchdog, ResolveDeployment, PlayExceptionHandler, UseDynamicLinking,
     OrchestrateBattle, BatchMove, ResolveRetryAttack, ResolveMovementEffect,
-    StartTargetedBattle>;
+    StartTargetedBattle, TakeMonopoly, ActivateMonopoly, ClaimMonopoly>;
 
 enum class ActionSuit { compute, storage, network, root };
 constexpr std::array<std::string_view, 4> action_suits{"Compute", "Storage",
@@ -389,6 +401,7 @@ enum class CommandStatus {
   hand_limit,
   no_undo,
   no_redo,
+  invalid_monopoly,
 };
 
 enum class BattleWindow { defender_interrupt, attacker_counter };
@@ -545,6 +558,8 @@ enum class EventKind {
   hand_revealed,
   crash_dump_collected,
   compound_action_skipped,
+  monopoly_taken,
+  monopoly_activated,
 };
 
 struct IbmJobView {
@@ -603,6 +618,13 @@ struct GnuView {
   bool operator==(const GnuView &) const = default;
 };
 
+struct ActiveMonopoly {
+  CardId card;
+  bool score_retained;
+  std::optional<Seat> coalition_partner;
+  bool operator==(const ActiveMonopoly &) const = default;
+};
+
 struct PlayerView {
   Revision revision;
   Seat viewer;
@@ -647,6 +669,8 @@ struct PlayerView {
   bool abstraction_used;
   SeatOrder turn_order;
   std::vector<Card> available_monopolies;
+  SeatArray<std::optional<ActiveMonopoly>> active_monopolies;
+  std::optional<Seat> coalition_winner;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -838,6 +862,7 @@ private:
     std::vector<CardId> deck;
     std::vector<CardId> discard;
     std::vector<CardId> available_monopolies;
+    SeatArray<std::optional<ActiveMonopoly>> active_monopolies;
     CampusBoard board{};
     BoardMap map;
     std::optional<LandmarkSetup> landmark_setup;
@@ -1056,6 +1081,11 @@ private:
     bool can_compile_automatically(Seat actor) const;
     void finish_build_automation(Seat actor);
     void resolve_privilege_claim(Seat actor);
+    CommandStatus take_monopoly(Seat actor, const TakeMonopoly &command);
+    CommandStatus activate_monopoly(Seat actor, const ActivateMonopoly &command,
+                                    bool claim = false);
+    CommandStatus claim_monopoly(Seat actor, const ClaimMonopoly &command);
+    bool monopoly_wins_at_init(Seat actor) const;
     void collect_crash_dump(Seat owner, std::size_t count);
     void resolve_crash_dumps(Seat actor, CardId card);
     bool can_orchestrate(Seat actor) const;
@@ -1095,7 +1125,7 @@ private:
     bool has_effect(Seat actor, Effect effect) const;
     bool compilation_piece_at(Seat actor, NodeId node) const;
     void close_phase_offer();
-    CommandStatus end_phase(bool abended = false);
+    CommandStatus end_phase(bool abended = false, bool claimed = false);
     CommandStatus check_phase(const Command &command) const;
     CommandStatus build(Seat actor, const BuildService &command);
     CommandStatus issue_license(Seat actor, const IssueLicense &command);

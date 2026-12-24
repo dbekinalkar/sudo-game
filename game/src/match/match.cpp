@@ -55,7 +55,8 @@ constexpr std::uint32_t movement_follow_up_record_version = 43;
 constexpr std::uint32_t action_modifiers_record_version = 44;
 constexpr std::uint32_t targeted_battle_record_version = 45;
 constexpr std::uint32_t roster_record_version = 46;
-constexpr std::uint32_t record_version = roster_record_version;
+constexpr std::uint32_t monopoly_record_version = 47;
+constexpr std::uint32_t record_version = monopoly_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -479,15 +480,17 @@ MatchSession::Frame::respond_to_battle(Seat actor,
 }
 
 void MatchSession::Frame::score(SeatCounts points) {
-  for (auto seat = state.active;;) {
-    auto &total = state.scores[seat_index(seat)];
-    total += points[seat_index(seat)];
-    if (total >= victory_score && !state.winner) {
-      state.winner = seat;
+  auto seat = state.active;
+  for (std::size_t index = 0; index < state.turn_order.count;
+       ++index, seat = state.turn_order.next(seat)) {
+    const auto player = seat_index(seat);
+    const auto &monopoly = state.active_monopolies[player];
+    if (!monopoly || monopoly->score_retained) {
+      auto &total = state.scores[player];
+      total += points[player];
+      if (total >= victory_score && !state.winner)
+        state.winner = seat;
     }
-    seat = state.turn_order.next(seat);
-    if (seat == state.active)
-      break;
   }
 }
 
@@ -521,6 +524,10 @@ void MatchSession::Frame::start_turn() {
                     .actor = state.active,
                     .card = {},
                     .phase = Phase::init});
+  if (monopoly_wins_at_init(state.active)) {
+    state.winner = state.active;
+    return;
+  }
   if (state.record_version < movement_effect_record_version) {
     resolve_backbone_telemetry();
     for (const auto effect : {Effect::data_synchronization, Effect::zero_day,
@@ -638,6 +645,11 @@ void MatchSession::Frame::finish_init_start() {
 }
 
 CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
+  const auto claim = std::holds_alternative<ClaimMonopoly>(command);
+  if (state.turn->phase_offer == Effect::privilege_claim || claim)
+    return state.turn->phase_offer == Effect::privilege_claim && claim
+               ? CommandStatus::accepted
+               : CommandStatus::invalid_monopoly;
   if (std::holds_alternative<SelectInitEffect>(command))
     return state.turn->phase_offer || state.turn->init_effects.size() < 2
                ? CommandStatus::wrong_phase
@@ -671,6 +683,10 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
                            : CommandStatus::choose_init_licenses;
   if (giving_licenses)
     return CommandStatus::wrong_phase;
+  if (std::holds_alternative<TakeMonopoly>(command) ||
+      std::holds_alternative<ActivateMonopoly>(command))
+    return state.turn->phase == Phase::run ? CommandStatus::accepted
+                                           : CommandStatus::wrong_phase;
   if (std::holds_alternative<UseEffect>(command))
     return CommandStatus::accepted;
   if (std::holds_alternative<HijackProcess>(command) ||
@@ -746,7 +762,7 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
              : CommandStatus::accepted;
 }
 
-CommandStatus MatchSession::Frame::end_phase(bool abended) {
+CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
   auto &turn = *state.turn;
   if (turn.phase_offer) {
     if (turn.phase_offer == Effect::remote_orchestration &&
@@ -808,8 +824,14 @@ CommandStatus MatchSession::Frame::end_phase(bool abended) {
       finish_sync_start();
       return CommandStatus::accepted;
     }
-    if (state.hands[seat_index(state.active)].size() > hand_limit)
+    if (!claimed && state.hands[seat_index(state.active)].size() > hand_limit)
       return CommandStatus::hand_limit;
+    if (state.record_version >= monopoly_record_version &&
+        !state.available_monopolies.empty() &&
+        has_effect(state.active, Effect::privilege_claim)) {
+      turn.phase_offer = Effect::privilege_claim;
+      return CommandStatus::accepted;
+    }
     resolve_privilege_claim(state.active);
     if (state.map.relay && rules_at(state.active, *state.map.relay)) {
       SeatCounts points{};
@@ -1529,9 +1551,18 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.used_abstraction[seat_index(viewer)],
       state.turn_order,
       {},
+      state.active_monopolies,
+      {},
   };
   for (const auto card : state.available_monopolies)
     view.available_monopolies.push_back(card_by_id(card));
+  if (state.winner) {
+    for (const auto seat : state.turn_order.participating()) {
+      const auto &active = state.active_monopolies[seat_index(seat)];
+      if (active && active->coalition_partner == state.winner)
+        view.coalition_winner = seat;
+    }
+  }
   for (const auto &node : state.map.nodes)
     view.rulers[node_index(node.id)] = frames_[cursor_].ruler_at(node.id);
   if (view.worm && viewer == state.active && state.turn &&
@@ -1605,6 +1636,13 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   }
   const auto *targeted = std::get_if<StartTargetedBattle>(&command);
   const auto *battle = std::get_if<StartBattle>(&command);
+  const auto *take_monopoly = std::get_if<TakeMonopoly>(&command);
+  const auto *activate_monopoly = std::get_if<ActivateMonopoly>(&command);
+  const auto *claim_monopoly = std::get_if<ClaimMonopoly>(&command);
+  if ((take_monopoly || activate_monopoly || claim_monopoly) &&
+      (version_ < monopoly_record_version ||
+       current.state.turn_order.count < 3 || !current.state.turn))
+    return CommandStatus::invalid_monopoly;
   if (targeted && version_ < targeted_battle_record_version)
     return CommandStatus::wrong_phase;
   const auto *setup = std::get_if<SetupCommand>(&command);
@@ -1880,6 +1918,13 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     } else if (!state.standard->waiting && !state.starting_hands) {
       next.events.push_back({EventKind::turn_started, state.active, {}});
     }
+  } else if (take_monopoly || activate_monopoly || claim_monopoly) {
+    const auto status =
+        take_monopoly       ? next.take_monopoly(actor, *take_monopoly)
+        : activate_monopoly ? next.activate_monopoly(actor, *activate_monopoly)
+                            : next.claim_monopoly(actor, *claim_monopoly);
+    if (status != CommandStatus::accepted)
+      return status;
   } else if (storage_hub || storage_order) {
     const auto status = storage_hub
                             ? next.choose_storage_hub(actor, *storage_hub)
@@ -2215,6 +2260,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != movement_follow_up_record_version &&
        record.version != action_modifiers_record_version &&
        record.version != targeted_battle_record_version &&
+       record.version != roster_record_version &&
        record.version != record_version) ||
       (record.factions &&
        (record.version < roster_record_version ||

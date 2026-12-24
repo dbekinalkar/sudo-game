@@ -316,7 +316,6 @@ void MatchSession::Frame::resolve_privilege_claim(Seat actor) {
   });
   if (claim == area.end())
     return;
-  // Both two-seat setup procedures remove Monopoly cards from the game.
   events.push_back(
       {.kind = EventKind::effect_used, .actor = actor, .card = *claim});
   discard_card(*claim);

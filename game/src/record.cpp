@@ -1,0 +1,219 @@
+#include "record.hpp"
+
+#include <charconv>
+#include <concepts>
+#include <istream>
+#include <limits>
+#include <ostream>
+#include <string>
+#include <tuple>
+#include <type_traits>
+
+namespace sudo_game {
+namespace {
+
+// A variant tag is its stable position in the command's declaration.
+constexpr std::string_view magic = "SUDO-MATCH-1";
+constexpr std::size_t max_vector_size = 100000;
+constexpr std::size_t max_values = 4000000;
+
+#define FIELDS(Type, ...)                                                      \
+  auto fields([[maybe_unused]] Type &v) {                                      \
+    return std::tie(__VA_ARGS__);                                              \
+  }
+
+FIELDS(MatchRecord, v.version, v.seed, v.commands, v.cursor, v.mode, v.map,
+       v.outage, v.advanced, v.deck, v.revision)
+FIELDS(OutageLayout, v.brown, v.dark_green, v.light_green)
+FIELDS(PlayedCommand, v.actor, v.command)
+FIELDS(DrawCard)
+FIELDS(DiscardCard, v.card)
+FIELDS(MoveProcesses, v.from, v.to, v.count, v.shuttle)
+FIELDS(EndTurn)
+FIELDS(StartBattle, v.node)
+FIELDS(BattleResponse, v.interrupt)
+FIELDS(CompileModule, v.card, v.nodes)
+FIELDS(MicrosoftSetup, v.headquarters, v.services)
+FIELDS(IbmSetup, v.home, v.system_operator)
+FIELDS(GnuSetup)
+FIELDS(WormSetup, v.profile, v.region)
+FIELDS(VirusSetup, v.home, v.target)
+FIELDS(March, v.first, v.second)
+FIELDS(RunAsAdministrator, v.card)
+FIELDS(BuildService, v.service, v.node, v.payments)
+FIELDS(IssueLicense, v.card, v.node)
+FIELDS(RollOut, v.nodes)
+FIELDS(RestoreResponse, v.card)
+FIELDS(PlaceInitLicenses, v.nodes)
+FIELDS(ChooseCasualties, v.pieces)
+FIELDS(SubmitIbmJob, v.card, v.column)
+FIELDS(RunIbmJob, v.index, v.node, v.move)
+FIELDS(ColdStart, v.node)
+FIELDS(ChooseIbmOperator, v.choice)
+FIELDS(UseEffect, v.card, v.node, v.move)
+FIELDS(OrderBattleEffects, v.first)
+FIELDS(ChooseBattleEffects, v.cards)
+FIELDS(ChooseRestoreNode, v.from)
+FIELDS(CommitCode, v.card)
+FIELDS(Distribute, v.node, v.sources)
+FIELDS(CleanInstall, v.node, v.sources)
+FIELDS(TrainMaintainer, v.card)
+FIELDS(GnuSyncAction, v.node, v.kind)
+FIELDS(CopyleftResponse, v.card)
+FIELDS(TrimRepo, v.cards)
+FIELDS(OrderGnuResponses, v.first)
+FIELDS(WormRefresh, v.modules)
+FIELDS(WormMove, v.to, v.hop)
+FIELDS(WormScan)
+FIELDS(RunSubroutine, v.index, v.draw)
+FIELDS(ChooseWormDamage, v.modules)
+FIELDS(WormAid, v.payment, v.card, v.take)
+FIELDS(WormRepair, v.module)
+FIELDS(WormSteal)
+FIELDS(WormSalvage, v.card)
+FIELDS(WormHideout, v.modules)
+FIELDS(WormTerminate, v.target)
+FIELDS(WormTrim, v.modules)
+FIELDS(VirusRun, v.kind, v.card, v.node)
+FIELDS(VirusRaid, v.source, v.move, v.battle)
+FIELDS(VirusConvert, v.node)
+FIELDS(VirusReplace, v.node, v.slot)
+FIELDS(OpenLink, v.from, v.to, v.card)
+FIELDS(KeepStartingHand, v.cards)
+#undef FIELDS
+
+template <bool Reading> class RecordStream {
+public:
+  using Stream = std::conditional_t<Reading, std::istream, std::ostream>;
+  explicit RecordStream(Stream &stream) : stream_(stream) {
+  }
+
+  template <typename T>
+    requires requires(T &item) { fields(item); }
+  bool value(T &item) {
+    return std::apply([&](auto &...entry) { return (value(entry) && ...); },
+                      fields(item));
+  }
+
+  template <std::integral T> bool value(T &item) {
+    if (++values_ > max_values)
+      return false;
+    if constexpr (Reading) {
+      std::string token;
+      stream_.width(24);
+      if (!(stream_ >> token))
+        return false;
+      std::uint64_t number{};
+      const auto end = token.data() + token.size();
+      const auto [last, error] = std::from_chars(token.data(), end, number);
+      if (error != std::errc{} || last != end ||
+          number > static_cast<std::uint64_t>(std::numeric_limits<T>::max()))
+        return false;
+      item = static_cast<T>(number);
+      return true;
+    } else {
+      return static_cast<bool>(stream_ << static_cast<std::uint64_t>(item)
+                                       << ' ');
+    }
+  }
+
+  template <typename T>
+    requires std::is_enum_v<T>
+  bool value(T &item) {
+    auto number = static_cast<std::underlying_type_t<T>>(item);
+    if (!value(number))
+      return false;
+    if constexpr (Reading)
+      item = static_cast<T>(number);
+    return true;
+  }
+
+  template <typename T> bool value(std::optional<T> &option) {
+    bool present = option.has_value();
+    if (!value(present))
+      return false;
+    if constexpr (Reading) {
+      if (present)
+        option.emplace();
+      else
+        option.reset();
+    }
+    return !present || value(*option);
+  }
+
+  template <typename T, std::size_t Size>
+  bool value(std::array<T, Size> &items) {
+    for (auto &item : items) {
+      if (!value(item))
+        return false;
+    }
+    return true;
+  }
+
+  template <typename T> bool value(std::vector<T> &items) {
+    auto size = items.size();
+    if (!value(size) || size > max_vector_size)
+      return false;
+    if constexpr (Reading) {
+      items.clear();
+      for (std::size_t index = 0; index < size; ++index) {
+        T item{};
+        if (!value(item))
+          return false;
+        items.push_back(std::move(item));
+      }
+    } else {
+      for (auto &item : items) {
+        if (!value(item))
+          return false;
+      }
+    }
+    return true;
+  }
+
+  template <typename... T> bool value(std::variant<T...> &choice) {
+    auto index = choice.index();
+    if (!value(index))
+      return false;
+    if constexpr (Reading)
+      return read_variant(choice, index, std::index_sequence_for<T...>{});
+    else
+      return std::visit([&](auto &item) { return value(item); }, choice);
+  }
+
+private:
+  template <std::size_t... Indices, typename Variant>
+  bool read_variant(Variant &choice, std::size_t index,
+                    std::index_sequence<Indices...>) {
+    return ((index == Indices && value(choice.template emplace<Indices>())) ||
+            ...);
+  }
+
+  Stream &stream_;
+  std::size_t values_ = 0;
+};
+
+}  // namespace
+
+bool write_match_record(std::ostream &output, MatchRecord record) {
+  output << magic << '\n';
+  RecordStream<false> archive(output);
+  return archive.value(record) && static_cast<bool>(output << '\n');
+}
+
+std::optional<MatchRecord> read_match_record(std::istream &input) {
+  std::string header;
+  input.width(24);
+  if (!(input >> header) || header != magic)
+    return std::nullopt;
+  MatchRecord record{};
+  RecordStream<true> archive(input);
+  if (!archive.value(record))
+    return std::nullopt;
+  input >> std::ws;
+  if (!input.eof() || input.bad())
+    return std::nullopt;
+  return record;
+}
+
+}  // namespace sudo_game

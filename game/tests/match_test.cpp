@@ -1,7 +1,9 @@
 #include "match.hpp"
+#include "record.hpp"
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <sstream>
 
 using namespace sudo_game;
 
@@ -2349,4 +2351,50 @@ TEST_CASE("Extensions Free Trial resolves before normal Sync draws") {
   const auto replay = MatchSession::replay(match.record());
   REQUIRE(replay);
   CHECK(replay->view_for(Seat::one) == after);
+}
+
+TEST_CASE(
+    "Stored matches preserve their revision, redo branch, and private views") {
+  MatchSession match(42, MatchMode::prototype, MapKind::switchboard);
+  const auto from = *match.board_map().find_node("1");
+  const auto to = *match.board_map().find_node("11");
+  REQUIRE(match.submit(Seat::one, match.revision(),
+                       MoveProcesses{from, to, 1, true}) ==
+          CommandStatus::accepted);
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+
+  std::stringstream stream;
+  REQUIRE(write_match_record(stream, match.record()));
+  const auto record = read_match_record(stream);
+  REQUIRE(record);
+  auto replay = MatchSession::replay(*record);
+  REQUIRE(replay);
+  CHECK(replay->view_for(Seat::one) == match.view_for(Seat::one));
+  CHECK(replay->view_for(Seat::two) == match.view_for(Seat::two));
+  REQUIRE(replay->redo(replay->revision()) == CommandStatus::accepted);
+  REQUIRE(match.redo(match.revision()) == CommandStatus::accepted);
+  CHECK(replay->view_for(Seat::one) == match.view_for(Seat::one));
+  CHECK(replay->log_for(Seat::two) == match.log_for(Seat::two));
+
+  std::istringstream truncated(stream.str().substr(0, 24));
+  CHECK_FALSE(read_match_record(truncated));
+  std::istringstream trailing(stream.str() + "unexpected");
+  CHECK_FALSE(read_match_record(trailing));
+}
+
+TEST_CASE("Every recorded command alternative roundtrips its type tag") {
+  MatchRecord record{};
+  [&]<std::size_t... Index>(std::index_sequence<Index...>) {
+    (record.commands.push_back(
+         {Seat::one, Command{std::in_place_index<Index>}}),
+     ...);
+  }(std::make_index_sequence<std::variant_size_v<Command>>{});
+  std::stringstream stream;
+  REQUIRE(write_match_record(stream, record));
+  const auto restored = read_match_record(stream);
+  REQUIRE(restored);
+  CHECK(restored->commands.size() == record.commands.size());
+  std::ostringstream rewritten;
+  REQUIRE(write_match_record(rewritten, *restored));
+  CHECK(rewritten.str() == stream.str());
 }

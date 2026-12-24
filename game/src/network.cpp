@@ -5,6 +5,7 @@
 
 #include <asio.hpp>
 
+#include <algorithm>
 #include <charconv>
 #include <iostream>
 #include <memory>
@@ -23,18 +24,80 @@ tcp::endpoint local_endpoint(std::uint16_t port) {
   return {asio::ip::address_v4::loopback(), port};
 }
 
-class PlayerConnection : public std::enable_shared_from_this<PlayerConnection> {
+constexpr std::string_view join_required = "Seat code required.\n";
+
+class SeatRegistry {
 public:
-  PlayerConnection(tcp::socket socket, MatchSession &match, Seat seat)
-      : socket_(std::move(socket)), match_(match), seat_(seat) {
+  explicit SeatRegistry(std::optional<SeatCodes> codes)
+      : codes_(std::move(codes)) {
   }
 
-  void start() {
-    send(handle_request(match_, seat_, match_.revision(), seat_ == Seat::one,
-                        "view"));
+  bool reconnectable() const {
+    return codes_.has_value();
+  }
+
+  std::optional<Seat> claim(std::string_view code) {
+    std::size_t index{};
+    if (codes_) {
+      const auto found = std::ranges::find(*codes_, code);
+      if (found == codes_->end())
+        return std::nullopt;
+      index = static_cast<std::size_t>(found - codes_->begin());
+    } else {
+      const auto free = std::ranges::find(occupied_, false);
+      if (free == occupied_.end())
+        return std::nullopt;
+      index = static_cast<std::size_t>(free - occupied_.begin());
+    }
+    if (occupied_[index])
+      return std::nullopt;
+    occupied_[index] = true;
+    return static_cast<Seat>(index);
+  }
+
+  void release(Seat seat) {
+    if (reconnectable())
+      occupied_[seat_index(seat)] = false;
   }
 
 private:
+  std::optional<SeatCodes> codes_;
+  std::array<bool, 2> occupied_{};
+};
+
+class PlayerConnection : public std::enable_shared_from_this<PlayerConnection> {
+public:
+  PlayerConnection(tcp::socket socket, MatchSession &match,
+                   std::shared_ptr<SeatRegistry> seats, const SaveMatch &save)
+      : socket_(std::move(socket)), match_(match), seats_(std::move(seats)),
+        save_(save) {
+  }
+
+  ~PlayerConnection() {
+    if (seat_)
+      seats_->release(*seat_);
+  }
+
+  void start() {
+    if (seats_->reconnectable()) {
+      send(std::string(join_required));
+      return;
+    }
+    seat_ = seats_->claim({});
+    if (seat_)
+      send_view();
+  }
+
+private:
+  bool controls_history() const {
+    return !seats_->reconnectable() && seat_ == Seat::one;
+  }
+
+  void send_view() {
+    send(handle_request(match_, *seat_, match_.revision(), controls_history(),
+                        "view"));
+  }
+
   void send(std::string body) {
     if (body.size() > response_limit) {
       body = "Response exceeds the CLI protocol limit.\n";
@@ -64,6 +127,14 @@ private:
     std::istream stream(&input_);
     std::string line;
     std::getline(stream, line);
+    if (!seat_) {
+      seat_ = seats_->claim(line);
+      if (seat_)
+        send_view();
+      else
+        send("Seat code rejected or its seat is already connected.\n");
+      return;
+    }
     const auto split = line.find(' ');
     if (split == std::string::npos) {
       send("Expected a revision and a command.\n");
@@ -76,24 +147,31 @@ private:
       send("Invalid revision.\n");
       return;
     }
-    send(handle_request(match_, seat_, expected, seat_ == Seat::one,
-                        std::string_view(line).substr(split + 1)));
+    send(handle_request(match_, *seat_, expected, controls_history(),
+                        std::string_view(line).substr(split + 1), save_));
   }
 
   tcp::socket socket_;
   MatchSession &match_;
-  Seat seat_;
+  std::shared_ptr<SeatRegistry> seats_;
+  std::optional<Seat> seat_;
+  const SaveMatch &save_;
   asio::streambuf input_{request_limit};
   std::string reply_;
 };
 
 class Server {
 public:
-  Server(asio::io_context &io, std::uint16_t port, std::uint32_t seed,
-         MatchConfiguration configuration)
-      : acceptor_(io, local_endpoint(port)), match_(seed, configuration) {
-    std::cout << "Listening on " << acceptor_.local_endpoint() << '\n'
-              << std::flush;
+  Server(asio::io_context &io, std::uint16_t port, MatchSession &match,
+         const SaveMatch &save, const std::optional<SeatCodes> &codes)
+      : acceptor_(io, local_endpoint(port)), match_(match), save_(save),
+        seats_(std::make_shared<SeatRegistry>(codes)) {
+    std::cout << "Listening on " << acceptor_.local_endpoint() << '\n';
+    if (codes) {
+      for (std::size_t i = 0; i < codes->size(); ++i)
+        std::cout << "Seat " << i + 1 << " code: " << (*codes)[i] << '\n';
+    }
+    std::cout << std::flush;
     accept();
   }
 
@@ -104,18 +182,17 @@ private:
           if (error) {
             throw asio::system_error(error);
           }
-          if (seats_claimed_ < 2) {
-            const auto seat = seats_claimed_++ == 0 ? Seat::one : Seat::two;
-            std::make_shared<PlayerConnection>(std::move(socket), match_, seat)
-                ->start();
-          }
+          std::make_shared<PlayerConnection>(std::move(socket), match_, seats_,
+                                             save_)
+              ->start();
           accept();
         });
   }
 
   tcp::acceptor acceptor_;
-  MatchSession match_;
-  int seats_claimed_ = 0;
+  MatchSession &match_;
+  const SaveMatch &save_;
+  std::shared_ptr<SeatRegistry> seats_;
 };
 
 std::string read_response(tcp::socket &socket, asio::streambuf &input,
@@ -141,10 +218,10 @@ std::string read_response(tcp::socket &socket, asio::streambuf &input,
 
 }  // namespace
 
-void run_server(std::uint16_t port, std::uint32_t seed,
-                MatchConfiguration configuration) {
+void run_server(std::uint16_t port, MatchSession &match, const SaveMatch &save,
+                const std::optional<SeatCodes> &codes) {
   asio::io_context io;
-  Server server(io, port, seed, configuration);
+  Server server(io, port, match, save, codes);
   io.run();
 }
 
@@ -154,7 +231,20 @@ void run_client(std::uint16_t port, bool terminal) {
   socket.connect(local_endpoint(port));
   asio::streambuf input(response_limit + request_limit);
   Revision revision{};
-  const auto initial = read_response(socket, input, revision);
+  auto initial = read_response(socket, input, revision);
+  if (initial == join_required) {
+    std::string code;
+    std::cout << "Seat code: " << std::flush;
+    if (!std::getline(std::cin, code) || code == "quit")
+      return;
+    if (code.size() != 32)
+      throw std::invalid_argument("Expected a 32-character seat code.");
+    code += '\n';
+    asio::write(socket, asio::buffer(code));
+    initial = read_response(socket, input, revision);
+    if (!initial.starts_with("Seat 1 |") && !initial.starts_with("Seat 2 |"))
+      throw std::runtime_error(initial);
+  }
   const auto request = [&](std::string_view command) -> std::string {
     const auto line =
         std::to_string(revision) + ' ' + std::string(command) + '\n';

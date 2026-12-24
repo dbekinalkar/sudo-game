@@ -372,8 +372,7 @@ void run_terminal(const std::function<std::string(std::string_view)> &request,
   }
 }
 
-void run_local_terminal(std::uint32_t seed, MatchConfiguration configuration) {
-  MatchSession match(seed, configuration);
+void run_local_terminal(MatchSession &match, const SaveMatch &save) {
   auto viewer = match.view_for(Seat::one).active;
   run_terminal(
       [&](std::string_view input) {
@@ -381,7 +380,8 @@ void run_local_terminal(std::uint32_t seed, MatchConfiguration configuration) {
           viewer = input.back() == '1' ? Seat::one : Seat::two;
           return std::string{};
         }
-        return handle_request(match, viewer, match.revision(), true, input);
+        return handle_request(match, viewer, match.revision(), true, input,
+                              save);
       },
       true);
 }

@@ -163,6 +163,13 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
       state.gnu->activated[index] = false;
       queue_copyleft(printed.id);
     }
+    if (actor == Seat::one && worm_at(printed.id)) {
+      const auto options = undamaged_worm_modules();
+      if (options.size() <= 3)
+        damage_worm_modules(options);
+      else
+        state.worm->view.damage_required = 3;
+    }
     points[seat_index(actor)] += losses.services + losses.tokens;
     const auto total = losses.processes + losses.services + losses.tokens;
     if (total != 0)
@@ -181,7 +188,8 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
 
 void MatchSession::Frame::advance_immediate_effect() {
   auto &pending = *state.immediate_effect;
-  if (!state.winner && (state.copyleft || repo_trim_count()))
+  if (!state.winner && (state.copyleft || repo_trim_count() ||
+                        (state.worm && state.worm->view.damage_required)))
     return;
   if (!state.winner && !state.standard->headquarters_destroyed &&
       !pending.restores.empty()) {
@@ -210,9 +218,13 @@ void MatchSession::Frame::begin_damage(
     const BattlePrompt &battle, std::optional<std::array<std::size_t, 2>> rolls,
     std::array<std::size_t, 2> hits,
     std::optional<InterruptContinuation> continuation) {
-  state.damage = PendingDamage{
-      battle, BattleResult{battle.node, rolls, 0, 0}, hits, {}, continuation,
-      {}};
+  state.damage = PendingDamage{battle,
+                               BattleResult{battle.node, rolls, 0, 0},
+                               hits,
+                               {},
+                               continuation,
+                               {},
+                               {}};
   advance_damage();
 }
 
@@ -224,6 +236,21 @@ void MatchSession::Frame::advance_damage() {
     const auto seat = seat_index(victim);
     if (damage.chosen[seat])
       continue;
+    if (victim == Seat::two && worm_at(id)) {
+      if (!damage.worm_modules) {
+        auto options = undamaged_worm_modules();
+        const auto required = std::min(damage.hits[seat], options.size());
+        if (required != 0 && required < options.size()) {
+          damage.prompt.reset();
+          state.worm->view.damage_required = required;
+          return;
+        }
+        options.resize(required);
+        damage.worm_modules = std::move(options);
+      }
+      damage.chosen[seat] = std::vector<Casualty>{};
+      continue;
+    }
     auto options = targets(node, id, victim, *state.standard,
                            state.gnu_copyleft && state.gnu &&
                                state.gnu->adopted[node_index(id)]);
@@ -253,6 +280,8 @@ void MatchSession::Frame::advance_damage() {
   const auto defender_losses = remove_pieces(
       node, id, defender, *state.standard, resolved.hits[defender_index],
       *resolved.chosen[defender_index]);
+  if (resolved.worm_modules)
+    damage_worm_modules(*resolved.worm_modules);
   if (attacker_losses.distribution || defender_losses.distribution)
     lose_distribution(id);
   if (attacker_losses.adoption || defender_losses.adoption) {
@@ -275,6 +304,12 @@ void MatchSession::Frame::advance_damage() {
   std::array<std::size_t, 2> points{};
   points[attacker_index] = defender_losses.services + defender_losses.tokens;
   points[defender_index] = attacker_losses.services + attacker_losses.tokens;
+  if (worm_at(id)) {
+    const auto &enemy =
+        attacker == Seat::one ? attacker_losses : defender_losses;
+    points[1] +=
+        worm_notoriety(enemy.processes, enemy.services + enemy.tokens, true);
+  }
   if (state.ibm_queue && points[1] > 0 && !resolved.battle.ibm_salvage_scored &&
       state.standard->ibm->system_operator == IbmOperator::salvage) {
     ++points[1];

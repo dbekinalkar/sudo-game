@@ -105,6 +105,7 @@ FIELDS(OrchestrateBattle, v.payment, v.node, v.attacker)
 FIELDS(BatchMove, v.move)
 FIELDS(ResolveRetryAttack, v.retry)
 FIELDS(ResolveMovementEffect, v.card, v.move)
+FIELDS(StartTargetedBattle, v.node, v.defender)
 #undef FIELDS
 
 template <bool Reading> class RecordStream {

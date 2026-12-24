@@ -62,7 +62,8 @@ CommandStatus MatchSession::Frame::play_exception_handler(
 
 void MatchSession::Frame::offer_before_roll(const BattlePrompt &battle) {
   BeforeRollPrompt prompt{battle.node, {}, {}};
-  for (const auto seat : {Seat::one, Seat::two}) {
+  for (const auto seat : {std::min(battle.attacker, battle.defender),
+                          std::max(battle.attacker, battle.defender)}) {
     for (const auto card : state.play_areas[seat_index(seat)]) {
       const auto effect = card_by_id(card).effect->effect;
       if (effect == Effect::rapid_deployment ||
@@ -178,7 +179,7 @@ MatchSession::Frame::respond_deployment(Seat actor,
 void MatchSession::Frame::offer_battle_effects(
     const BattlePrompt &battle, std::array<std::size_t, 2> rolls) {
   BattleEffectsPrompt prompt{battle.node, rolls, {}, {}, {}};
-  for (const auto seat : {Seat::one, Seat::two}) {
+  for (const auto seat : {battle.attacker, battle.defender}) {
     const auto index = seat_index(seat);
     for (const auto card : state.play_areas[index]) {
       const auto effect = card_by_id(card).effect->effect;
@@ -254,7 +255,10 @@ CommandStatus MatchSession::Frame::choose_battle_effects(
     case Effect::brute_force: {
       battle.modifiers.brute_force = true;
       std::array<std::size_t, 2> points{};
-      points[seat_index(opponent(actor))] = 1;
+      const auto other = actor == battle.battle.attacker
+                             ? battle.battle.defender
+                             : battle.battle.attacker;
+      points[seat_index(other)] = 1;
       score(points);
       break;
     }
@@ -303,7 +307,8 @@ CommandStatus MatchSession::Frame::choose_battle_effects(
     return CommandStatus::accepted;
   }
   battle.prompt.available[index].clear();
-  const auto other = opponent(actor);
+  const auto other = actor == battle.battle.attacker ? battle.battle.defender
+                                                     : battle.battle.attacker;
   if (!battle.prompt.available[seat_index(other)].empty() ||
       battle.prompt.aggressive == other) {
     battle.prompt.responder = other;

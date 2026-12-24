@@ -164,9 +164,20 @@ def check_setup(executable, directory):
             raise AssertionError("Configured server exited before listening.")
         seat_code = server.process.stdout.readline().strip()
         assert seat_code.startswith("Seat 1 code: ")
+        second_code = server.process.stdout.readline().strip()
+        assert second_code.startswith("Seat 2 code: ")
         assert hosted.read_bytes() == flagged.read_bytes()
         client = connect(stack, executable, port, 1, seat_code.rsplit(" ", 1)[1])
-        assert "landmark" in client.command("view").lower()
+        lobby = client.command("view")
+        assert "Seat 2 | Open" in lobby
+        assert "automation deck" in lobby.lower()
+        assert "Your hand" not in lobby
+        assert "Seat 1 | Ready" in client.command("ready")
+        second = connect(stack, executable, port, 2, second_code.rsplit(" ", 1)[1])
+        assert "Seat 2 | Connected" in second.command("view")
+        assert "Both seats are ready" in second.command("ready")
+        game_view = client.command("view")
+        assert "SUDO lobby" not in game_view and "landmark" in game_view.lower()
 
 
 if __name__ == "__main__":

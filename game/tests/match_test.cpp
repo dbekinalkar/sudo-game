@@ -2797,3 +2797,90 @@ TEST_CASE("The active seat orders simultaneous Init effects") {
   CHECK(restored->view_for(Seat::one).hand == after.hand);
   CHECK(restored->log_for(Seat::two) == match.log_for(Seat::two));
 }
+
+TEST_CASE("Process Fork places processes independently of compilation sites") {
+  MatchSession match(49, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                            .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::a1, VirusSuit::compute}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one,
+       BuildService{ServiceType::build_server, NodeId::b3, {NodeId::c1}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, EndTurn{});
+  for (int phase = 0; phase < 4; ++phase)
+    play(Seat::two, EndTurn{});
+  play(Seat::one, EndTurn{});
+
+  const auto before = match.view_for(Seat::one);
+  const CompileModule compile{117, {NodeId::d3, NodeId::b3}};
+  CHECK(match.submit(Seat::one, match.revision(),
+                     CompileWithChoice{compile, NodeId::a1}) ==
+        CommandStatus::invalid_effect);
+  CHECK(match.view_for(Seat::one) == before);
+  play(Seat::one, CompileWithChoice{compile, NodeId::c2});
+  const auto after = match.view_for(Seat::one);
+  const auto destination = node_index(NodeId::c2);
+  CHECK(after.board[destination].processes[0] ==
+        before.board[destination].processes[0] + 2);
+  CHECK(after.hand.size() + 1 == before.hand.size());
+  REQUIRE_FALSE(after.virus->log.empty());
+  CHECK(after.virus->log.back().id == compile.card);
+}
+
+TEST_CASE("Package Theft trades a hand card and repeats its seeded shuffle") {
+  MatchSession match(62, MatchConfiguration{.mode = MatchMode::microsoft_virus,
+                                            .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{VirusSetup{NodeId::a1, VirusSuit::compute}});
+  for (int phase = 0; phase < 3; ++phase)
+    play(Seat::one, EndTurn{});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, CompileModule{139, {NodeId::a1}});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, EndTurn{});
+  play(Seat::one, EndTurn{});
+
+  const auto before = match.view_for(Seat::one);
+  const CompileModule compile{142, {NodeId::d3}};
+  CHECK(match.submit(Seat::one, match.revision(),
+                     CompileWithChoice{compile, CompiledCardTrade{142, 139}}) ==
+        CommandStatus::card_not_in_hand);
+  CHECK(match.view_for(Seat::one) == before);
+  const CompileWithChoice steal{compile, CompiledCardTrade{125, 139}};
+  play(Seat::one, steal);
+  const auto after = match.view_for(Seat::one);
+  CHECK(after.play_areas[1].empty());
+  CHECK(after.hand.back().id == 139);
+  CHECK(match.view_for(Seat::two).hand.back().id == 125);
+  CHECK(after.deck_size == before.deck_size + 1);
+  CHECK(after.virus->log.empty());
+  play(Seat::one, EndTurn{});
+  const auto hand = match.view_for(Seat::one).hand;
+  const auto log = match.log_for(Seat::two);
+  for (int action = 0; action < 2; ++action)
+    REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  play(Seat::one, steal);
+  play(Seat::one, EndTurn{});
+  CHECK(match.view_for(Seat::one).hand == hand);
+  CHECK(match.log_for(Seat::two) == log);
+
+  std::stringstream output;
+  REQUIRE(write_match_record(output, match.record()));
+  const auto record = read_match_record(output);
+  REQUIRE(record);
+  const auto replay = MatchSession::replay(*record);
+  REQUIRE(replay);
+  CHECK(replay->view_for(Seat::one) == match.view_for(Seat::one));
+}

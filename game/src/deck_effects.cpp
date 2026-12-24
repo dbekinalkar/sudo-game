@@ -6,6 +6,56 @@
 
 namespace sudo_game {
 
+CommandStatus
+MatchSession::Frame::compile_immediate_choice(Seat actor, const Card &card,
+                                              const CompileChoice &choice) {
+  const auto index = seat_index(actor);
+  if (card.effect->effect == Effect::process_fork) {
+    const auto *node = std::get_if<NodeId>(&choice);
+    if (!node || !faction_present(actor, *node) ||
+        (actor != Seat::one && !can_place_outside_hq(*node)))
+      return CommandStatus::invalid_effect;
+    const auto count = std::min<std::size_t>(2, available_processes(actor));
+    state.board[node_index(*node)].processes[index] += count;
+    if (count)
+      events.push_back({.kind = EventKind::processes_recruited,
+                        .actor = actor,
+                        .card = {},
+                        .battle_node = *node,
+                        .amount = count});
+    discard_card(card.id);
+    refill_deck();
+    return CommandStatus::accepted;
+  }
+
+  const auto *trade = std::get_if<CompiledCardTrade>(&choice);
+  if (!trade)
+    return CommandStatus::invalid_effect;
+  auto &hand = state.hands[index];
+  const auto gift = std::ranges::find(hand, trade->gift);
+  if (gift == hand.end())
+    return CommandStatus::card_not_in_hand;
+  const auto rival = opponent(actor);
+  auto &other_area = state.play_areas[seat_index(rival)];
+  const auto take = std::ranges::find(other_area, trade->take);
+  if (take == other_area.end())
+    return CommandStatus::invalid_effect;
+
+  state.hands[seat_index(rival)].push_back(*gift);
+  hand.erase(gift);
+  hand.push_back(*take);
+  other_area.erase(take);
+  events.push_back(
+      {.kind = EventKind::package_taken, .actor = actor, .card = trade->take});
+  for (const auto viewer : {actor, rival})
+    events.push_back({EventKind::private_card, actor, trade->gift, viewer});
+  events.push_back(
+      {.kind = EventKind::package_gifted, .actor = actor, .card = {}});
+  state.deck.push_back(card.id);
+  shuffle(state.deck, random);
+  return CommandStatus::accepted;
+}
+
 void MatchSession::Frame::offer_init_effects() {
   auto &turn = *state.turn;
   if (turn.init_effects.size() == 1) {

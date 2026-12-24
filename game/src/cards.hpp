@@ -69,6 +69,8 @@ enum class Effect {
   remote_execution,
   virtual_lan,
   speculative_execution,
+  process_fork,
+  package_theft,
   pending,
 };
 

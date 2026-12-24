@@ -104,6 +104,8 @@ Use `--deck extensions` or `--deck automation` before the mode to choose an alte
 
 Use `use CARD_ID FROM TO COUNT` for Remote Code Execution and Virtual LAN. Use `init-order CARD_ID` when several effects trigger at the start of Init. Select Speculative Execution from the public `effects` prompt during battle.
 
+For Process Fork use `compile CARD_ID NODE NODE at DESTINATION`. For Package Theft use `compile CARD_ID NODE trade GIFT_ID TAKE_ID`. Find the opponent’s compiled card IDs with `view`.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

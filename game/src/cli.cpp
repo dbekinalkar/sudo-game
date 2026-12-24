@@ -328,6 +328,10 @@ std::string render_view(const PlayerView &view) {
       for (const auto icon : card.effect->icons)
         if (!icon.empty())
           out << ' ' << icon;
+      if (card.effect->effect == Effect::process_fork)
+        out << " | Use at NODE";
+      if (card.effect->effect == Effect::package_theft)
+        out << " | Use trade GIFT_ID TAKE_ID";
     }
     out << '\n';
   }
@@ -485,8 +489,8 @@ std::optional<CardId> parse_card_id(std::string_view input) {
   return card;
 }
 
-std::optional<CompileModule> parse_compile(std::string_view input,
-                                           const BoardMap &map) {
+std::optional<Command> parse_compile(std::string_view input,
+                                     const BoardMap &map) {
   std::istringstream fields{std::string(input)};
   std::string id;
   if (!(fields >> id)) {
@@ -498,6 +502,27 @@ std::optional<CompileModule> parse_compile(std::string_view input,
   }
   CompileModule command{*card, {}};
   for (std::string name; fields >> name;) {
+    if (name == "at" || name == "trade") {
+      if (command.nodes.empty())
+        return std::nullopt;
+      std::string target, take, extra;
+      if (!(fields >> target))
+        return std::nullopt;
+      if (name == "at") {
+        const auto node = map.find_node(target);
+        if (!node || fields >> extra)
+          return std::nullopt;
+        return CompileWithChoice{std::move(command), *node};
+      }
+      if (!(fields >> take) || fields >> extra)
+        return std::nullopt;
+      const auto gift_card = parse_card_id(target);
+      const auto take_card = parse_card_id(take);
+      if (!gift_card || !take_card)
+        return std::nullopt;
+      return CompileWithChoice{std::move(command),
+                               CompiledCardTrade{*gift_card, *take_card}};
+    }
     const auto node = map.find_node(name);
     if (!node) {
       return std::nullopt;
@@ -858,6 +883,15 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
       out << "Seat " << seat_number(*entry.actor) << " returned ";
       write_card(out, *entry.card);
       out << " in the Peer-to-Peer Exchange";
+      break;
+    case EventKind::package_taken:
+      out << "Seat " << seat_number(*entry.actor) << " took ";
+      write_card(out, *entry.card);
+      out << " with Package Theft";
+      break;
+    case EventKind::package_gifted:
+      out << "Seat " << seat_number(*entry.actor) << " gave a card to seat "
+          << seat_number(opponent(*entry.actor)) << " with Package Theft";
       break;
     case EventKind::interrupt_recovered:
       out << "Seat " << seat_number(*entry.actor) << " recovered ";
@@ -1393,7 +1427,8 @@ static std::string execute_request(MatchSession &match, Seat viewer,
                              ? parse_compile(input.substr(8), map)
                              : std::nullopt;
     if (!command) {
-      return "Usage: compile CARD_ID NODE [NODE ...]\n";
+      return "Usage: compile CARD_ID NODE [NODE ...] "
+             "[at NODE | trade GIFT_ID TAKE_ID]\n";
     }
     status = match.submit(viewer, expected, *command);
   } else if (input == "move" || input.starts_with("move ")) {

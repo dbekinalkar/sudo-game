@@ -220,6 +220,15 @@ struct CompileModule {
   CardId card;
   std::vector<NodeId> nodes;
 };
+struct CompiledCardTrade {
+  CardId gift;
+  CardId take;
+};
+using CompileChoice = std::variant<NodeId, CompiledCardTrade>;
+struct CompileWithChoice {
+  CompileModule compile;
+  CompileChoice choice;
+};
 
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
@@ -231,7 +240,7 @@ using Command = std::variant<
     TrimRepo, OrderGnuResponses, WormRefresh, WormMove, WormScan, RunSubroutine,
     ChooseWormDamage, WormAction, VirusAction, OpenLink, KeepStartingHand,
     PlaceLandmark, UseLandmark, ChooseStorageHub, OrderStorageHub,
-    ChooseEffectCards, ExchangeGift, SelectInitEffect>;
+    ChooseEffectCards, ExchangeGift, SelectInitEffect, CompileWithChoice>;
 
 struct PlayedCommand {
   Seat actor;
@@ -424,6 +433,8 @@ enum class EventKind {
   landmark_used,
   subroutine_completed,
   private_card,
+  package_taken,
+  package_gifted,
 };
 
 struct IbmJobView {
@@ -844,7 +855,10 @@ private:
     CommandStatus order_battle_effects(const OrderBattleEffects &command);
     CommandStatus choose_battle_effects(Seat actor,
                                         const ChooseBattleEffects &command);
-    CommandStatus compile(Seat actor, const CompileModule &command);
+    CommandStatus compile(Seat actor, const CompileModule &command,
+                          const CompileChoice *choice = nullptr);
+    CommandStatus compile_immediate_choice(Seat actor, const Card &card,
+                                           const CompileChoice &choice);
     void score(std::array<std::size_t, 2> points);
     void refresh_services(Seat actor);
     void start_turn();

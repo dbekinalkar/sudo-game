@@ -1,0 +1,134 @@
+#include "match.hpp"
+
+#include "random.hpp"
+
+#include <algorithm>
+
+namespace sudo_game {
+
+void MatchSession::Frame::resolve_backbone_telemetry() {
+  auto &area = state.play_areas[seat_index(state.active)];
+  const auto shown = std::ranges::find_if(area, [](CardId card) {
+    return card_by_id(card).effect->effect == Effect::backbone_telemetry;
+  });
+  if (shown == area.end())
+    return;
+  const auto trigger = *shown;
+  events.push_back(
+      {.kind = EventKind::effect_used, .actor = state.active, .card = trigger});
+  for (const auto &node : state.map.nodes) {
+    if (state.deck.empty())
+      break;
+    if (faction_present(state.active, node.id) &&
+        std::ranges::any_of(state.map.backbones(), [&](CampusLink edge) {
+          return edge.first == node.id || edge.second == node.id;
+        }))
+      draw(state.active);
+  }
+  area.erase(shown);
+  discard_card(trigger);
+  refill_deck();
+}
+
+CommandStatus MatchSession::Frame::begin_exchange(Seat actor, CardId card) {
+  auto &other_hand = state.hands[seat_index(opponent(actor))];
+  if (state.turn->phase != Phase::init || other_hand.empty())
+    return CommandStatus::invalid_effect;
+  const auto found =
+      other_hand.begin() + bounded_draw(random, other_hand.size());
+  const auto received = *found;
+  other_hand.erase(found);
+  state.hands[seat_index(actor)].push_back(received);
+  events.push_back(
+      {.kind = EventKind::effect_used, .actor = actor, .card = card});
+  events.push_back(
+      {.kind = EventKind::exchange_received, .actor = actor, .card = received});
+  state.used_effects[seat_index(actor)].push_back(card);
+  state.exchange_giver = actor;
+  return CommandStatus::accepted;
+}
+
+CommandStatus MatchSession::Frame::exchange_gift(Seat actor,
+                                                 const ExchangeGift &gift) {
+  auto &hand = state.hands[seat_index(actor)];
+  const auto found = std::ranges::find(hand, gift.card);
+  if (found == hand.end())
+    return CommandStatus::card_not_in_hand;
+  state.hands[seat_index(opponent(actor))].push_back(gift.card);
+  hand.erase(found);
+  events.push_back(
+      {.kind = EventKind::exchange_gifted, .actor = actor, .card = gift.card});
+  state.exchange_giver.reset();
+  return CommandStatus::accepted;
+}
+
+void MatchSession::Frame::draw_sync_cards(std::size_t draws) {
+  while (!state.winner && draws && !state.deck.empty()) {
+    draw(state.active);
+    --draws;
+  }
+}
+
+CommandStatus
+MatchSession::Frame::choose_effect_cards(Seat actor,
+                                         const ChooseEffectCards &command) {
+  auto &area = state.play_areas[seat_index(actor)];
+  const auto found = std::ranges::find(area, command.effect);
+  if (found == area.end())
+    return CommandStatus::invalid_effect;
+  const auto effect = card_by_id(*found).effect->effect;
+  if (state.turn->phase_offer != effect)
+    return CommandStatus::invalid_effect;
+
+  events.push_back(
+      {.kind = EventKind::effect_used, .actor = actor, .card = *found});
+  if (effect == Effect::zero_day) {
+    auto &other = state.play_areas[seat_index(opponent(actor))];
+    if (command.cards.size() != 1)
+      return CommandStatus::invalid_effect;
+    const auto target = std::ranges::find(other, command.cards.front());
+    if (target == other.end())
+      return CommandStatus::invalid_effect;
+    discard_card(*target);
+    events.push_back({EventKind::discarded, opponent(actor), *target});
+    other.erase(target);
+  } else if (effect == Effect::data_broker) {
+    if (command.cards.empty())
+      return CommandStatus::invalid_effect;
+    auto &hand = state.hands[seat_index(actor)];
+    for (const auto payment : command.cards) {
+      const auto card = std::ranges::find(hand, payment);
+      if (card == hand.end())
+        return CommandStatus::card_not_in_hand;
+      hand.erase(card);
+      discard_card(payment);
+      events.push_back({EventKind::discarded, actor, payment});
+    }
+    refill_deck();
+    draw_sync_cards(command.cards.size() + 1);
+  } else if (effect == Effect::interrupt_handler) {
+    if (command.cards.size() != 1)
+      return CommandStatus::invalid_effect;
+    const auto target = std::ranges::find(state.discard, command.cards.front());
+    if (target == state.discard.end() || !card_by_id(*target).face.interrupt)
+      return CommandStatus::invalid_effect;
+    events.push_back({.kind = EventKind::interrupt_recovered,
+                      .actor = actor,
+                      .card = *target});
+    state.hands[seat_index(actor)].push_back(*target);
+    state.discard.erase(target);
+    state.sync_draws_offered = 0;
+    state.turn->phase_offer.reset();
+    return CommandStatus::accepted;
+  } else {
+    return CommandStatus::invalid_effect;
+  }
+
+  discard_card(*found);
+  area.erase(found);
+  refill_deck();
+  close_phase_offer();
+  return CommandStatus::accepted;
+}
+
+}  // namespace sudo_game

@@ -100,7 +100,7 @@ Use `sudo_game --advanced tui 42` to draw five cards per seat and use the Standa
 
 Use `--landmarks 1` or `--landmarks 2` to add optional landmarks before faction setup. The assigned seat uses `place-landmark NODE` before the first cards are dealt. Use `board` for landmark locations. Run actions include `black-market CARD_ID CARD_ID`, `network-hub CARD_ID`, and `peering-hub CARD_ID NODE`. At a Storage Hub prompt, enter `storage-hub` to place the offered processes or `pass`. If both seats have losses, the active seat first enters `storage-order 1` or `storage-order 2`.
 
-Use `--deck extensions` or `--deck automation` before the mode to choose an alternate deck. Standard modules and Interrupts are playable. Extensions also supports Free Trial, Optimizing Compiler, Package Registry, VPN, Privilege Escalation, Overlay Network, and suit-specific Exploits. The hand marks cards whose effects are pending. They still work for suit payments.
+Use `--deck extensions` or `--deck automation` before the mode to choose an alternate deck. Standard modules and Interrupts are playable. Extensions also supports Free Trial, Optimizing Compiler, Package Registry, VPN, Privilege Escalation, Overlay Network, and suit-specific Exploits. For Zero-Day Exploit, Interrupt Handler, and Data Broker, enter `effect-cards EFFECT_ID CARD_ID ...` at the prompt. Peer-to-Peer Exchange uses `use CARD_ID` followed by `gift CARD_ID`. The hand marks cards whose effects are pending. They still work for suit payments.
 
 ### Server and two clients
 

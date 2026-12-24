@@ -53,6 +53,8 @@ std::string command_panel(const PlayerView &view) {
                ? "Waiting for the other seat to select a starting hand."
                : "keep CARD_ID CARD_ID CARD_ID";
   }
+  if (view.exchange_giver)
+    return only(*view.exchange_giver, "Peer-to-Peer Exchange | gift CARD_ID");
   if (view.storage_hub) {
     const auto &hub = *view.storage_hub;
     if (!hub.responder)
@@ -111,6 +113,11 @@ std::string command_panel(const PlayerView &view) {
     case Effect::data_synchronization:
     case Effect::free_trial:
       return "use CARD_ID  |  end to pass";
+    case Effect::zero_day:
+    case Effect::data_broker:
+      return "effect-cards EFFECT_ID CARD_ID ...  |  end to pass";
+    case Effect::interrupt_handler:
+      return "discard-pile  |  effect-cards EFFECT_ID INTERRUPT_ID  |  end";
     case Effect::cron_job:
       return "use CARD_ID NODE  |  end to pass";
     default:

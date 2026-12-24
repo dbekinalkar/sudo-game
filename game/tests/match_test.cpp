@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <sstream>
 
 using namespace sudo_game;
@@ -2495,4 +2496,163 @@ TEST_CASE("Landmark sites and Compute Hub edges follow the map") {
   CHECK(map.matches(NodeId::c2, "Storage"));
   CHECK_FALSE(map.link_is_open(NodeId::a1, NodeId::c2));
   CHECK(map.movement_link(NodeId::a1, NodeId::c2));
+}
+
+TEST_CASE(
+    "Peer-to-Peer Exchange pauses to give a card and repeats the same take") {
+  MatchSession match(0, MatchConfiguration{.mode = MatchMode::microsoft_gnu,
+                                           .deck = DeckKind::extensions});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{GnuSetup{}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{93, {NodeId::d3}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, EndTurn{});
+  for (int phase = 0; phase < 4; ++phase)
+    play(Seat::two, EndTurn{});
+  const auto before = match.view_for(Seat::one);
+  play(Seat::one, UseEffect{93, {}});
+  const auto received = match.view_for(Seat::one);
+  CHECK(received.exchange_giver == Seat::one);
+  CHECK(match.view_for(Seat::two).exchange_giver == Seat::one);
+  CHECK(received.hand.size() == before.hand.size() + 1);
+  CHECK(match.submit(Seat::one, match.revision(), EndTurn{}) ==
+        CommandStatus::exchange_gift_required);
+  REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
+  play(Seat::one, UseEffect{93, {}});
+  CHECK(match.view_for(Seat::one).hand.back() == received.hand.back());
+  play(Seat::one, ExchangeGift{before.hand.front().id});
+  CHECK_FALSE(match.view_for(Seat::two).exchange_giver);
+  CHECK(match.view_for(Seat::two).hand.back() == before.hand.front());
+  CHECK(match.submit(Seat::one, match.revision(), UseEffect{93, {}}) ==
+        CommandStatus::invalid_effect);
+}
+
+TEST_CASE(
+    "Data Broker spends distinct cards before drawing and leaves Init open") {
+  MatchSession match(0, MatchConfiguration{.mode = MatchMode::microsoft_gnu,
+                                           .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{GnuSetup{}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{140, {NodeId::a1}});
+  play(Seat::one, EndTurn{});
+  play(Seat::one, EndTurn{});
+  for (int phase = 0; phase < 4; ++phase)
+    play(Seat::two, EndTurn{});
+  const auto offered = match.view_for(Seat::one);
+  CHECK(offered.turn->phase_offer == Effect::data_broker);
+  const auto card = offered.hand.front().id;
+  CHECK(match.submit(Seat::one, match.revision(),
+                     ChooseEffectCards{140, {card, card}}) ==
+        CommandStatus::card_not_in_hand);
+  CHECK(match.view_for(Seat::one) == offered);
+  play(Seat::one, ChooseEffectCards{140, {card}});
+  const auto after = match.view_for(Seat::one);
+  CHECK(after.turn->phase == Phase::init);
+  CHECK_FALSE(after.turn->phase_offer);
+  CHECK(after.hand.size() == offered.hand.size() + 1);
+  CHECK(after.top_discard->name == "Data Broker");
+  CHECK(after.play_areas[0].empty());
+  const auto replayed = MatchSession::replay(match.record());
+  REQUIRE(replayed);
+  CHECK(replayed->view_for(Seat::one) == after);
+}
+
+TEST_CASE("Extensions can remove a compiled card or recover an Interrupt") {
+  const bool zero_day = GENERATE(true, false);
+  MatchSession match(zero_day ? 9 : 64,
+                     MatchConfiguration{.mode = MatchMode::microsoft_gnu,
+                                        .deck = DeckKind::extensions});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  const auto end = [&](Seat seat, int count) {
+    for (int step = 0; step < count; ++step)
+      play(seat, EndTurn{});
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::two, SetupCommand{GnuSetup{}});
+  end(Seat::one, 1);
+  if (zero_day)
+    play(Seat::one, CompileModule{89, {NodeId::a1}});
+  else
+    play(Seat::one,
+         BuildService{ServiceType::build_server, NodeId::b3, {NodeId::a2}});
+  end(Seat::one, 2);
+  if (zero_day) {
+    const auto source = match.view_for(Seat::two).gnu->sources.front();
+    const auto destination =
+        std::ranges::find_if(match.board_map().nodes, [&](const CampusNode
+                                                              &node) {
+          return source.face.suit == "Root" || node.suit == source.face.suit;
+        })->id;
+    play(Seat::two, Distribute{destination, {source.id}});
+    end(Seat::two, 1);
+    play(Seat::two, CompileModule{88, {destination}});
+    end(Seat::two, 3);
+    CHECK(match.view_for(Seat::one).turn->phase_offer == Effect::zero_day);
+    play(Seat::one, ChooseEffectCards{89, {88}});
+    const auto view = match.view_for(Seat::one);
+    CHECK(view.play_areas[0].empty());
+    CHECK(view.play_areas[1].empty());
+    CHECK(view.discard_size >= 2);
+  } else {
+    play(Seat::two, Distribute{NodeId::b1, {53}});
+    end(Seat::two, 4);
+    end(Seat::one, 1);
+    play(Seat::one, CompileModule{73, {NodeId::a1, NodeId::b3}});
+    end(Seat::one, 1);
+    const auto before = match.view_for(Seat::one);
+    CHECK(before.turn->phase_offer == Effect::interrupt_handler);
+    play(Seat::one, ChooseEffectCards{73, {53}});
+    const auto after = match.view_for(Seat::one);
+    CHECK(after.deck_size == before.deck_size);
+    CHECK(after.hand.back().id == 53);
+    CHECK(after.play_areas[0].front().id == 73);
+  }
+}
+
+TEST_CASE(
+    "Backbone Telemetry counts occupied nodes once and discards at Init") {
+  MatchSession match(13, MatchConfiguration{.mode = MatchMode::microsoft_gnu,
+                                            .deck = DeckKind::automation});
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  const auto end = [&](Seat seat, int count) {
+    for (int step = 0; step < count; ++step)
+      play(seat, EndTurn{});
+  };
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::d3, {NodeId::c1, NodeId::d3, NodeId::c2}}});
+  play(Seat::two, SetupCommand{GnuSetup{}});
+  end(Seat::one, 1);
+  play(Seat::one,
+       BuildService{ServiceType::build_server, NodeId::b2, {NodeId::c1}});
+  end(Seat::one, 2);
+  end(Seat::two, 4);
+  end(Seat::one, 1);
+  play(Seat::one, CompileModule{133, {NodeId::d3, NodeId::b2}});
+  end(Seat::one, 2);
+  end(Seat::two, 3);
+  const auto before = match.view_for(Seat::one);
+  end(Seat::two, 1);
+  const auto after = match.view_for(Seat::one);
+  CHECK(after.hand.size() == before.hand.size() + 5);
+  CHECK(after.top_discard->name == "Backbone Telemetry");
+  CHECK(after.play_areas[0].empty());
 }

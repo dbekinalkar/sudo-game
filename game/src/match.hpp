@@ -193,6 +193,13 @@ struct UseEffect {
   std::optional<NodeId> node;
   std::optional<MoveProcesses> move = std::nullopt;
 };
+struct ChooseEffectCards {
+  CardId effect;
+  std::vector<CardId> cards;
+};
+struct ExchangeGift {
+  CardId card;
+};
 struct OrderBattleEffects {
   Seat first;
 };
@@ -220,7 +227,8 @@ using Command = std::variant<
     Distribute, CleanInstall, TrainMaintainer, GnuSyncAction, CopyleftResponse,
     TrimRepo, OrderGnuResponses, WormRefresh, WormMove, WormScan, RunSubroutine,
     ChooseWormDamage, WormAction, VirusAction, OpenLink, KeepStartingHand,
-    PlaceLandmark, UseLandmark, ChooseStorageHub, OrderStorageHub>;
+    PlaceLandmark, UseLandmark, ChooseStorageHub, OrderStorageHub,
+    ChooseEffectCards, ExchangeGift>;
 
 struct PlayedCommand {
   Seat actor;
@@ -279,6 +287,7 @@ enum class CommandStatus {
   operator_required,
   cold_start_required,
   invalid_effect,
+  exchange_gift_required,
   battle_effects_required,
   invalid_compilation_pieces,
   module_unavailable,
@@ -384,6 +393,9 @@ enum class EventKind {
   operator_changed,
   effect_compiled,
   effect_used,
+  exchange_received,
+  exchange_gifted,
+  interrupt_recovered,
   pieces_removed,
   source_added,
   adoption_placed,
@@ -481,6 +493,7 @@ struct PlayerView {
   std::vector<RestorePrompt> restore_order;
   std::optional<CasualtyPrompt> casualties;
   std::optional<BattleEffectsPrompt> battle_effects;
+  std::optional<Seat> exchange_giver;
   std::array<std::size_t, 2> scores;
   std::optional<Seat> winner;
   ModuleCounts module_market;
@@ -683,6 +696,8 @@ private:
     std::optional<PendingImmediateEffect> immediate_effect;
     std::optional<PendingDamage> damage;
     std::optional<PendingBattleEffects> after_roll;
+    std::optional<Seat> exchange_giver;
+    std::size_t sync_draws_offered = 0;
     bool drew_this_turn = false;
     bool opened_link_this_turn = false;
     bool used_shuttle = false;
@@ -693,6 +708,7 @@ private:
     bool timed_effects = false;
     bool persistent_battle_effects = false;
     bool immediate_effects = false;
+    bool additional_deck_effects = false;
     bool gnu_distributions = false;
     bool gnu_copyleft = false;
     bool worm_battles = false;
@@ -861,6 +877,12 @@ private:
     CommandStatus cold_start(const ColdStart &command);
     CommandStatus choose_operator(const ChooseIbmOperator &command);
     CommandStatus use_effect(Seat actor, const UseEffect &command);
+    CommandStatus choose_effect_cards(Seat actor,
+                                      const ChooseEffectCards &command);
+    CommandStatus begin_exchange(Seat actor, CardId card);
+    CommandStatus exchange_gift(Seat actor, const ExchangeGift &gift);
+    void resolve_backbone_telemetry();
+    void draw_sync_cards(std::size_t draws);
     void abend();
   };
 

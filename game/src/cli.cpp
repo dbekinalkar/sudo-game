@@ -113,8 +113,18 @@ std::string render_view(const PlayerView &view) {
         return card.effect && card.effect->effect == *view.turn->phase_offer;
       });
       if (offered != area.end()) {
-        out << "Phase-start effect: " << offered->face.name << " | use "
-            << offered->id << " or end to pass.\n";
+        out << "Effect prompt: " << offered->face.name << " | ";
+        switch (*view.turn->phase_offer) {
+        case Effect::zero_day:
+        case Effect::data_broker:
+        case Effect::interrupt_handler:
+          out << "effect-cards " << offered->id << " CARD_ID ...";
+          break;
+        default:
+          out << "use " << offered->id;
+          break;
+        }
+        out << " or end to pass.\n";
       }
     }
     if (view.turn->awaiting_licenses)
@@ -218,6 +228,9 @@ std::string render_view(const PlayerView &view) {
       out << "Enter pass or interrupt CARD_ID.\n";
     }
   }
+  if (view.exchange_giver)
+    out << "Seat " << seat_number(*view.exchange_giver)
+        << " must finish the exchange with gift CARD_ID.\n";
   if (view.storage_hub) {
     const auto &hub = *view.storage_hub;
     out << "Storage Hub " << view.map.node(hub.hub).name << " | Losses at "
@@ -823,6 +836,20 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
           << map.node(entry.move->to).name << " by spending ";
       write_card(out, *entry.card);
       break;
+    case EventKind::exchange_received:
+      out << "Seat " << seat_number(*entry.actor) << " received ";
+      write_card(out, *entry.card);
+      out << " in the Peer-to-Peer Exchange";
+      break;
+    case EventKind::exchange_gifted:
+      out << "Seat " << seat_number(*entry.actor) << " returned ";
+      write_card(out, *entry.card);
+      out << " in the Peer-to-Peer Exchange";
+      break;
+    case EventKind::interrupt_recovered:
+      out << "Seat " << seat_number(*entry.actor) << " recovered ";
+      write_card(out, *entry.card);
+      break;
     case EventKind::landmark_placed:
     case EventKind::landmark_used:
       out << "Seat " << seat_number(*entry.actor)
@@ -975,6 +1002,8 @@ std::string_view status_message(CommandStatus status) {
     return "IBM must choose an available operator after System ABEND.";
   case CommandStatus::cold_start_required:
     return "IBM must place its Cold Start pieces at an eligible node.";
+  case CommandStatus::exchange_gift_required:
+    return "Finish the Peer-to-Peer Exchange with gift CARD_ID.";
   case CommandStatus::invalid_effect:
     return "That card effect is unavailable in the current state or timing "
            "window.";
@@ -1372,6 +1401,26 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     if (!card)
       return "Usage: admin CARD_ID\n";
     status = match.submit(viewer, expected, RunAsAdministrator{*card});
+  } else if (input.starts_with("effect-cards ")) {
+    std::istringstream fields{std::string(input.substr(13))};
+    std::string id;
+    fields >> id;
+    const auto effect = parse_card_id(id);
+    if (!effect)
+      return "Usage: effect-cards EFFECT_ID CARD_ID ...\n";
+    ChooseEffectCards command{*effect, {}};
+    while (fields >> id) {
+      const auto card = parse_card_id(id);
+      if (!card)
+        return "Usage: effect-cards EFFECT_ID CARD_ID ...\n";
+      command.cards.push_back(*card);
+    }
+    status = match.submit(viewer, expected, command);
+  } else if (input.starts_with("gift ")) {
+    const auto card = parse_card_id(input.substr(5));
+    if (!card)
+      return "Usage: gift CARD_ID\n";
+    status = match.submit(viewer, expected, ExchangeGift{*card});
   } else if (input.starts_with("use ")) {
     std::istringstream fields{std::string(input.substr(4))};
     std::string id;

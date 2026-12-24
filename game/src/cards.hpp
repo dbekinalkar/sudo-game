@@ -61,6 +61,11 @@ enum class Effect {
   compute_exploit,
   storage_exploit,
   network_exploit,
+  zero_day,
+  peer_exchange,
+  data_broker,
+  backbone_telemetry,
+  interrupt_handler,
   pending,
 };
 

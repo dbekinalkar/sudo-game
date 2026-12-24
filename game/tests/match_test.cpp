@@ -1152,3 +1152,98 @@ TEST_CASE("Public Firewall responses can be ordered and resubmitted after the "
   CHECK(replayed_view == after);
   CHECK(replay->log_for(Seat::two) == match.log_for(Seat::two));
 }
+
+TEST_CASE("Data Corruption removes all matching enemy pieces before System "
+          "Restore and discards only after responses") {
+  MatchSession match(399, MatchMode::standard);
+  const auto submit = [&](Seat seat, Command command) {
+    return match.submit(seat, match.revision(), command);
+  };
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(submit(seat, command) == CommandStatus::accepted);
+  };
+  const auto skip_microsoft = [&](std::optional<CardId> discard = {}) {
+    play(Seat::one, EndTurn{});
+    play(Seat::one, EndTurn{});
+    if (discard)
+      play(Seat::one, DiscardCard{*discard});
+    play(Seat::one, EndTurn{});
+  };
+  const auto move = [&](std::size_t job, NodeId from, NodeId to,
+                        std::size_t count) {
+    play(Seat::two, RunIbmJob{job, {}, MoveProcesses{from, to, count}});
+  };
+
+  play(Seat::one, SetupCommand{MicrosoftSetup{
+                      NodeId::a3, {NodeId::a2, NodeId::b4, NodeId::b3}}});
+  play(Seat::two, SetupCommand{IbmSetup{NodeId::d1, IbmOperator::compiler}});
+  skip_microsoft();
+
+  play(Seat::two, SubmitIbmJob{16, JobColumn::move});
+  play(Seat::two, SubmitIbmJob{19, JobColumn::build});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, RunIbmJob{0, NodeId::d1, {}});
+  move(0, NodeId::d1, NodeId::d2, 6);
+  move(1, NodeId::d2, NodeId::c1, 6);
+  play(Seat::two, RunIbmJob{0, NodeId::c1, {}});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, EndTurn{});
+  skip_microsoft();
+
+  play(Seat::two, SubmitIbmJob{25, JobColumn::move});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, RunIbmJob{0, NodeId::d1, {}});
+  move(0, NodeId::c1, NodeId::b3, 5);
+  move(1, NodeId::b3, NodeId::a2, 4);
+  move(2, NodeId::b3, NodeId::c1, 1);
+  play(Seat::two, RunIbmJob{0, NodeId::a2, {}});
+  play(Seat::two, EndTurn{});
+  play(Seat::two, EndTurn{});
+  skip_microsoft(30);
+
+  play(Seat::two, SubmitIbmJob{38, JobColumn::recruit});
+  play(Seat::two, EndTurn{});
+  const auto before = match.view_for(Seat::two);
+  CHECK(submit(Seat::two,
+               CompileModule{26, {NodeId::d1, NodeId::c1, NodeId::c1}}) ==
+        CommandStatus::invalid_compilation_pieces);
+  play(Seat::two, CompileModule{26, {NodeId::d1, NodeId::c1, NodeId::a2}});
+  const auto waiting = match.view_for(Seat::two);
+  CHECK((waiting.restore_order == std::vector{RestorePrompt{NodeId::a2, 1},
+                                              RestorePrompt{NodeId::c1, 1},
+                                              RestorePrompt{NodeId::c2, 1}}));
+  CHECK(waiting.restore_order == match.view_for(Seat::one).restore_order);
+  CHECK(waiting.scores[1] == before.scores[1] + 4);
+  CHECK(waiting.standard->license_supply ==
+        before.standard->license_supply + 3);
+  CHECK(waiting.discard_size == before.discard_size);
+  CHECK(std::holds_alternative<AbandonedHost>(
+      waiting.board[node_index(NodeId::c1)].slots[0]));
+  CHECK(waiting.board[node_index(NodeId::b4)] ==
+        before.board[node_index(NodeId::b4)]);
+  for (const auto &prompt : waiting.restore_order) {
+    const auto index = node_index(prompt.from);
+    CHECK(waiting.board[index].processes[0] == 0);
+    CHECK(waiting.board[index].processes[1] ==
+          before.board[index].processes[1]);
+  }
+  CHECK(submit(Seat::one, ChooseRestoreNode{NodeId::c2}) ==
+        CommandStatus::restore_order_required);
+  CHECK(submit(Seat::two, ChooseRestoreNode{NodeId::b4}) ==
+        CommandStatus::restore_order_required);
+  play(Seat::two, ChooseRestoreNode{NodeId::c2});
+  CHECK(match.view_for(Seat::one).restore == RestorePrompt{NodeId::c2, 1});
+  play(Seat::one, RestoreResponse{});
+  play(Seat::two, ChooseRestoreNode{NodeId::c1});
+  play(Seat::one, RestoreResponse{});
+  CHECK(match.view_for(Seat::one).restore == RestorePrompt{NodeId::a2, 1});
+  play(Seat::one, RestoreResponse{});
+  CHECK(match.view_for(Seat::two).top_discard->name == "Data Corruption");
+  CHECK(match.view_for(Seat::two).play_areas[1].empty());
+  const auto replay = MatchSession::replay(match.record());
+  REQUIRE(replay);
+  CHECK(replay->view_for(Seat::two) == match.view_for(Seat::two));
+  CHECK(replay->log_for(Seat::one) == match.log_for(Seat::one));
+}

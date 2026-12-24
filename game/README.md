@@ -68,6 +68,8 @@ Data Synchronization, Cron Job, and Process Migration have phase-start prompts. 
 
 After the battle dice roll, use `effects CARD_ID [CARD_ID ...]` to activate the listed battle effects, or enter `pass`. If both seats qualify, the active seat first picks who responds using `effect-order 1` or `effect-order 2`.
 
+Compute Failure, Data Corruption, and Network Outage remove enemy pieces from every node of the matching suit. If several System Restore responses are due, the active seat uses `restore-next NODE` to select the next affected node.
+
 ### Server and two clients
 
 Use the native Conan build, which supplies Asio. Start the server in one terminal:

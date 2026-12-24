@@ -62,6 +62,60 @@ DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
 
 }  // namespace
 
+void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
+                                               std::string_view suit) {
+  state.immediate_effect = PendingImmediateEffect{card, {}};
+  const auto victim = opponent(actor);
+  std::array<std::size_t, 2> points{};
+  for (const auto &printed : campus_nodes()) {
+    if (printed.suit != suit)
+      continue;
+    auto &node = state.board[node_index(printed.id)];
+    const auto options = targets(node, printed.id, victim, *state.standard);
+    const auto losses =
+        remove_pieces(node, printed.id, victim, *state.standard,
+                      node.processes[seat_index(victim)], options);
+    points[seat_index(actor)] += losses.services + losses.tokens;
+    const auto total = losses.processes + losses.services + losses.tokens;
+    if (total != 0)
+      events.push_back({.kind = EventKind::pieces_removed,
+                        .actor = victim,
+                        .card = card,
+                        .battle_node = printed.id,
+                        .amount = total});
+    if (victim == Seat::one && losses.processes != 0)
+      state.immediate_effect->restores.push_back(
+          {printed.id, losses.processes});
+  }
+  score(points);
+  advance_immediate_effect();
+}
+
+void MatchSession::Frame::advance_immediate_effect() {
+  auto &pending = *state.immediate_effect;
+  if (!state.winner && !state.standard->headquarters_destroyed &&
+      !pending.restores.empty()) {
+    if (pending.restores.size() == 1)
+      choose_restore_node({pending.restores.front().from});
+    return;
+  }
+  state.discard.push_back(pending.card);
+  state.immediate_effect.reset();
+  refill_deck();
+}
+
+CommandStatus
+MatchSession::Frame::choose_restore_node(const ChooseRestoreNode &choice) {
+  auto &restores = state.immediate_effect->restores;
+  const auto found =
+      std::ranges::find(restores, choice.from, &RestorePrompt::from);
+  if (found == restores.end())
+    return CommandStatus::restore_order_required;
+  queue_restore(found->from, found->count);
+  restores.erase(found);
+  return CommandStatus::accepted;
+}
+
 void MatchSession::Frame::begin_damage(
     const BattlePrompt &battle, std::optional<std::array<std::size_t, 2>> rolls,
     std::array<std::size_t, 2> hits,

@@ -18,7 +18,8 @@ constexpr std::uint32_t casualty_record_version = 9;
 constexpr std::uint32_t ibm_record_version = 10;
 constexpr std::uint32_t persistent_record_version = 11;
 constexpr std::uint32_t timed_record_version = 12;
-constexpr std::uint32_t record_version = 13;
+constexpr std::uint32_t battle_effect_record_version = 13;
+constexpr std::uint32_t record_version = 14;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 constexpr std::size_t victory_score = 30;
@@ -377,7 +378,8 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
       std::holds_alternative<RestoreResponse>(command) ||
       std::holds_alternative<ChooseCasualties>(command) ||
       std::holds_alternative<OrderBattleEffects>(command) ||
-      std::holds_alternative<ChooseBattleEffects>(command)) {
+      std::holds_alternative<ChooseBattleEffects>(command) ||
+      std::holds_alternative<ChooseRestoreNode>(command)) {
     return CommandStatus::accepted;
   }
   const auto &turn = *state.turn;
@@ -546,11 +548,18 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       if (!state.persistent_battle_effects)
         return CommandStatus::invalid_effect;
       break;
+    case Effect::compute_failure:
+    case Effect::data_corruption:
+    case Effect::network_outage:
+      if (!state.immediate_effects)
+        return CommandStatus::invalid_effect;
+      break;
     default:
       return CommandStatus::invalid_effect;
     }
     const auto &zone = state.play_areas[seat_index(actor)];
-    if (std::ranges::any_of(zone, [&](CardId id) {
+    if (definition.effect->persistent &&
+        std::ranges::any_of(zone, [&](CardId id) {
           return base_card(id).face.name == definition.face.name;
         }))
       return CommandStatus::invalid_effect;
@@ -590,10 +599,14 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     service->activated = true;
   }
   if (!recipe) {
-    state.play_areas[seat_index(actor)].push_back(*card);
+    const auto id = *card;
     events.push_back(
-        {.kind = EventKind::effect_compiled, .actor = actor, .card = *card});
+        {.kind = EventKind::effect_compiled, .actor = actor, .card = id});
     hand.erase(card);
+    if (definition.effect->persistent)
+      state.play_areas[seat_index(actor)].push_back(id);
+    else
+      resolve_node_failure(actor, id, definition.face.suit);
     return CommandStatus::accepted;
   }
   --state.module_market[module_index(recipe->module)];
@@ -750,7 +763,9 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
       initial.state.ibm_queue.emplace();
     initial.state.base_effects = version >= persistent_record_version;
     initial.state.timed_effects = version >= timed_record_version;
-    initial.state.persistent_battle_effects = version >= record_version;
+    initial.state.persistent_battle_effects =
+        version >= battle_effect_record_version;
+    initial.state.immediate_effects = version >= record_version;
   }
   for (const auto &card : two_player_base_deck()) {
     initial.state.deck.push_back(card.id);
@@ -783,6 +798,9 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       state.board,
       state.battle ? std::optional{state.battle->prompt} : std::nullopt,
       state.restore ? std::optional{state.restore->prompt} : std::nullopt,
+      state.immediate_effect && !state.restore
+          ? state.immediate_effect->restores
+          : std::vector<RestorePrompt>{},
       state.damage ? state.damage->prompt : std::nullopt,
       state.after_roll ? std::optional{state.after_roll->prompt} : std::nullopt,
       state.scores,
@@ -877,6 +895,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     return CommandStatus::wrong_phase;
   const auto *response = std::get_if<BattleResponse>(&command);
   const auto *restore = std::get_if<RestoreResponse>(&command);
+  const auto *restore_node = std::get_if<ChooseRestoreNode>(&command);
   const auto *casualties = std::get_if<ChooseCasualties>(&command);
   const auto *effects = std::get_if<ChooseBattleEffects>(&command);
   const auto *effect_order = std::get_if<OrderBattleEffects>(&command);
@@ -898,6 +917,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (current.state.restore) {
     if (!restore || actor != Seat::one)
       return CommandStatus::restore_response_required;
+  } else if (current.state.immediate_effect) {
+    if (!restore_node || actor != current.state.active)
+      return CommandStatus::restore_order_required;
+  } else if (restore_node) {
+    return CommandStatus::invalid_restore;
   } else if (restore) {
     return CommandStatus::invalid_restore;
   } else if (current.state.battle) {
@@ -958,6 +982,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return CommandStatus::choose_init_licenses;
   } else if (restore) {
     const auto status = next.restore(*restore);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (restore_node) {
+    const auto status = next.choose_restore_node(*restore_node);
     if (status != CommandStatus::accepted)
       return status;
   } else if (response) {
@@ -1094,6 +1122,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != ibm_record_version &&
        record.version != persistent_record_version &&
        record.version != timed_record_version &&
+       record.version != battle_effect_record_version &&
        record.version != record_version) ||
       (record.mode != MatchMode::prototype &&
        (record.mode != MatchMode::standard ||

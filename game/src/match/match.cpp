@@ -1180,7 +1180,10 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   if (!recipe) {
     const auto id = *card;
     events.push_back(
-        {.kind = EventKind::effect_compiled, .actor = actor, .card = id});
+        {.kind = EventKind::effect_compiled,
+         .actor = actor,
+         .card = id,
+         .payment_sites = free ? std::vector<NodeId>{} : command.nodes});
     hand.erase(card);
     if (choice)
       return compile_immediate_choice(actor, definition, *choice);
@@ -1216,10 +1219,12 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   SeatCounts awards{};
   awards[seat_index(actor)] = points;
   score(awards);
-  events.push_back({.kind = EventKind::module_compiled,
-                    .actor = actor,
-                    .card = *card,
-                    .compilation = CompilationResult{recipe->module, points}});
+  events.push_back(
+      {.kind = EventKind::module_compiled,
+       .actor = actor,
+       .card = *card,
+       .compilation = CompilationResult{recipe->module, points},
+       .payment_sites = free ? std::vector<NodeId>{} : command.nodes});
   discard_card(*card);
   hand.erase(card);
   refill_deck();
@@ -1681,7 +1686,9 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
                      event.landmark,
                      event.battle_defender,
                      event.drafted_faction,
-                     event.affected_seat};
+                     event.affected_seat,
+                     index,
+                     event.payment_sites};
       if (event.card && (!event.card_viewer || event.card_viewer == viewer ||
                          event.affected_seat == viewer)) {
         entry.card = card_by_id(*event.card).face;

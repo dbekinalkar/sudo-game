@@ -863,7 +863,7 @@ std::optional<SetupCommand> parse_setup(std::string_view input,
   return IbmSetup{*node, *choice};
 }
 
-std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
+std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
   std::ostringstream out;
   for (const auto &entry : log) {
     switch (entry.kind) {
@@ -1342,6 +1342,10 @@ std::string_view status_message(CommandStatus status) {
 
 }  // namespace
 
+std::string format_log(std::span<const LogEntry> log, const BoardMap &map) {
+  return render_log(log, map);
+}
+
 std::string_view cli_help() {
   return "Commands: view, board, market, log, draw, discard CARD_ID, compile "
          "CARD_ID NODE..., move FROM TO "
@@ -1589,6 +1593,8 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       return "Usage: replace NODE SLOT (1..3)\n";
     status = submit(
         VirusAction{VirusReplace{*node, static_cast<std::size_t>(*slot - 1)}});
+  } else if (input == "scan") {
+    status = submit(WormScan{});
   } else if (input.starts_with("hop ") || input.starts_with("worm-move ")) {
     const auto name = input.substr(input.find(' ') + 1);
     const auto hop = input.starts_with("hop ");

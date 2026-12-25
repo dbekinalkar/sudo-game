@@ -110,7 +110,8 @@ CommandStatus MatchSession::Frame::build(Seat actor,
                     .card = {},
                     .battle_node = command.node,
                     .service = command.service,
-                    .amount = earned});
+                    .amount = earned,
+                    .payment_sites = command.payments});
   return CommandStatus::accepted;
 }
 

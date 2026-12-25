@@ -79,6 +79,29 @@ Use the supplied `design/tui/Grove-TUI-Mockup.html` for interaction and informat
 
 - [x] Walk through the IBM turn and battle on desktop with keyboard and pointer. A player unfamiliar with IBM can explain the chosen card, inspect an opponent, identify the current phase and job, and reach confirmation without entering an invalid combination or consulting the rulebook. Verify reconnect during the response and inspect bystander views for private information.
 
+## 5.2. Make the whole turn understandable
+
+Use the [interface guidelines](../design/web/INTERFACE-GUIDELINES.md). Keep this and the next two milestones desktop-first. Start with IBM, then verify the approach against the other supported factions.
+
+- [ ] Prototype a faction reference sheet that stays available during play. Show the complete ordered Init, Run, and Sync sequence, including mandatory steps, optional actions, and conditional branches. Mark completed, current, upcoming, skipped, and waiting steps. Keep future branches visible as rules or conditions without claiming which branch will occur.
+- [ ] Give the authority's turn state enough detail to highlight the exact faction step, including the current IBM job and a nested response. Keep the same step and highlights after reconnect. Verify that the sheet explains what comes next even when the player has no legal choice at the current step.
+- [ ] Add optional explanations at the point of use. Put a labeled info button beside unfamiliar actions, operator choices, and turn steps. Open help on click or keyboard activation, keep the board and draft available, and restore focus when it closes. Show one-line effects and costs on the controls where they affect the current choice.
+- [ ] Show all four IBM System Operators side by side at initial selection and replacement. Explain each operator's two System Job columns, trigger, and effect. Contrast Strike's extra hit while attacking with Salvage's extra point when removing an enemy service or token. Use the [System Operator reference](../design/game/LAW.md#law-400) and indicate current and unavailable operators.
+- [ ] Give IBM's optional Compile step its own heading within Run. Show legal compile choices when available. Otherwise explain the block from the current authorized state and offer **Pass compile**. After the pass, highlight **Run Jobs** or the next step returned by the engine. Keep the action distinct from ending Run and entering Sync. Verify both paths and a return from a nested battle. [IBM Run rules](../design/game/LAW.md#law-184)
+
+## 5.3. Make clearings the center of the board
+
+- [ ] Redesign desktop map layouts around substantially larger clearings. Test a busy clearing with four factions, several services, and a landmark. Keep suit, occupants, and ownership legible at the default view. Move secondary detail into the inspector, and preserve access to every clearing on denser maps.
+- [ ] Route links to deliberate ports on their actual clearings. Use bends, lanes, spacing, and crossing treatments to prevent lines from touching unrelated nodes or masquerading as shared segments. On Campus, verify that the **A3–C2 backbone** reads as one connection and that **B4** reads only as the endpoint of its two ordinary routes. Check dense maps at supported desktop widths against the [map topology](../design/game/MAPS.md#campus).
+- [ ] Make the selected clearing unmistakable with a persistent outline and label. Match it to the inspector's ID, suit, and selection accent. Give keyboard focus, legal targets, and the current response site distinct treatments. Verify selecting and switching clearings on the graph and in the node list.
+- [ ] Prototype a memorable SUDO icon set for suits, factions, processes, services, and landmarks. Compare it against the current glyphs at map and legend sizes. Keep suit colors and use recognizable silhouettes and concise labels. Use the chosen symbols consistently across the map, inspectors, hand, and log.
+
+## 5.4. Make action results visible
+
+- [ ] Add a seat-specific result summary to the match view. Group the changes from an accepted action into one readable result. Show source and destination for moves, placement or payment for builds and compiles, and dice, losses, and points for battles when visible to the seat. Link each result to the affected clearing and its log entry.
+- [ ] Prototype brief motion that traces those changes, such as a moving piece, a resolving dice result, or a score increment. Keep the settled result readable until the next decision. Provide an equivalent reduced-motion view, preserve input focus, and avoid replaying old animations after reconnect or duplicate delivery.
+- [ ] Verify the desktop sequence in live play. A player unfamiliar with IBM can compare operators, anticipate the turn, explain why Compile is blocked, pass into the queue, distinguish the Campus backbone from B4's routes, and identify what changed after a move and a battle. Check acting and observing seats, keyboard use, reduced motion, and reconnect. Keep private outcomes out of public prompts, motion, and summaries.
+
 ## 6. Release hosted guest play
 
 - [ ] Set up a staging deployment, smoke and browser checks in CI, and a deploy and rollback procedure that preserves saved rooms. Document configuration, retention, and recovery.
@@ -92,7 +115,7 @@ Use the supplied `design/tui/Grove-TUI-Mockup.html` for interaction and informat
 - [ ] Define unlinking and session recovery. Verify that linking, signing back in, and reconnecting after a restart restore the same seat without exposing another player's data.
 
 ## Deferred
-- **Phone layout.** Adapt the desktop playability redesign for narrow screens and touch after milestone 5.1.
 
+- **Phone layout.** Adapt the desktop playability redesign for narrow screens and touch after the desktop milestones.
 - **Local browser practice.** If added, run the local authority in WASM and use a private handoff screen for shared devices. Verify undo, redo, and undo followed by the same action, including identical random results and the correct per-seat log.
 - **Expanded content.** Keep bots and hirelings deferred until their expanded rulesets are ready. Follow the core roadmap for later factions and play above four seats.

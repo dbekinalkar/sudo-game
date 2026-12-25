@@ -91,6 +91,15 @@ if (phase === "restore") {
   }
   const placement = initial.find((view) => view.commands.startsWith("setup-"));
   assert(placement);
+  const actorClient = clients[placement.seat - 1];
+  const observer = clients[placement.seat % 4];
+  const revision = placement.revision;
+  const options = await call(actorClient, "choices", { revision });
+  assert(options.actions.some((action) => action.startsWith("setup-")));
+  assert.deepEqual((await call(observer, "choices", { revision })).actions, []);
+  await call(outsider, "choices", { revision }, 403);
+  await call(actorClient, "choices", { revision: revision + 1 }, 409);
+
   const commands = {
     "setup-microsoft": ["A1", "A2", "A1", "B1"],
     "setup-ibm": ["D3", "compiler"],

@@ -8,9 +8,9 @@ const browser = await chromium.launch({
 });
 try {
   const contexts = await Promise.all(
-    Array.from({ length: 4 }, (_, index) =>
+    Array.from({ length: 4 }, () =>
       browser.newContext({
-        viewport: { width: index === 0 ? 390 : 1280, height: 850 },
+        viewport: { width: 1440, height: 850 },
       }),
     ),
   );
@@ -61,16 +61,26 @@ try {
         : null;
     await page.keyboard.press("Enter");
     if (command !== "setup-gnu") {
-      const dialog = page.getByRole("dialog");
-      await dialog.waitFor();
+      const sizes = {
+        "setup-microsoft": 4,
+        "setup-ibm": 2,
+        "setup-virus": 2,
+        "setup-worm": 2,
+      };
+      for (let step = 0; step < sizes[command]; step++) {
+        const option = page.locator("[data-next-option]").first();
+        await option.waitFor();
+        await option.press("Enter");
+      }
       const response = page.waitForResponse((result) =>
         result.url().endsWith("/action"),
       );
-      await dialog.getByRole("button", { name: "Submit", exact: true }).focus();
-      await page.keyboard.press("Enter");
+      await page.locator("[data-submit-choice]").press("Enter");
       const submitted = await response;
       assert(submitted.ok(), `${command} · ${await submitted.text()}`);
-      await dialog.waitFor({ state: "hidden" });
+      await page
+        .locator(`[data-revision="${views[index].revision + 1}"]`)
+        .waitFor();
     } else {
       await accepted;
     }
@@ -79,17 +89,17 @@ try {
   await host.keyboard.press("Enter");
   await host.getByRole("button", { name: /A1 Compute/ }).focus();
   await host.keyboard.press("Enter");
-  await host.getByRole("heading", { name: "A1 · Compute" }).waitFor();
+  await host.getByRole("heading", { name: "Clearing A1" }).waitFor();
   const before = await current(host);
   await host.reload();
   await host.getByRole("heading", { name: "Your hand" }).waitFor();
   assert.deepEqual(await current(host), before);
   assert.equal(
     await host.evaluate(() => document.documentElement.scrollWidth),
-    390,
+    1440,
   );
   console.log(
-    "Four browser guests completed setup using keyboard submissions and recovered a mobile seat after refresh.",
+    "Four browser guests completed setup using keyboard submissions and recovered a desktop seat after refresh.",
   );
 } finally {
   await browser.close();

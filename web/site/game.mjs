@@ -359,16 +359,18 @@ function renderLobby() {
   if (seat) localStorage.setItem("sudo.lastRoom", room);
   const focused = document.activeElement;
   app.replaceChildren(
-    lobbyPanel,
-    host && !lobby.started
-      ? (existingSettings ??
+    ...[
+      lobbyPanel,
+      host && !lobby.started
+        ? (existingSettings ??
           h(
             "section",
             { class: "panel", "data-settings": settingsKey },
             h("h2", {}, "Match settings"),
             configuration(config),
           ))
-      : null,
+        : null,
+    ].filter(Boolean),
   );
   if (existingSettings?.contains(focused)) focused.focus();
 }
@@ -394,6 +396,10 @@ async function submit(command, args, id, revision) {
   }
 }
 
+async function matchChoices(selection) {
+  return (await request("/choices", selection)).data;
+}
+
 async function refresh() {
   if (refreshing) return;
   refreshing = true;
@@ -401,7 +407,7 @@ async function refresh() {
     if (match || (lobby?.started && lobby?.seat)) {
       const { data } = await request("/view");
       if (!match) {
-        match = createMatchScreen(app, submit);
+        match = createMatchScreen(app, submit, matchChoices);
         identity.textContent = `Seat ${data.seat}`;
       }
       match.update(data);
@@ -411,7 +417,7 @@ async function refresh() {
       lobby = data;
       if (lobby.started && lobby.seat) {
         const { data: view } = await request("/view");
-        match = createMatchScreen(app, submit);
+        match = createMatchScreen(app, submit, matchChoices);
         match.update(view);
       } else if (changed) {
         renderLobby();

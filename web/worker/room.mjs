@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { engineCall } from "../engine/bridge.mjs";
+import { legalActions, actionText, legalChoices } from "../engine/choices.mjs";
 import { loadEngine } from "./engine.mjs";
 
 const defaultRoster = ["microsoft", "ibm", "gnu", "virus", "worm"];
@@ -170,13 +171,38 @@ export class Room extends DurableObject {
       room.members[body.seat - 1] = { session, ready: false };
     } else {
       if (index < 0) return failure("Claim a seat to access the match.", 403);
-      if (operation === "view" || operation === "action") {
+      if (
+        operation === "view" ||
+        operation === "action" ||
+        operation === "choices"
+      ) {
         if (!room.record) return failure("The match has not started.", 409);
         const engine = await this.match(room);
         if (!engine)
           return failure("The saved match could not be restored.", 500);
         if (operation === "view") {
           return response(JSON.parse(engineCall(engine, "view", index + 1)));
+        }
+        if (operation === "choices") {
+          const { revision, command, prefix = [] } = body;
+          const view = JSON.parse(engineCall(engine, "view", index + 1));
+          if (revision !== view.revision)
+            return failure("This view is stale. Refresh your choices.", 409);
+          const probe = (batch) =>
+            engineCall(engine, "probe", index + 1, revision, batch.join("\n"));
+          if (command === undefined)
+            return response({ revision, actions: legalActions(view, probe) });
+          if (
+            typeof command !== "string" ||
+            !Array.isArray(prefix) ||
+            prefix.length > 32 ||
+            !prefix.every(
+              (value) =>
+                typeof value === "string" && /^[a-z0-9-]{1,40}$/i.test(value),
+            )
+          )
+            return failure("Invalid choice query.");
+          return response(legalChoices(view, command, prefix, probe));
         }
         const { id, revision, command, args } = body;
         if (
@@ -205,7 +231,7 @@ export class Room extends DurableObject {
           ].includes(command)
         )
           return failure("Invalid action.");
-        const action = [command, ...args].join(" ");
+        const action = actionText(command, args);
         const receipt = room.receipts[index];
         if (receipt?.id === id) {
           return receipt.action === action && receipt.expected === revision

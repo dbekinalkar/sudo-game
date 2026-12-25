@@ -1,8 +1,8 @@
 # SUDO web
 
-This workspace builds the existing C++ game core into one WASM module. The browser and a Cloudflare Worker both run a fixed, public four-seat setup and compare their results. The page is a development check for the future GUI. [Hosting research and multiplayer design](HOSTING.md).
+This workspace builds the existing C++ game core into one WASM module. The browser and a Cloudflare Worker both run a fixed, public four-seat setup and compare their results. The page is a development check for the future GUI. [Hosting research and multiplayer design](../design/web/HOSTING.md).
 
-See the [web interface specification](DESIGN.html) for the browser layouts, guest lobby, and multiplayer action flows.
+See the [web interface specification](../design/web/DESIGN.html) for the browser layouts, guest lobby, and multiplayer action flows.
 
 ## Run locally
 

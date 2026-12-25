@@ -15,7 +15,7 @@ struct CardDefinition {
   std::optional<EffectRecipe> effect = std::nullopt;
 };
 
-// Base deck in design/DECKS.md, with the two-player Monopoly filter from
+// Base deck in design/game/DECKS.md, with the two-player Monopoly filter from
 // Law 5.1.3.
 constexpr std::array base_definitions{
     CardDefinition{"SSH", "Network", 1, false,

@@ -13,6 +13,7 @@ const operations = {
   configure: "POST",
   start: "POST",
   action: "POST",
+  choices: "POST",
 };
 
 function failure(error, status, headers = {}) {

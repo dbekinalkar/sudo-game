@@ -55,29 +55,29 @@ Use the supplied `design/tui/Grove-TUI-Mockup.html` for interaction and informat
 
 ### Redesign the map
 
-- [ ] Enlarge clearings and replace slash-delimited counts with faction-marked piece badges. Show the clearing ID and suit, occupied faction pieces and counts, control, services and slot capacity, and any landmark. Use icons, short labels, and grouped markers. Put full inventories and rule explanations in the inspector. Test a crowded four-seat clearing.
-- [ ] Explore curved links, clearer spacing, and a distinct board background. Keep normal routes, closed links, backbones, bridges, barriers, and region boundaries distinguishable. Test crossings and overlays on dense variant maps. Preserve the engine topology and provide the same selections through the keyboard-accessible node list.
-- [ ] Apply the deck palette across nodes, cards, and payments: Compute red, Storage orange, Network yellow, and Root blue. Pair suit colors with names or symbols. Use separate faction markers and distinct states for selection, legal targets, and the current response site.
+- [x] Enlarge clearings and replace slash-delimited counts with faction-marked piece badges. Show the clearing ID and suit, occupied faction pieces and counts, control, services and slot capacity, and any landmark. Use icons, short labels, and grouped markers. Put full inventories and rule explanations in the inspector. Test a crowded four-seat clearing.
+- [x] Explore curved links, clearer spacing, and a distinct board background. Keep normal routes, closed links, backbones, bridges, barriers, and region boundaries distinguishable. Test crossings and overlays on dense variant maps. Preserve the engine topology and provide the same selections through the keyboard-accessible node list.
+- [x] Apply the deck palette across nodes, cards, and payments: Compute red, Storage orange, Network yellow, and Root blue. Pair suit colors with names or symbols. Use separate faction markers and distinct states for selection, legal targets, and the current response site.
 
 ### Explain rules and separate public information
 
-- [ ] Show what each card, piece, service, landmark, faction ability, and action does at the point of use. Include timing, cost, target, and result where relevant. Use the [deck reference](../design/game/DECKS.md) and [game rules](../design/game/README.md) for rules text. Add short flavor text where it fits and label it distinctly from rules.
-- [ ] Add persistent Board, Faction, Hand, Players, Log, and Help tabs. Give the Players tab a selectable public board for each rival, with score, hand count, deployed units by clearing, structures, public effects, and faction tracks. Preserve the active action draft when opening an inspector or switching tabs. Keep private information scoped to the authorized viewer.
-- [ ] Show the latest relevant events during play and keep the full seat-specific transcript in Log. Group related events, and remove stray placeholder text such as the literal `null` shown above the board.
+- [x] Show what each card, piece, service, landmark, faction ability, and action does at the point of use. Include timing, cost, target, and result where relevant. Use the [deck reference](../design/game/DECKS.md) and [game rules](../design/game/README.md) for rules text. Add short flavor text where it fits and label it distinctly from rules.
+- [x] Add persistent Board, Faction, Hand, Players, Log, and Help tabs. Give the Players tab a selectable public board for each rival, with score, hand count, deployed units by clearing, structures, public effects, and faction tracks. Preserve the active action draft when opening an inspector or switching tabs. Keep private information scoped to the authorized viewer.
+- [x] Show the latest relevant events during play and keep the full seat-specific transcript in Log. Group related events, and remove stray placeholder text such as the literal `null` shown above the board.
 
 ### Show turn and response progress
 
-- [ ] Add an authority-derived round and turn counter, active faction, and Init → Run → Sync indicator that stay visible across tabs. Keep the displayed turn stable during nested effects and responses. Restore it consistently on reload and reconnect.
-- [ ] Show faction-specific progress within a phase. For IBM, mark completed jobs, the current job and its column, and what comes next. Keep the originating job visible through a nested battle and identify the responding seat separately. Give observers the same waiting state regardless of the responder's eligible cards.
+- [x] Add an authority-derived round and turn counter, active faction, and Init → Run → Sync indicator that stay visible across tabs. Keep the displayed turn stable during nested effects and responses. Restore it consistently on reload and reconnect.
+- [x] Show faction-specific progress within a phase. For IBM, mark completed jobs, the current job and its column, and what comes next. Keep the originating job visible through a nested battle and identify the responding seat separately. Give observers the same waiting state regardless of the responder's eligible cards.
 
 ### Drive inputs from legal engine choices
 
-- [ ] Expose a typed, seat-scoped, revisioned query for available actions and legal next choices given a partial selection. Return only authorized options. Cover sites, routes, quantities, defenders, payments, job choices, casualties, and ordered effects. Keep option generation aligned with the engine's command rules.
-- [ ] Build the ordinary action flow from those options. Filter dependent fields, constrain count controls, highlight legal board targets, and show costs before confirmation. Remove raw command entry from the normal play path. Retain server-side validation for stale or unauthorized submissions and requery on revision changes, preserving selections that are still legal.
+- [x] Expose a typed, seat-scoped, revisioned query for available actions and legal next choices given a partial selection. Return only authorized options. Cover sites, routes, quantities, defenders, payments, job choices, casualties, and ordered effects. Keep option generation aligned with the engine's command rules.
+- [x] Build the ordinary action flow from those options. Filter dependent fields, constrain count controls, highlight legal board targets, and show costs before confirmation. Remove raw command entry from the normal play path. Retain server-side validation for stale or unauthorized submissions and requery on revision changes, preserving selections that are still legal.
 
 ### Verify the redesign
 
-- [ ] Walk through the IBM turn and battle on desktop with keyboard and pointer. A player unfamiliar with IBM can explain the chosen card, inspect an opponent, identify the current phase and job, and reach confirmation without entering an invalid combination or consulting the rulebook. Verify reconnect during the response and inspect bystander views for private information.
+- [x] Walk through the IBM turn and battle on desktop with keyboard and pointer. A player unfamiliar with IBM can explain the chosen card, inspect an opponent, identify the current phase and job, and reach confirmation without entering an invalid combination or consulting the rulebook. Verify reconnect during the response and inspect bystander views for private information.
 
 ## 6. Release hosted guest play
 

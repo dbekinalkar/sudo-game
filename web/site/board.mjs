@@ -1,0 +1,351 @@
+import { button, element as h, panel } from "./ui.mjs";
+import { landscapes } from "./positions.mjs";
+import { rules, suitBadge, suitClass, suitIcons } from "./rules.mjs";
+
+const serviceMark = {
+  "Build Server": "BS",
+  Mainframe: "MF",
+  "License Server": "LS",
+  "Windows Update": "WU",
+  Distribution: "D",
+  "Infected Host": "IH",
+  "Abandoned host": "AH",
+};
+const seatCode = ["◆", "●", "▲", "■"];
+export const mark = (seat) => seatCode[seat - 1] ?? "◇";
+export const seatClass = (seat) => "seat-" + seat;
+
+function draw(canvas, view, layout) {
+  const { width, height } = canvas.getBoundingClientRect();
+  if (!width || !height) return;
+  const scale = window.devicePixelRatio || 1;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(scale, scale);
+  const point = (id) => [
+    (layout.points[id][0] / 100) * width,
+    (layout.points[id][1] / 100) * height,
+  ];
+  for (const [id, boundary] of layout.regions) {
+    if (boundary.some((site) => !layout.points[site])) continue;
+    ctx.beginPath();
+    for (const [i, site] of boundary.entries()) {
+      const [x, y] = point(site);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#253b5030";
+    ctx.strokeStyle = "#59749155";
+    ctx.fill();
+    ctx.stroke();
+    const points = boundary.map(point);
+    const average = (axis) =>
+      points.reduce((sum, xy) => sum + xy[axis], 0) / points.length;
+    ctx.fillStyle = "#95a8bf";
+    ctx.font = "11px system-ui";
+    ctx.fillText(id, average(0), average(1));
+  }
+  for (const edge of view.links) {
+    const kind = linkKind(edge, layout);
+    const [x, y] = point(edge.from),
+      [a, b] = point(edge.to);
+    const styles = {
+      open: ["#728aa7", 2, []],
+      closed: ["#ff9898", 2, [7, 5]],
+      backbone: ["#c4afff", 2, [2, 5]],
+      bridge: ["#72d9d5", 4, []],
+      barrier: ["#e5a679", 4, [9, 3, 2, 3]],
+    };
+    const [color, line, dash] = styles[kind];
+    ctx.beginPath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = line;
+    ctx.setLineDash(dash);
+    ctx.moveTo(x, y);
+    // A shallow bend separates routes that share a clearing.
+    const bend = kind === "bridge" || kind === "barrier" ? 0 : 0.045;
+    ctx.quadraticCurveTo(
+      (x + a) / 2 + (b - y) * bend,
+      (y + b) / 2 - (a - x) * bend,
+      a,
+      b,
+    );
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+function linkKind(edge, layout) {
+  return edge.kind === "backbone"
+    ? edge.kind
+    : (layout.special[[edge.from, edge.to].sort().join("-")] ?? edge.kind);
+}
+
+function clearing(view, node, selected, legal, overlay, pick, coords) {
+  const capture = view.response?.node === node.id;
+  const slots = node.slots.filter(Boolean).length;
+  const pieces = node.processes.flatMap((count, index) =>
+    count
+      ? [
+          h(
+            "span",
+            {
+              class: "piece-mark " + seatClass(index + 1),
+              title: `${view.players[index].faction} · ${count} processes`,
+            },
+            `${mark(index + 1)}${count}`,
+          ),
+        ]
+      : [],
+  );
+  const services = node.slots
+    .filter(Boolean)
+    .map((slot) =>
+      h(
+        "span",
+        { class: "service-mark " + seatClass(slot.owner), title: slot.name },
+        serviceMark[slot.name] ?? "▣",
+      ),
+    );
+  for (const player of view.players.filter((player) => player.pawn === node.id))
+    pieces.push(
+      h(
+        "span",
+        { class: "piece-mark " + seatClass(player.seat), title: "Worm pawn" },
+        `${mark(player.seat)}W`,
+      ),
+    );
+  const state =
+    overlay === "control"
+      ? h(
+          "span",
+          { class: seatClass(node.ruler) },
+          node.ruler
+            ? `${mark(node.ruler)} ${view.players[node.ruler - 1].faction}`
+            : "Unruled",
+        )
+      : h("span", { class: "piece-row" }, pieces);
+  return h(
+    "button",
+    {
+      type: "button",
+      class: `clearing ${suitClass(node.suit)}${capture ? " response-site" : ""}${legal ? " legal-site" : ""}`,
+      "data-node": node.id,
+      "aria-pressed": selected === node.id ? "true" : "false",
+      "aria-label": `${node.id} ${node.suit}, ${node.ruler ? "ruled by seat " + node.ruler : "unruled"}`,
+      style: coords ? `left:${coords[0]}%;top:${coords[1]}%` : null,
+      onclick: () => pick(node.id),
+    },
+    h("strong", {}, `${node.id} · ${suitIcons[node.suit] ?? "◇"}`),
+    state,
+    h(
+      "small",
+      {},
+      node.ruler
+        ? h(
+            "span",
+            { class: seatClass(node.ruler), title: "Ruler" },
+            mark(node.ruler),
+          )
+        : null,
+      ` ▣ ${slots}/${node.slots.length}`,
+      node.landmarks.length
+        ? h("span", { title: node.landmarks.join(", ") }, " · ✦")
+        : null,
+      node.headquarters ? " · HQ" : "",
+    ),
+    h("span", { class: "service-row" }, services),
+  );
+}
+
+export function mapPanel(view, selected, legalSites, mode, overlay, callbacks) {
+  const layout = landscapes[view.map.toLowerCase()];
+  const isList = mode === "list";
+  const canvas = h("canvas", { "aria-hidden": "true" });
+  const graph = h("div", {
+    class: isList ? "clearing-list" : "network-map",
+    "aria-label": "Board clearings",
+  });
+  const node = view.nodes.find((site) => site.id === selected);
+  if (!isList) {
+    graph.append(canvas);
+    if (view.map.toLowerCase() === "outage") {
+      const playable = new Set(view.nodes.map((site) => site.id));
+      for (const [id, [x, y]] of Object.entries(layout.points)) {
+        if (!playable.has(id))
+          graph.append(
+            h(
+              "span",
+              { class: "covered-site", style: `left:${x}%;top:${y}%` },
+              `${id} covered`,
+            ),
+          );
+      }
+    }
+    requestAnimationFrame(() => draw(canvas, view, layout));
+    callbacks.observe(graph, () => draw(canvas, view, layout));
+  }
+  for (const site of view.nodes)
+    graph.append(
+      clearing(
+        view,
+        site,
+        selected,
+        legalSites.includes(site.id),
+        overlay,
+        callbacks.pick,
+        isList ? null : layout.points[site.id],
+      ),
+    );
+  graph.addEventListener("keydown", (event) => {
+    const directions = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    };
+    const direction = directions[event.key];
+    const origin = layout.points[event.target.dataset.node];
+    if (!direction || !origin) return;
+    const next = view.nodes
+      .map(({ id }) => {
+        const [x, y] = layout.points[id];
+        const dx = x - origin[0],
+          dy = y - origin[1];
+        const forward = dx * direction[0] + dy * direction[1];
+        const across = Math.abs(dx * direction[1] - dy * direction[0]);
+        return { id, cost: forward > 0 ? forward + across * 2 : Infinity };
+      })
+      .sort((a, b) => a.cost - b.cost)[0];
+    if (!Number.isFinite(next.cost)) return;
+    event.preventDefault();
+    graph.querySelector(`[data-node="${next.id}"]`)?.focus();
+  });
+  const legend = h(
+    "div",
+    { class: "map-legend" },
+    ...view.players.map((player) =>
+      h(
+        "span",
+        { class: seatClass(player.seat) },
+        `${mark(player.seat)} ${player.faction}`,
+      ),
+    ),
+    "Solid route · dashed closed · dotted backbone · teal bridge · banded barrier",
+  );
+  return {
+    board: panel(
+      `Board · ${view.map}`,
+      h(
+        "div",
+        { class: "board-tools" },
+        button(isList ? "Show map" : "Show node list", callbacks.toggleList, {
+          id: "board-mode",
+        }),
+        button(
+          overlay === "control" ? "Show pieces" : "Show control",
+          callbacks.toggleOverlay,
+          { id: "board-overlay" },
+        ),
+      ),
+      graph,
+      legend,
+      h(
+        "details",
+        {},
+        h("summary", {}, "Off-grid regions"),
+        h(
+          "ul",
+          {},
+          view.regions.map((region) =>
+            h("li", {}, `${region.id} · ${region.adjacent.join(", ")}`),
+          ),
+        ),
+      ),
+    ),
+    inspector: node
+      ? panel(
+          `Clearing ${node.id}`,
+          suitBadge(node.suit),
+          h(
+            "p",
+            {},
+            node.ruler
+              ? `Ruled by ${view.players[node.ruler - 1].faction}`
+              : "Unruled",
+          ),
+          h(
+            "ul",
+            { class: "compact-list" },
+            node.processes.flatMap((count, index) =>
+              count
+                ? [
+                    h(
+                      "li",
+                      { class: seatClass(index + 1) },
+                      `${mark(index + 1)} ${view.players[index].faction} · ${count} processes`,
+                    ),
+                  ]
+                : [],
+            ),
+          ),
+          node.headquarters
+            ? h("p", {}, "Microsoft HQ · anchors the license network.")
+            : null,
+          node.licenses ? h("p", {}, `${node.licenses} license tokens`) : null,
+          view.players.some((player) => player.pawn === node.id)
+            ? h("p", {}, "Worm pawn · Can travel off-grid, scan, and battle.")
+            : null,
+          h("h3", {}, "Service slots"),
+          h(
+            "ul",
+            { class: "compact-list" },
+            node.slots.map((slot, index) =>
+              h(
+                "li",
+                {},
+                slot
+                  ? h(
+                      "details",
+                      {},
+                      h(
+                        "summary",
+                        {},
+                        `${index + 1} · ${slot.name}${slot.owner ? " · " + view.players[slot.owner - 1].faction : ""}${slot.activated ? " · Activated" : ""}`,
+                      ),
+                      h(
+                        "p",
+                        {},
+                        rules[slot.name] ?? "See the faction reference.",
+                      ),
+                    )
+                  : `${index + 1} · Open`,
+              ),
+            ),
+          ),
+          ...node.landmarks.map((name) =>
+            h(
+              "details",
+              {},
+              h("summary", {}, name),
+              h("p", {}, rules[name] ?? "See the landmark reference."),
+            ),
+          ),
+          h(
+            "p",
+            { class: "muted" },
+            "Routes · " +
+              view.links
+                .filter((link) => link.from === node.id || link.to === node.id)
+                .map(
+                  (link) =>
+                    `${link.from === node.id ? link.to : link.from} (${linkKind(link, layout)})`,
+                )
+                .join(", "),
+          ),
+        )
+      : null,
+  };
+}

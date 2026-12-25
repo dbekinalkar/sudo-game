@@ -67,6 +67,11 @@ void write_cards(std::ostream &out, const std::vector<Card> &cards) {
           << ",\"cost\":" << card.recipe->cost
           << ",\"points\":" << card.recipe->points;
     }
+    if (card.effect)
+      out << ",\"icons\":"
+          << std::ranges::count_if(
+                 card.effect->icons,
+                 [](std::string_view icon) { return !icon.empty(); });
     out << '}';
   }
   out << ']';
@@ -82,6 +87,14 @@ void write_board(std::ostream &out, const PlayerView &view) {
       out << ',';
     json_text(out << "{\"id\":", node.name);
     json_text(out << ",\"suit\":", node.suit)
+        << ",\"licenses\":"
+        << (view.standard ? view.standard->licenses[index] : 0)
+        << ",\"headquarters\":"
+        << (view.standard && view.standard->microsoft &&
+                    !view.standard->headquarters_destroyed &&
+                    view.standard->microsoft->headquarters == node.id
+                ? "true"
+                : "false")
         << ",\"ruler\":"
         << (view.rulers[index] ? number(*view.rulers[index]) : 0)
         << ",\"processes\":[";
@@ -94,7 +107,9 @@ void write_board(std::ostream &out, const PlayerView &view) {
       const auto &piece = state.slots[slot];
       if (const auto *service = std::get_if<Service>(&piece)) {
         json_text(out << "{\"name\":", service_name(service->type))
-            << ",\"owner\":" << number(service->owner) << '}';
+            << ",\"owner\":" << number(service->owner)
+            << ",\"activated\":" << (service->activated ? "true" : "false")
+            << '}';
       } else if (std::holds_alternative<AbandonedHost>(piece)) {
         out << "{\"name\":\"Abandoned host\"}";
       } else {
@@ -285,15 +300,41 @@ sudo_match_action_v1(unsigned seat, double revision, const char *action) {
   return "{}";
 }
 
+// Only the Worker supplies candidates, generated from the viewer's projection.
+EMSCRIPTEN_KEEPALIVE const char *
+sudo_match_probe_v1(unsigned seat, double revision, const char *candidates) {
+  const auto actor = viewer(seat);
+  if (!actor || revision != static_cast<double>(match->revision()))
+    return "";
+  std::istringstream input(candidates);
+  result.clear();
+  for (std::string line; std::getline(input, line);)
+    result +=
+        valid_request(*match, *actor, match->revision(), line) ? '1' : '0';
+  return result.c_str();
+}
+
 EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
   const auto actor = viewer(seat);
   if (!actor)
     return error("Join a seat first.");
   const auto view = match->view_for(*actor);
+  const auto events = match->log_for(*actor);
+  std::size_t turn = 0;
+  const LogEntry *last_job = nullptr;
+  for (const auto &event : events) {
+    if (event.kind == EventKind::turn_started) {
+      ++turn;
+      last_job = nullptr;
+    } else if (event.kind == EventKind::job_ran) {
+      last_job = &event;
+    }
+  }
   std::ostringstream out;
   out << "{\"revision\":" << view.revision << ",\"seat\":" << seat
       << ",\"active\":" << number(view.active)
-      << ",\"deckCount\":" << view.deck_size;
+      << ",\"deckCount\":" << view.deck_size << ",\"turn\":" << turn
+      << ",\"round\":" << (turn ? (turn - 1) / match->player_count() + 1 : 0);
   json_text(out << ",\"map\":", map_name(view.map.kind));
   out << ",\"players\":[";
   for (std::size_t index = 0; index < match->player_count(); ++index) {
@@ -307,7 +348,29 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
               faction ? faction_name(*faction) : "Unassigned")
         << ",\"score\":" << view.scores[index]
         << ",\"handCount\":" << view.hand_sizes[index] << ",\"scoreRemoved\":"
-        << (monopoly && !monopoly->score_retained ? "true" : "false") << '}';
+        << (monopoly && !monopoly->score_retained ? "true" : "false");
+    out << ",\"effects\":";
+    write_cards(out, view.play_areas[index]);
+    if (faction == Faction::microsoft)
+      out << ",\"reserve\":" << view.standard->license_supply;
+    if (faction == Faction::gnu && view.gnu)
+      out << ",\"repoCount\":" << view.gnu->repo_size
+          << ",\"maintainers\":" << view.gnu->maintainers;
+    if (faction == Faction::virus && view.virus)
+      out << ",\"samples\":" << view.virus->samples
+          << ",\"processReserve\":" << view.virus->reserve;
+    if (faction == Faction::gnu && view.gnu)
+      out << ",\"processReserve\":" << view.gnu->reserve;
+    if (faction == Faction::microsoft || faction == Faction::ibm)
+      out << ",\"processReserve\":"
+          << process_reserve(view.board, player, *faction);
+    if (faction == Faction::worm && view.worm && view.worm->setup &&
+        view.worm->pawn) {
+      json_text(out << ",\"pawn\":", view.map.location_name(*view.worm->pawn));
+      json_text(out << ",\"profile\":",
+                worm_profile_name(view.worm->setup->profile));
+    }
+    out << '}';
   }
   out << "],\"hand\":";
   write_cards(out, view.hand);
@@ -317,6 +380,25 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
               phases[static_cast<unsigned>(view.turn->phase)])
         << ",\"actionsSpent\":" << view.turn->actions_spent
         << ",\"actionLimit\":" << view.turn->action_limit;
+    const auto faction =
+        view.standard ? view.standard->faction_for(view.active) : std::nullopt;
+    const auto phase = view.turn->phase;
+    std::string_view progress;
+    if (faction == Faction::microsoft && view.turn->awaiting_licenses)
+      progress = "Allocate Init licenses";
+    if (faction == Faction::ibm && phase == Phase::run && view.ibm_queue &&
+        !view.ibm_queue->running)
+      progress = "Compile before running the queue";
+    if (faction == Faction::gnu && phase == Phase::sync && view.gnu)
+      progress = view.gnu->sync_drew ? "Clean up hand" : "Maintainer actions";
+    if (faction == Faction::virus && phase == Phase::sync && view.virus)
+      progress = view.virus->sync_drew ? "Clean up hand" : "Compile or draw";
+    if (faction == Faction::worm && phase == Phase::init && view.worm)
+      progress = view.worm->refresh_pending ? "Refresh modules"
+                 : view.worm->hopped        ? "Hop complete"
+                                            : "Choose a hop";
+    if (!progress.empty())
+      json_text(out << ",\"progress\":", progress);
   }
   if (view.battle) {
     const auto &battle = *view.battle;
@@ -340,6 +422,40 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
       write_cards(out, interrupts);
     }
   }
+  const auto response_at = [&](NodeId site, Seat seat, std::string_view step) {
+    json_text(out << ",\"response\":{\"node\":", view.map.node(site).name)
+        << ",\"responder\":" << number(seat);
+    json_text(out << ",\"step\":", step) << '}';
+  };
+  if (view.battle)
+    response_at(view.battle->node, view.battle->responder(),
+                view.battle->window == BattleWindow::defender_interrupt
+                    ? "Interrupt"
+                    : "Counter");
+  else if (view.before_roll)
+    response_at(view.before_roll->node,
+                view.before_roll->selected ? view.before_roll->selected->owner
+                                           : view.active,
+                "Before the roll");
+  else if (view.battle_effects)
+    response_at(view.battle_effects->node,
+                view.battle_effects->responder.value_or(view.active),
+                "Battle effects");
+  else if (view.casualties)
+    response_at(view.casualties->node, view.casualties->victim,
+                "Choose losses");
+  else if (view.storage_hub)
+    response_at(view.storage_hub->from,
+                view.storage_hub->responder.value_or(view.active),
+                "Storage Hub");
+  else if (view.retry_attack)
+    response_at(view.retry_attack->node, view.retry_attack->attacker,
+                "Retry attack");
+  else if (view.restore && view.standard)
+    response_at(
+        view.restore->from,
+        view.standard->seat_for(Faction::microsoft).value_or(view.active),
+        "System Restore");
   if (view.draft) {
     out << ",\"draft\":[";
     bool first = true;
@@ -367,6 +483,84 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
     if (view.coalition_winner)
       out << ",\"coalition\":" << number(*view.coalition_winner);
   }
+  if (view.ibm_queue) {
+    const auto &queue = *view.ibm_queue;
+    out << ",\"ibm\":{\"running\":" << (queue.running ? "true" : "false");
+    if (queue.next_column)
+      json_text(out << ",\"next\":", job_name(*queue.next_column));
+    if (last_job && last_job->job_column) {
+      json_text(out << ",\"lastColumn\":", job_name(*last_job->job_column));
+      out << ",\"lastIndex\":" << last_job->amount;
+    }
+    out << ",\"jobs\":[";
+    bool first_job = true;
+    for (std::size_t column = 0; column < queue.columns.size(); ++column) {
+      const auto &jobs = queue.columns[column];
+      for (std::size_t index = 0; index < jobs.size(); ++index) {
+        const auto &job = jobs[index];
+        json_text(out << (first_job ? "" : ",") << "{\"column\":",
+                  job_name(static_cast<JobColumn>(column)));
+        first_job = false;
+        json_text(out << ",\"suit\":", job.suit)
+            << ",\"index\":" << index + 1
+            << ",\"done\":" << (job.ran ? "true" : "false") << '}';
+      }
+    }
+    out << "]}";
+  }
+  if (view.casualties && view.casualties->victim == *actor) {
+    constexpr std::array pieces{"slot1",   "slot2", "slot3",
+                                "license", "hq",    "adoption"};
+    out << ",\"lossCount\":" << view.casualties->count << ",\"lossChoices\":[";
+    bool first_loss = true;
+    for (const auto piece : view.casualties->options) {
+      json_text(out << (first_loss ? "" : ","),
+                pieces[static_cast<unsigned>(piece)]);
+      first_loss = false;
+    }
+    out << ']';
+  }
+  if (view.gnu) {
+    out << ",\"sources\":";
+    write_cards(out, view.gnu->sources);
+  }
+  out << ",\"moduleChoices\":[";
+  bool first_module = true;
+  for (std::size_t index = 0;
+       index < view.compiled_modules[seat_index(*actor)].size(); ++index) {
+    if (view.compiled_modules[seat_index(*actor)][index] >
+        view.exhausted_modules[seat_index(*actor)][index]) {
+      json_text(out << (first_module ? "" : ","), std::to_string(index + 1));
+      first_module = false;
+    }
+  }
+  out << ']';
+  if (view.worm) {
+    out << ",\"wormModules\":" << view.worm->modules.size();
+    if (view.worm->setup)
+      json_text(out << ",\"wormProfile\":",
+                worm_profile_name(view.worm->setup->profile));
+  }
+  if (view.virus)
+    out << ",\"samples\":" << view.virus->samples;
+  out << ",\"effectChoices\":[";
+  std::vector<CardId> visible_effects;
+  for (const auto &card : view.play_areas[seat_index(*actor)])
+    visible_effects.push_back(card.id);
+  if (view.battle_effects && view.battle_effects->responder == *actor)
+    visible_effects = view.battle_effects->available[seat_index(*actor)];
+  if (view.before_roll && view.active == *actor)
+    for (const auto &entry : view.before_roll->pending)
+      visible_effects.push_back(entry.card);
+  if (view.movement_effect && view.movement_effect->actor == *actor)
+    visible_effects = view.movement_effect->cards;
+  for (std::size_t index = 0; index < visible_effects.size(); ++index)
+    out << (index ? "," : "") << visible_effects[index];
+  out << ']';
+  out << ",\"discard\":";
+  write_cards(out, view.public_discards);
+  out << ",\"monopolies\":";
+  write_cards(out, view.available_monopolies);
   write_board(out, view);
   write_placement(out, view);
   const auto commands = available_commands(view);

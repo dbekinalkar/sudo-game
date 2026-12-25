@@ -37,7 +37,7 @@ Refresh or reopen the invite in the same browser profile to resume your seat. Se
 
 Three- and four-seat web matches currently use Campus. Two-seat matches offer all six maps. Advanced draft supports three and four seats. The game exposes only the combinations tracked by the [core roadmap](../game/TODO.md).
 
-Use the board or node list to inspect sites and open available actions. Some faction effects and compound actions use the typed controls under **Compound action**. The player log shows the events available to your seat. The [WASM setup check](http://127.0.0.1:8787/preview.html) still compares the public four-seat preview in the browser and Worker.
+Use the board or node list to inspect clearings and select highlighted targets. The server supplies legal choices at each step. The turn strip shows who is acting, and the IBM queue identifies the job that opened a response. Use **Hand** to read card effects, **Players** to inspect public boards, and **Log** for your seat's transcript. The [WASM setup check](http://127.0.0.1:8787/preview.html) still compares the public four-seat preview in the browser and Worker.
 
 ## Verify
 
@@ -46,6 +46,7 @@ With Wrangler running, run these commands from `web/`. Generated assets go in `w
 ```sh
 node tests/smoke.mjs
 node tests/rooms.mjs
+node tests/choices.mjs
 node tests/replay.mjs ../game/build/native/build/Debug/sudo_game
 ```
 
@@ -58,4 +59,6 @@ node tests/browser.mjs
 node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
 ```
 
-The first browser check uses the local Worker with four guest sessions. The second pins fixture seeds by routing browser requests to a test WASM instance, then plays through victory and a battle reconnect. To verify durable storage, run `tests/rooms.mjs` with the Worker URL, `save`, and a temporary path outside the repository. Restart Wrangler with the same persistence directory, then run the same command with `restore`. Remove the temporary file after the check because it contains test session cookies.
+The first browser check uses the local Worker with four guest sessions. The second pins fixture seeds through a test WASM instance. It covers crowded and variant maps, an IBM turn through battle reconnect, private keep-three, and victories. Set `SUDO_GUIDED_ONLY=1` to run the desktop design checks without the victory replays.
+
+To verify durable storage, run `tests/rooms.mjs` with the Worker URL, `save`, and a temporary path outside the repository. Restart Wrangler with the same persistence directory, then run the same command with `restore`. Remove the temporary file after the check because it contains test session cookies.

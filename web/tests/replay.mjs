@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import createEngine from "../dist/engine/sudo_core.mjs";
 import { engineCall } from "../engine/bridge.mjs";
+import { legalChoices } from "../engine/choices.mjs";
 
 const wasmBinary = await readFile(
   new URL("../dist/engine/sudo_core.wasm", import.meta.url),
@@ -89,7 +90,27 @@ for (const [seed, roster, name, outcome] of scenarios) {
   assert(script, name);
   for (const [index, line] of script.trim().split("\n").entries()) {
     const [, seat, commands] = line.match(/^(\d+) (.+)$/);
-    for (const action of commands.split("|")) act(Number(seat), action);
+    for (const action of commands.split("|")) {
+      const actor = Number(seat);
+      const current = view(actor);
+      const [command, ...args] = action.split(" ");
+      const probe = (batch) =>
+        engineCall(engine, "probe", actor, current.revision, batch.join("\n"));
+      for (const [index, value] of args.entries()) {
+        const choice = legalChoices(
+          current,
+          command,
+          args.slice(0, index),
+          probe,
+        );
+        assert(
+          choice.options.some((option) => option.value === value),
+          `${action} choice ${index + 1}`,
+        );
+      }
+      assert(legalChoices(current, command, args, probe).complete, action);
+      act(actor, action);
+    }
     if (index === roster.length - 1)
       await replayState(roster.map((_, seat) => seat + 1));
   }
@@ -246,3 +267,59 @@ assert(call("restore", "invalid record").error);
 console.log(
   "Seeded 2–4 seat WASM victories, battle and private-hand restore, and map/deck loading passed.",
 );
+
+// Replay the native public Firewall scenario to verify that ordering prompts
+// expose the authorized responders and each response exposes only its effects.
+const orderedRecord = await mkdtemp(join(tmpdir(), "sudo-ordered-effects-"));
+try {
+  const filename = join(orderedRecord, "effects.sudo");
+  execFileSync(native, ["--record", filename, "standard", "703"], {
+    input: "quit\n",
+  });
+  assert.deepEqual(call("restore", await readFile(filename, "utf8")), {});
+} finally {
+  await rm(orderedRecord, { recursive: true, force: true });
+}
+for (const [seat, action] of [
+  [1, "setup-microsoft D3 C1 D2 C2"],
+  [2, "setup-ibm A1 compiler"],
+  [1, "end"],
+  [1, "compile 9 D2"],
+  [1, "end"],
+  [1, "end"],
+  [2, "submit 32 recruit"],
+  [2, "end"],
+  [2, "compile 8 A1"],
+  [2, "end"],
+  [2, "job 1 A1"],
+  [2, "job 2 A1"],
+  [2, "job 1 A1 A2 1"],
+  [2, "end"],
+  [2, "end"],
+  [1, "end"],
+  [1, "battle A2"],
+  [2, "pass"],
+])
+  act(seat, action);
+function projectedChoices(seat, command, prefix = []) {
+  const current = view(seat);
+  return legalChoices(current, command, prefix, (batch) =>
+    engineCall(engine, "probe", seat, current.revision, batch.join("\n")),
+  );
+}
+assert.deepEqual(projectedChoices(2, "effect-order").options, []);
+assert(
+  projectedChoices(1, "effect-order").options.some(
+    (option) => option.value === "2",
+  ),
+);
+act(1, "effect-order 2");
+assert.deepEqual(projectedChoices(1, "effects").options, []);
+assert.deepEqual(
+  projectedChoices(2, "effects").options.map((option) => option.value),
+  ["8"],
+);
+assert(projectedChoices(2, "effects", ["8"]).complete);
+act(2, "effects 8");
+assert(projectedChoices(1, "effects", ["9"]).complete);
+console.log("Public effect ordering and per-seat battle choices passed.");

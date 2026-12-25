@@ -10,15 +10,17 @@ See the [web development TODO](TODO.md) for milestones and release checks.
 
 Use CMake, Ninja, an activated Emscripten SDK, and Node.js 22.19 or newer. Install the repository's [WASM Conan profile](../game/README.md#build-for-the-browser) to generate the SDK activation script.
 
-From the repository root, build the core and stage the SPA assets.
+From any directory inside the repository, use absolute paths to build the core and stage the SPA assets. `direnv exec` loads the selected directory's environment and keeps your current working directory.
 
 ```sh
-direnv allow
-SUDO_CONAN_PROFILE=wasm direnv exec . emcmake cmake -S web -B web/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-SUDO_CONAN_PROFILE=wasm direnv exec . cmake --build web/build
+sudo_repo="$(git rev-parse --show-toplevel)"
+direnv allow "$sudo_repo" &&
+  SUDO_CONAN_PROFILE=wasm direnv exec "$sudo_repo" emcmake cmake \
+    -S "$sudo_repo/web" -B "$sudo_repo/web/build" -G Ninja -DCMAKE_BUILD_TYPE=Release &&
+  SUDO_CONAN_PROFILE=wasm direnv exec "$sudo_repo" cmake --build "$sudo_repo/web/build"
 ```
 
-Direnv sources the WASM Conan script for these commands and sets `EMSDK_PYTHON` to the local uv environment. To build without direnv, source `game/build/wasm/build/Release/generators/conanbuild.sh` in the build shell, then run the commands below. Set `EMSDK_PYTHON` to a Python 3 executable if the SDK cannot locate Python.
+Direnv sources the WASM Conan script for these commands and sets `EMSDK_PYTHON` to the local uv environment. To build without direnv, go to the repository root and source `game/build/wasm/build/Release/generators/conanbuild.sh` in the build shell, then run the commands below. Set `EMSDK_PYTHON` to a Python 3 executable if the SDK cannot locate Python.
 
 ```sh
 emcmake cmake -S web -B web/build -G Ninja -DCMAKE_BUILD_TYPE=Release

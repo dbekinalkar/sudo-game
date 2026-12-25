@@ -8,7 +8,8 @@
 namespace sudo_game {
 namespace {
 
-// Printed nodes and ordinary links from the Campus tables in design/MAPS.md.
+// Printed nodes and ordinary links from the Campus tables in
+// design/game/MAPS.md.
 constexpr std::array<CampusNode, campus_node_count> campus_printed_nodes{{
     {NodeId::a1, "A1", "Compute", 1},
     {NodeId::a2, "A2", "Storage", 2},

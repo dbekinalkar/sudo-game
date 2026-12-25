@@ -17,7 +17,7 @@
 - **Match server.** Resolve the caller's seat from their session and room membership. Pass an action and expected revision to the C++ authority. Commit the accepted action and its revision before notifying clients. Keep the seed, random state, raw match record, and other seats' private hands and logs on the server. [Existing engine design](../game/FRAMEWORK.md).
 - **Room lifecycle.** Start with HTTP create, join, ready, view, and action endpoints. On reconnect or object wake, restore the match from its saved versioned record and return a fresh seat view. Add WebSockets for update notifications so idle rooms can hibernate. Measure cold replay, action execution, and memory with long four-seat matches before relying on the free tier. [Durable Object coordination](https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/).
 
-The local prototype builds a roughly 202 KiB WASM binary and exercises initial four-seat setup in both runtimes. Production capacity still needs measurements of real actions and long-match replay. [Run the prototype](README.md).
+The local prototype builds a roughly 202 KiB WASM binary and exercises initial four-seat setup in both runtimes. Production capacity still needs measurements of real actions and long-match replay. [Run the prototype](../../web/README.md).
 
 ## Guest seats and Discord
 

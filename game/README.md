@@ -1,7 +1,7 @@
 # SUDO C++ development
 
-See the [game framework design](FRAMEWORK.md) for state ownership, player views, replay, and undo/redo.
-See the [SUDO implementation design](SUDO_DESIGN.md) for how the tabletop rules map to software components and delivery milestones.
+See the [game framework design](../design/game/FRAMEWORK.md) for state ownership, player views, replay, and undo/redo.
+See the [SUDO implementation design](../design/game/SUDO_DESIGN.md) for how the tabletop rules map to software components and delivery milestones.
 Track the current implementation order in the [development TODO](TODO.md).
 
 Use a C++20 compiler, CMake 3.23 or newer, Ninja, and Conan 2 (verified with 2.36). Run the commands below from `game/`. Create a default Conan profile once with `conan profile detect`, or use your existing profile.
@@ -30,7 +30,7 @@ This writes `build/compile_commands.json`. Use the Conan preset above to provide
 
 ## Play in the terminal
 
-See the [terminal interface specification](TUI-DESIGN.html) for Grove-style SUDO mockups and captures of the current TUI.
+See the [terminal interface specification](../design/tui/TUI-DESIGN.html) for Grove-style SUDO mockups and captures of the current TUI.
 
 Run `sudo_game setup` to configure a local match in the TUI. Enter `players 2`, `players 3`, or `players 4` to use the default factions, or assign factions in seat order with a command such as `factions gnu microsoft ibm virus`. The screen shows Reach and the recommendation for that player count. Use `deck base`, `deck extensions`, or `deck automation` before entering `start` to shuffle and deal. Enter `seat N` to switch views locally.
 

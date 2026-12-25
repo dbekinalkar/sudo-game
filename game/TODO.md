@@ -2,7 +2,7 @@
 
 Work through one playable slice at a time. Check off a slice after its rule tests and relevant terminal checks pass. Record a link to the rule or test for any uncertain behavior.
 
-The current target is a native TUI for two to four human players using the existing faction roster. Finish shared rules, setup, and multiplayer verification before enabling expansion factions. The [rulebook](../design/README.md) is the reference for setup, card effects, and faction interactions.
+The current target is a native TUI for two to four human players using the existing faction roster. Finish shared rules, setup, and multiplayer verification before enabling expansion factions. The [rulebook](../design/game/README.md) is the reference for setup, card effects, and faction interactions.
 
 ## 1. Campus and core rules
 
@@ -73,22 +73,22 @@ The current target is a native TUI for two to four human players using the exist
 
 - [x] Add a pre-match setup flow in the local TUI and multiplayer lobby.
   - [x] Configure the map, seed, Standard or Advanced Setup, faction matchup, and optional landmarks for a two-seat TUI or hosted match.
-  - [x] Choose the Base, Extensions, or Automation deck during setup, before shuffling and dealing. Reuse the deck options available through launch flags. See [Advanced Setup A.2](../design/ADVANCED_SETUP.md#law-105).
+  - [x] Choose the Base, Extensions, or Automation deck during setup, before shuffling and dealing. Reuse the deck options available through launch flags. See [Advanced Setup A.2](../design/game/ADVANCED_SETUP.md#law-105).
   - [x] Persist the two-seat configuration for replay and reconnects.
   - [x] Show setup choices and seat readiness to players in the multiplayer lobby.
-  - [x] Add a player count choice for two, three, or four seats. Configure faction assignments for Standard Setup or eligible factions for Advanced Setup. Display [Reach recommendations](../design/LAW.md#law-57) as guidance.
-  - [x] Apply setup in rule order. Validate board and faction choices, seed seating and setup order, deal the correct deck and starting hand, and make each Advanced keep-three choice private. Store the player count, seat assignments, and setup choices in the match record. [Standard Setup](../design/LAW.md#law-49) · [Advanced Setup](../design/ADVANCED_SETUP.md)
+  - [x] Add a player count choice for two, three, or four seats. Configure faction assignments for Standard Setup or eligible factions for Advanced Setup. Display [Reach recommendations](../design/game/LAW.md#law-57) as guidance.
+  - [x] Apply setup in rule order. Validate board and faction choices, seed seating and setup order, deal the correct deck and starting hand, and make each Advanced keep-three choice private. Store the player count, seat assignments, and setup choices in the match record. [Standard Setup](../design/game/LAW.md#law-49) · [Advanced Setup](../design/game/ADVANCED_SETUP.md)
     - [x] Validate Standard faction placement against the seat roster, open corners, and setup order.
     - [x] Create seeded three- and four-seat Standard matches in the engine. Verify private starting hands and replay the configured roster and placement order from a saved record.
-  - [x] Implement the Advanced draft for three and four seats with the supported roster. Verify eligibility, the guaranteed militant card, a pool of one more card than players, the locked last insurgent, reverse-order selection with immediate setup, homeland distance fallback, Worm profile assignment, and the keep-three step after all picks. The two-seat draft depends on the first eligible expansion militant in section 7. [Draft rules](../design/ADVANCED_SETUP.md#law-119)
+  - [x] Implement the Advanced draft for three and four seats with the supported roster. Verify eligibility, the guaranteed militant card, a pool of one more card than players, the locked last insurgent, reverse-order selection with immediate setup, homeland distance fallback, Worm profile assignment, and the keep-three step after all picks. The two-seat draft depends on the first eligible expansion militant in section 7. [Draft rules](../design/game/ADVANCED_SETUP.md#law-119)
     - [x] Implement and test seeded pool creation, locked picks, Worm profiles, the reverse-order placement gate, and homeland distance fallback in the setup module.
 - [x] Expand the shared rules and existing faction matchups.
   - [x] Separate seat identity, faction identity, and turn order. Track inventories, control strength, action limits, and response ownership for every seat. Verify Microsoft, IBM, GNU, Worm, and Virus when assigned to different seats.
   - [x] Carry an explicit defender through battle and its response windows. Preserve the existing two-player battle command.
-  - [x] Make battles choose a defender explicitly. Keep bystanders out of the exchange and give each mandatory Interrupt, counter, and casualty prompt to the correct seat. Verify timing for GNU Copyleft, Microsoft System Restore, Virus Samples, and Worm Trust with multiple opponents. [Battle rules](../design/LAW.md#law-64)
+  - [x] Make battles choose a defender explicitly. Keep bystanders out of the exchange and give each mandatory Interrupt, counter, and casualty prompt to the correct seat. Verify timing for GNU Copyleft, Microsoft System Restore, Virus Samples, and Worm Trust with multiple opponents. [Battle rules](../design/game/LAW.md#law-64)
     - [x] Verify that a targeted IBM battle at a node shared by three factions excludes the bystander and reproduces the same result after undo and resubmission.
     - [x] Verify independent Worm relationships and private Aid cards for two different recipients.
-  - [x] Keep the 50-card two-player pools and use the complete 54-card pools at three and four seats. Implement available Monopoly cards, activation, alternate victory, Privilege Claim, Virus discard routing, and the four-player Worm coalition rule. Verify clockwise tiebreaks when multiple players reach 30 together. [Decks](../design/DECKS.md) · [Victory](../design/LAW.md#law-93) · [Worm coalitions](../design/LAW.md#law-229)
+  - [x] Keep the 50-card two-player pools and use the complete 54-card pools at three and four seats. Implement available Monopoly cards, activation, alternate victory, Privilege Claim, Virus discard routing, and the four-player Worm coalition rule. Verify clockwise tiebreaks when multiple players reach 30 together. [Decks](../design/game/DECKS.md) · [Victory](../design/game/LAW.md#law-93) · [Worm coalitions](../design/game/LAW.md#law-229)
     - [x] Define and verify the 54-card pools while preserving two-seat card IDs and shuffle inputs.
     - [x] Verify that a spent Monopoly can be taken with a matching payment, routes through the Virus Log when present, and yields the same result after undo and resubmission.
 - [x] Extend the native clients and authority to three and four seats.
@@ -99,34 +99,34 @@ The current target is a native TUI for two to four human players using the exist
 
 ## 6. Maps and landmarks at three and four seats
 
-All six maps have two-seat implementations. Use the [map tables and diagrams](../design/MAPS.md) to verify the same topology and special rules with more seats.
+All six maps have two-seat implementations. Use the [map tables and diagrams](../design/game/MAPS.md) to verify the same topology and special rules with more seats.
 
 - [ ] **Campus.** Use the printed suits and ordinary links as the baseline for multi-seat placement, rule, and battles with a third faction present.
 - [ ] **Backbone.** Verify seeded variant suits and that backbones divide off-grid regions.
 - [ ] **Switchboard.** Verify backbone connections, off-grid adjacency, and Shuttle travel. Check the control requirement and the private draw for each seat whose pieces travel.
 - [ ] **Firewall.** Verify that closed links still bound off-grid regions, opening a link costs a card and scores once per turn, and Relay scoring uses the current seat's rule.
-- [ ] **Outage.** Test all eight legal overlay combinations for the 1–4-player board. Verify covered sites, open routes, off-grid boundaries, twelve suit markers, and four abandoned hosts. [Outage overlays and hosts](../design/MAPS.md#overlay-sites)
+- [ ] **Outage.** Test all eight legal overlay combinations for the 1–4-player board. Verify covered sites, open routes, off-grid boundaries, twelve suit markers, and four abandoned hosts. [Outage overlays and hosts](../design/game/MAPS.md#overlay-sites)
 - [ ] **Partition.** Verify that crossing links stay independent, the Barrier separates regions, and the Bridge does not. Check placement and movement on both sides.
-- [ ] **Landmarks.** Verify seeded setup and each owner's effects with three and four players. Cover relocation of preplaced Relay and Shuttle pieces, Hub suit and movement changes, Storage Hub choices after simultaneous losses, and explicit defender selection for Network Hub battles. [Landmark cards](../design/SUPPLEMENTS.md#landmarks)
+- [ ] **Landmarks.** Verify seeded setup and each owner's effects with three and four players. Cover relocation of preplaced Relay and Shuttle pieces, Hub suit and movement changes, Storage Hub choices after simultaneous losses, and explicit defender selection for Network Hub battles. [Landmark cards](../design/game/SUPPLEMENTS.md#landmarks)
 
 ## 7. Later faction content
 
-Enable these factions after the shared rules and four-player milestone. Use the [faction data](../design/FACTIONS.md) and [Advanced Setup cards](../design/ADVANCED_SETUP.md#advanced-setup-cards). For each faction, verify Standard and Advanced placement, a full turn and a scoring path, interaction with existing factions, and any private state in both the TUI and saved replay.
+Enable these factions after the shared rules and four-player milestone. Use the [faction data](../design/game/FACTIONS.md) and [Advanced Setup cards](../design/game/ADVANCED_SETUP.md#advanced-setup-cards). For each faction, verify Standard and Advanced placement, a full turn and a scoring path, interaction with existing factions, and any private state in both the TUI and saved replay.
 
-- [ ] **AWS.** Implement Private Cloud, Gateways, Data Centers, Billing Centers, Quotas, and the nine Managed Services. Verify deployment and service outages. [AWS rules](../design/LAW.md#law-562)
-- [ ] **AT&T.** Implement the public hand, Credits, Exchanges, Payments and Balance, and Data, Transit, and Lease. Verify control and piece ownership when other seats buy services. [AT&T rules](../design/LAW.md#law-519)
-- [ ] **Botnet.** Implement the human-played faction with eight live Payloads. Verify hidden Payload types, Probe's targeted disclosure, and DDoS, Lockout, Blackmail, and Phishing. [Botnet rules](../design/LAW.md#law-602)
-- [ ] **AI Swarm.** Implement the Orchestrator, GPU Clusters, Model Rack, Objectives, Loot, and seeded Overload rolls. Verify the choice to keep or score compiled modules. [AI Swarm rules](../design/LAW.md#law-485)
-- [ ] **Scale AI.** Implement Workflow and Starter Tasks, two-sided Labeling Centers, and Data Samples from extraction through Training Sets. Verify public sample type, private value, and compound Workflow actions. [Scale AI rules](../design/LAW.md#law-652)
-- [ ] **SpaceX.** Implement StarLink and StarShield, the Orbital suit, the 14 Orbital cards, and Constellation draw and discard routing. Verify Virus Log routing and changes to control, card matching, and compilation eligibility. [SpaceX rules](../design/LAW.md#law-1972)
-- [ ] **CrowdStrike.** Implement Detection and Prevention Endpoints, Reserves, Exception, and Audit. Verify third-party Intervene and hit order, including interactions with Worm and SpaceX. [CrowdStrike rules](../design/LAW.md#law-2007)
-- [ ] **Dancing Bears.** Implement Cell Profile selection and rotation, Operators, Arsenal, Persistence, and Assets. Verify off-grid movement, capture and release, and eligibility alongside Worm. [Dancing Bears rules](../design/LAW.md#law-2039)
-- [ ] Add the two-seat Advanced draft when the roster includes a third eligible militant. Verify the three-card pool without hirelings and the fallback to Standard Setup if a valid pool cannot be formed. [Draft eligibility](../design/ADVANCED_SETUP.md#law-2472)
-- [ ] Add the remaining nine [Worm Profiles](../design/LAW.md#law-100) by pack. Once the required content is available, verify two independent Worm instances, their shared host stocking, and the applicable Worm and Dancing Bears eligibility rules.
+- [ ] **AWS.** Implement Private Cloud, Gateways, Data Centers, Billing Centers, Quotas, and the nine Managed Services. Verify deployment and service outages. [AWS rules](../design/game/LAW.md#law-562)
+- [ ] **AT&T.** Implement the public hand, Credits, Exchanges, Payments and Balance, and Data, Transit, and Lease. Verify control and piece ownership when other seats buy services. [AT&T rules](../design/game/LAW.md#law-519)
+- [ ] **Botnet.** Implement the human-played faction with eight live Payloads. Verify hidden Payload types, Probe's targeted disclosure, and DDoS, Lockout, Blackmail, and Phishing. [Botnet rules](../design/game/LAW.md#law-602)
+- [ ] **AI Swarm.** Implement the Orchestrator, GPU Clusters, Model Rack, Objectives, Loot, and seeded Overload rolls. Verify the choice to keep or score compiled modules. [AI Swarm rules](../design/game/LAW.md#law-485)
+- [ ] **Scale AI.** Implement Workflow and Starter Tasks, two-sided Labeling Centers, and Data Samples from extraction through Training Sets. Verify public sample type, private value, and compound Workflow actions. [Scale AI rules](../design/game/LAW.md#law-652)
+- [ ] **SpaceX.** Implement StarLink and StarShield, the Orbital suit, the 14 Orbital cards, and Constellation draw and discard routing. Verify Virus Log routing and changes to control, card matching, and compilation eligibility. [SpaceX rules](../design/game/LAW.md#law-1972)
+- [ ] **CrowdStrike.** Implement Detection and Prevention Endpoints, Reserves, Exception, and Audit. Verify third-party Intervene and hit order, including interactions with Worm and SpaceX. [CrowdStrike rules](../design/game/LAW.md#law-2007)
+- [ ] **Dancing Bears.** Implement Cell Profile selection and rotation, Operators, Arsenal, Persistence, and Assets. Verify off-grid movement, capture and release, and eligibility alongside Worm. [Dancing Bears rules](../design/game/LAW.md#law-2039)
+- [ ] Add the two-seat Advanced draft when the roster includes a third eligible militant. Verify the three-card pool without hirelings and the fallback to Standard Setup if a valid pool cannot be formed. [Draft eligibility](../design/game/ADVANCED_SETUP.md#law-2472)
+- [ ] Add the remaining nine [Worm Profiles](../design/game/LAW.md#law-100) by pack. Once the required content is available, verify two independent Worm instances, their shared host stocking, and the applicable Worm and Dancing Bears eligibility rules.
 - [ ] Add expansion faction and map interaction fixtures. Start with SpaceX and CrowdStrike in the same defense, Virus's Log alongside Constellation routing, and AT&T Transit and Lease across variant maps.
 
 ## Deferred
 
 - Defer bots and hirelings until their expanded rulesets are available.
 - Defer browser play until after the native TUI and rules milestones.
-- Defer five- and six-player play, including the uncovered Outage board and its three fixed Hubs, until the two-to-four-player milestone is complete. [Outage at 5+ players](../design/LAW.md#law-2154)
+- Defer five- and six-player play, including the uncovered Outage board and its three fixed Hubs, until the two-to-four-player milestone is complete. [Outage at 5+ players](../design/game/LAW.md#law-2154)

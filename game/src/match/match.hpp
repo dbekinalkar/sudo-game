@@ -617,6 +617,8 @@ struct LogEntry {
   std::optional<Seat> battle_defender;
   std::optional<Faction> drafted_faction;
   std::optional<Seat> affected_seat;
+  std::size_t frame = 0;
+  std::vector<NodeId> payment_sites;
   bool operator==(const LogEntry &) const = default;
 };
 
@@ -982,6 +984,7 @@ private:
     std::optional<Seat> battle_defender = std::nullopt;
     std::optional<Faction> drafted_faction = std::nullopt;
     std::optional<Seat> affected_seat = std::nullopt;
+    std::vector<NodeId> payment_sites{};
   };
 
   struct Frame {

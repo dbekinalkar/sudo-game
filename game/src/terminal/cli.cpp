@@ -782,9 +782,9 @@ std::optional<BuildService> parse_build(std::string_view input,
     return std::nullopt;
 
   const auto service =
-      type == "license"  ? std::optional{ServiceType::license_server}
+      type == "license"  ? std::optional{ServiceType::license_generator}
       : type == "server" ? std::optional{ServiceType::build_server}
-      : type == "update" ? std::optional{ServiceType::windows_update}
+      : type == "update" ? std::optional{ServiceType::deployment_server}
                          : std::nullopt;
   if (!service)
     return std::nullopt;
@@ -1223,10 +1223,12 @@ std::string_view status_message(CommandStatus status) {
     return "Build requires an available service, an open slot at a ruled node, "
            "and the exact license payment from connected ruled nodes.";
   case CommandStatus::invalid_license:
-    return "Issue License requires a License Server, a matching card, and an "
+    return "Issue License requires a License Generator, a matching card, and "
+           "an "
            "available license.";
   case CommandStatus::choose_init_licenses:
-    return "Allocate the remaining licenses among nodes with License Servers "
+    return "Allocate the remaining licenses among nodes with License "
+           "Generators "
            "before ending Init.";
   case CommandStatus::invalid_roll_out:
     return "Roll Out is once per turn. If processes run short, choose "

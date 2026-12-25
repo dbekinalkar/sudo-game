@@ -67,16 +67,16 @@ Use `market` to see shared module stock and both seats' compiled modules. With s
 ### Microsoft and IBM Standard Setup
 
 1. Run `./build/native/build/Debug/sudo_game standard 42`.
-2. As seat 1, enter `setup-microsoft A1 A2 A1 B1` to choose the HQ, License Server, Build Server, and Windows Update locations in that order.
+2. As seat 1, enter `setup-microsoft A1 A2 A1 B1` to choose the HQ, License Generator, Build Server, and Deployment Server locations in that order.
 3. Enter `seat 2`, then `setup-ibm D3 compiler` to place IBM's Mainframe and choose its Operator.
 
 Use `board` to see the garrison and starting structures. `view` shows the process reserves and IBM's Root jobs. The seed determines setup order. The two-client equivalent is `serve-standard PORT [SEED]`.
 
 In Standard play, `end` advances from Init to Run, from Run to Sync, or from Sync to the next seat's Init. Sync scores IBM's Mainframe track and draws cards automatically. Use `discard CARD_ID` during Sync if your hand exceeds five cards. Microsoft can `march FROM TO COUNT [FROM TO COUNT]` to take up to two moves as one Run action, or `admin CARD_ID` to spend a Root card for one more action.
 
-Microsoft places licenses at Init. During Run, use `issue CARD_ID NODE` to spend a matching card at a License Server, `build license|server|update NODE [PAYMENT ...]` to build and name the source node of each license spent, and `roll-out [NODE ...]` to recruit through Windows Update services. At a System Restore prompt, use `restore CARD_ID` to spend a matching card and return the removed processes to HQ, or enter `pass`. Both seats see the prompt regardless of Microsoft's hand.
+Microsoft places licenses at Init. During Run, use `issue CARD_ID NODE` to spend a matching card at a License Generator or `roll-out [NODE ...]` to recruit through Deployment Servers. Use `build license|server|update NODE [PAYMENT ...]` to build a License Generator, Build Server, or Deployment Server, respectively. List the source node of each license spent. At a System Restore prompt, use `restore CARD_ID` to spend a matching card and return the removed processes to HQ, or enter `pass`. Both seats see the prompt regardless of Microsoft's hand.
 
-If the license supply cannot cover every License Server at Init, enter `licenses NODE [NODE ...]` to allocate the remaining licenses before entering Run. List a node once per license it receives.
+If the license supply cannot cover every License Generator at Init, enter `licenses NODE [NODE ...]` to allocate the remaining licenses before entering Run. List a node once per license it receives.
 
 If battle hits leave a choice after process losses, the seat taking hits uses `casualties PIECE [PIECE ...]`. Use the labels on the prompt, such as `slot1`, `license`, or `hq`. Losing HQ ends Microsoft's ability to use System Restore. Removed licenses return to supply.
 

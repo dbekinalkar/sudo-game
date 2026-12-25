@@ -638,7 +638,7 @@ void MatchSession::Frame::finish_init_start() {
   for (std::size_t index = 0; index < state.board.size(); ++index) {
     for (const auto &slot : state.board[index].slots) {
       const auto *service = std::get_if<Service>(&slot);
-      if (service && service->type == ServiceType::license_server &&
+      if (service && service->type == ServiceType::license_generator &&
           standard.license_supply > 0) {
         --standard.license_supply;
         ++standard.licenses[index];
@@ -942,7 +942,7 @@ void MatchSession::Frame::finish_sync_start() {
     constexpr std::size_t track_size = 6;
     const auto uncovered =
         track_size -
-        tracks[static_cast<std::size_t>(ServiceType::windows_update)];
+        tracks[static_cast<std::size_t>(ServiceType::deployment_server)];
     draws += (uncovered > 2) + (uncovered > 4);
   }
   if (!state.winner && !state.deck.empty() &&

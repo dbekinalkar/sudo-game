@@ -6,8 +6,8 @@ import { rules, suitBadge, suitClass, suitIcons } from "./rules.mjs";
 const serviceMark = {
   "Build Server": "BS",
   Mainframe: "MF",
-  "License Server": "LS",
-  "Windows Update": "WU",
+  "License Generator": "LG",
+  "Deployment Server": "DS",
   Distribution: "D",
   "Infected Host": "IH",
   "Abandoned host": "AH",
@@ -28,8 +28,8 @@ const factionTerms = {
   Microsoft: [
     "Microsoft",
     "Microsoft HQ",
-    "Windows Update",
-    "License Server",
+    "Deployment Server",
+    "License Generator",
     "Build Server",
     "System Restore",
     "Run as Administrator",

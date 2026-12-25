@@ -127,7 +127,7 @@ CommandStatus MatchSession::Frame::issue_license(Seat actor,
   auto &standard = *state.standard;
   const auto index = node_index(command.node);
   if (index >= state.board.size() || standard.license_supply == 0 ||
-      count_service(state.board[index], ServiceType::license_server) == 0)
+      count_service(state.board[index], ServiceType::license_generator) == 0)
     return CommandStatus::invalid_license;
 
   auto &hand = state.hands[seat_index(actor)];
@@ -154,7 +154,7 @@ CommandStatus MatchSession::Frame::roll_out(Seat actor,
                                             const RollOut &command) {
   if (state.turn->rolled_out)
     return CommandStatus::invalid_roll_out;
-  const auto plan = placement_plan(state.board, ServiceType::windows_update,
+  const auto plan = placement_plan(state.board, ServiceType::deployment_server,
                                    available_processes(actor), command.nodes);
   if (!plan)
     return CommandStatus::invalid_roll_out;
@@ -175,7 +175,7 @@ CommandStatus MatchSession::Frame::roll_out(Seat actor,
 bool MatchSession::Frame::place_init_licenses(
     const PlaceInitLicenses &command) {
   auto &standard = *state.standard;
-  const auto plan = placement_plan(state.board, ServiceType::license_server,
+  const auto plan = placement_plan(state.board, ServiceType::license_generator,
                                    standard.license_supply, command.nodes);
   if (!plan)
     return false;

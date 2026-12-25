@@ -72,8 +72,8 @@ private:
   static bool place_service(CampusBoard &board, NodeId node, Service service,
                             const BoardMap &map);
   static constexpr std::array<ServiceType, 3> microsoft_services{
-      ServiceType::license_server, ServiceType::build_server,
-      ServiceType::windows_update};
+      ServiceType::license_generator, ServiceType::build_server,
+      ServiceType::deployment_server};
 };
 
 std::optional<IbmOperator> parse_operator(std::string_view name);

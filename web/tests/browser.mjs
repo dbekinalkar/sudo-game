@@ -39,7 +39,7 @@ try {
   await host.getByRole("button", { name: "Start match" }).click();
   const clients = [host, ...guests];
   for (const page of clients)
-    await page.getByRole("heading", { name: "Your hand" }).waitFor();
+    await page.getByRole("tab", { name: "Board", exact: true }).waitFor();
   const current = async (page) => {
     const id = new URL(url).pathname.split("/").at(-1);
     return (await page.request.get(`${base}/api/v1/rooms/${id}/view`)).json();
@@ -92,7 +92,7 @@ try {
   await host.getByRole("heading", { name: "Clearing A1" }).waitFor();
   const before = await current(host);
   await host.reload();
-  await host.getByRole("heading", { name: "Your hand" }).waitFor();
+  await host.getByRole("tab", { name: "Board", exact: true }).waitFor();
   assert.deepEqual(await current(host), before);
   assert.equal(
     await host.evaluate(() => document.documentElement.scrollWidth),

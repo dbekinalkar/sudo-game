@@ -410,7 +410,7 @@ async function refresh() {
         match = createMatchScreen(app, submit, matchChoices);
         identity.textContent = `Seat ${data.seat}`;
       }
-      match.update(data);
+      match.update(data, online);
     } else {
       const { data } = await request("/lobby");
       const changed = !lobby || lobby.revision !== data.revision;

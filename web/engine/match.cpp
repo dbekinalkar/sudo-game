@@ -101,6 +101,7 @@ void write_results(std::ostream &out, std::span<const LogEntry> events,
       std::string_view kind;
       switch (event.kind) {
       case EventKind::moved:
+      case EventKind::worm_moved:
         kind = "move";
         break;
       case EventKind::service_built:
@@ -125,6 +126,9 @@ void write_results(std::ostream &out, std::span<const LogEntry> events,
       case EventKind::turn_started:
         kind = "turn";
         break;
+      case EventKind::system_abend:
+        kind = "abend";
+        break;
       default:
         continue;
       }
@@ -141,7 +145,11 @@ void write_results(std::ostream &out, std::span<const LogEntry> events,
       } else if (event.battle_result) {
         json_text(out << ",\"site\":",
                   map.node(event.battle_result->node).name);
+      } else if (event.kind == EventKind::worm_moved && event.location) {
+        json_text(out << ",\"site\":", map.location_name(*event.location));
       }
+      if (event.kind == EventKind::system_abend)
+        out << ",\"pointsLost\":" << event.amount;
       if (!event.payment_sites.empty()) {
         out << ",\"payment\":[";
         for (std::size_t i = 0; i < event.payment_sites.size(); ++i)

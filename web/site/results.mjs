@@ -12,6 +12,7 @@ export function resultPanel(result, inspect, openLog, scores) {
   const lines = result.text.trim().split("\n").filter(Boolean);
   return panel(
     "Latest result",
+    abendNotice(result),
     h(
       "ul",
       { class: "result-lines" },
@@ -82,73 +83,128 @@ export function feedbackSettings() {
   };
 }
 
-export function highlightResult(root, result, reduced) {
-  const node = (site) =>
-    root.querySelector(`[data-node="${CSS.escape(site)}"]`);
-  if (!reduced && result?.changes.some((change) => change.kind === "turn"))
-    root
-      .querySelector(".turn-head")
-      ?.animate?.(
-        [{ filter: "brightness(1.35)" }, { filter: "brightness(1)" }],
-        { duration: 350 },
-      );
-  if (!reduced)
-    root.querySelector(".result-score")?.animate?.(
+export function abendNotice(result) {
+  const abend = result?.changes.find((change) => change.kind === "abend");
+  return abend
+    ? h(
+        "div",
+        { class: "abend-notice" },
+        h("strong", {}, "SYSTEM ABEND"),
+        h(
+          "p",
+          {},
+          `IBM lost ${abend.pointsLost} VP. Queue cleared. A replacement operator is required.`,
+        ),
+      )
+    : null;
+}
+
+const clearing = (root, site) =>
+  root.querySelector(`[data-node="${CSS.escape(site)}"]`);
+
+export function highlightResult(root, result) {
+  for (const change of result.changes)
+    for (const site of [change.from, change.site, ...(change.payment ?? [])])
+      if (site) clearing(root, site)?.classList.add("result-site");
+}
+
+function center(element) {
+  if (!element) return null;
+  const rect = element.getBoundingClientRect();
+  return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+}
+
+export function animateResult(root, layer, result, scores, phase) {
+  function marker(name, text, at, source, duration, delay = 0) {
+    if (!at) return;
+    const [x, y] = at;
+    const [dx, dy] = source ? [source[0] - x, source[1] - y] : [0, 14];
+    const badge = h(
+      "span",
+      {
+        class: "event-marker " + name,
+        style: `left:${x}px;top:${y}px`,
+      },
+      text,
+    );
+    layer.append(badge);
+    const movement = badge.animate(
       [
-        { transform: "translateY(3px)", opacity: 0.5 },
-        { transform: "none", opacity: 1 },
-      ],
-      { duration: 320 },
-    );
-  if (!reduced)
-    for (const dice of root.querySelectorAll(".result-dice"))
-      dice.animate?.(
-        [
-          { transform: "translateY(4px)", opacity: 0.6 },
-          { transform: "none", opacity: 1 },
-        ],
-        { duration: 300, easing: "ease-out" },
-      );
-  for (const change of result?.changes ?? []) {
-    if (!change.site) continue;
-    const site = node(change.site);
-    if (!site) continue;
-    site.classList.add("result-site");
-    if (reduced || !site.animate) continue;
-    site.animate(
-      [{ filter: "brightness(1.45)" }, { filter: "brightness(1)" }],
-      { duration: 430 },
-    );
-    if (change.kind === "move" && change.from) {
-      const source = node(change.from)?.getBoundingClientRect();
-      const dest = site.getBoundingClientRect();
-      if (!source) continue;
-      const marker = h(
-        "span",
         {
-          class: "move-spark",
-          "aria-hidden": "true",
-          style: `left:${dest.left + dest.width / 2}px;top:${dest.top + dest.height / 2}px`,
+          transform: `translate(-50%, -50%) translate(${dx}px, ${dy}px)`,
+          opacity: 0.8,
         },
-        String(change.count),
+        { transform: "translate(-50%, -50%)", opacity: 1, offset: 0.38 },
+        { transform: "translate(-50%, -50%)", opacity: 1, offset: 0.83 },
+        { transform: "translate(-50%, -65%)", opacity: 0 },
+      ],
+      { duration, delay, fill: "both", easing: "ease-out" },
+    );
+    movement.finished.then(
+      () => badge.remove(),
+      () => badge.remove(),
+    );
+  }
+
+  const board = center(root.querySelector(".board-surface"));
+  const strip = center(root.querySelector(".turn-head"));
+  const area = board ?? strip;
+  const changes = result?.changes ?? [];
+  const marked = new Set();
+  for (const change of changes) {
+    const destination = change.site && center(clearing(root, change.site));
+    if (change.kind === "move" && destination) {
+      const from = change.from && center(clearing(root, change.from));
+      marker(
+        "move-spark",
+        change.count ? `${change.count} moved` : "Worm moved",
+        destination,
+        from,
+        1350,
       );
-      document.body.append(marker);
-      const motion = marker.animate(
-        [
-          {
-            transform: `translate(${source.left + source.width / 2 - dest.left - dest.width / 2}px,${source.top + source.height / 2 - dest.top - dest.height / 2}px)`,
-            opacity: 0.85,
-          },
-          { transform: "translate(0,0)", opacity: 0 },
-        ],
-        { duration: 330, easing: "ease-out" },
+    } else if (change.kind === "roll" && change.dice) {
+      marker(
+        "result-dice dice-marker",
+        `Dice · ${change.dice.join(" + ")}`,
+        destination ?? area,
+        null,
+        1700,
       );
-      motion.finished.then(
-        () => marker.remove(),
-        () => marker.remove(),
+    } else if (change.kind === "abend") {
+      marker(
+        "abend-marker",
+        `SYSTEM ABEND · ${change.pointsLost} VP lost`,
+        area,
+        null,
+        2200,
+      );
+    } else if (["place", "loss", "compile"].includes(change.kind)) {
+      const site = change.site ?? change.payment?.[0];
+      const key = change.kind + "/" + site;
+      if (marked.has(key)) continue;
+      marked.add(key);
+      const message = {
+        place: "Piece placed",
+        loss: "Pieces removed",
+        compile: "Compiled",
+      };
+      marker(
+        change.kind + "-marker",
+        message[change.kind],
+        (site && center(clearing(root, site))) ?? area,
+        null,
+        1350,
+        change.kind === "loss" && changes.some((item) => item.kind === "roll")
+          ? 950
+          : 0,
       );
     }
   }
+  if (scores.length)
+    marker("score-marker", scores.join(" · "), strip, null, 1550);
+  else if (changes.some((change) => change.kind === "turn"))
+    marker("turn-marker", "Next turn", strip, null, 1100);
+  else if (phase) marker("turn-marker", phase + " begins", strip, null, 1060);
 }
 
 export function resultCue(view, previous, result) {
@@ -160,7 +216,11 @@ export function resultCue(view, previous, result) {
       previous.response?.node !== view.response.node)
   )
     return "response";
-  if (result?.changes.some((change) => ["roll", "loss"].includes(change.kind)))
+  if (
+    result?.changes.some((change) =>
+      ["roll", "loss", "abend"].includes(change.kind),
+    )
+  )
     return "battle";
   if (result?.changes.some((change) => ["move", "place"].includes(change.kind)))
     return "move";

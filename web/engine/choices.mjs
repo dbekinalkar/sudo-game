@@ -619,9 +619,22 @@ export function actionText(command, args) {
 export function legalChoices(view, command, prefix, probe) {
   if (!actionNames(view).includes(command))
     return { revision: view.revision, complete: false, options: [] };
+  const blocked = new Set();
+  if (command === "job") {
+    // A bare job is accepted only when there is no way to execute it.
+    // The engine then performs SYSTEM ABEND regardless of a supplied target.
+    const jobs = (view.ibm?.jobs ?? []).filter(
+      (job) => !job.done && job.column === view.ibm.next,
+    );
+    const accepted = probe(jobs.map((job) => "job " + job.index));
+    jobs.forEach((job, i) => {
+      if (accepted[i] === "1") blocked.add(String(job.index));
+    });
+  }
   const choices = [];
   const unique = new Set();
   for (const args of candidates(command, view, prefix)) {
+    if (blocked.has(args[0]) && args.length > 1) continue;
     if (!prefix.every((value, index) => args[index] === value)) continue;
     const line = actionText(command, args);
     if (!unique.has(line)) {
@@ -640,7 +653,14 @@ export function legalChoices(view, command, prefix, probe) {
         .map((args) => actionText(command, args));
       if (!probe(batch).includes("1")) continue;
       if (value === undefined) complete = true;
-      else options.set(value, label(view, command, prefix.length, value));
+      else {
+        const option = label(view, command, prefix.length, value);
+        if (!prefix.length && blocked.has(value)) {
+          option.label += " · Triggers SYSTEM ABEND";
+          option.abend = true;
+        }
+        options.set(value, option);
+      }
       break;
     }
   }

@@ -216,8 +216,48 @@ async function guidedSamples(name, seed, roster, custom = null) {
           );
         }
         if (!direct) {
-          for (const arg of args)
+          for (const [index, arg] of args.entries()) {
+            if (name === "licenseShortage") {
+              if (command === "setup-microsoft" && index === 1) {
+                const info = page.getByLabel("Info: License Server", {
+                  exact: true,
+                });
+                await info.press("Enter");
+                await page
+                  .getByText(/Places one license at its clearing in Init/)
+                  .waitFor();
+                await info.press("Escape");
+                assert(
+                  await info.evaluate(
+                    (node) =>
+                      node === document.activeElement &&
+                      !node.parentElement.open,
+                  ),
+                );
+                assert.equal(call("view", seat).revision, view.revision);
+              }
+              if (command === "build" && index === 0) {
+                const quote = view.microsoftBuild[arg];
+                const quoted = page.locator(`#build-quote-${arg}`);
+                await quoted.waitFor();
+                assert.equal(
+                  await quoted.innerText(),
+                  `${quote.licenses} ${quote.licenses === 1 ? "license" : "licenses"} · +${quote.points} VP`,
+                );
+                const service =
+                  arg === "license" ? "License Server" : "Build Server";
+                const info = page.getByLabel("Info: " + service, {
+                  exact: true,
+                });
+                await info.click();
+                assert(await info.evaluate((node) => node.parentElement.open));
+                await info.press("Escape");
+              }
+              if (command === "build" && index === 2)
+                await page.getByText(/Licenses selected · 0\/1/).waitFor();
+            }
             await page.locator(`[data-next-option="${arg}"]`).press("Enter");
+          }
           if (!(command === "job" && args.length === 1))
             await page.locator("[data-submit-choice]").press("Enter");
         }
@@ -494,6 +534,14 @@ async function reconnectBattle() {
       .locator("#result-log")
       .getByText(/D3.*D2/)
       .waitFor();
+    assert.match(await ibm.locator("#result-log").innerText(), /IBM moved/);
+    assert(
+      await ibm
+        .locator(".log-list")
+        .getByText(/IBM moved/)
+        .first()
+        .isVisible(),
+    );
     assert.equal(
       await ibm
         .locator("#result-log .faction-ibm")
@@ -884,6 +932,11 @@ async function privateKeep() {
     assert.deepEqual(call("view", 4).hand, original.hand.slice(0, 3));
     assert.deepEqual(call("view", 2).hand, otherHand);
     assert.match(call("view", 2).log, /Seat 4 selected a starting hand/);
+    await other.getByRole("tab", { name: "Log" }).press("Enter");
+    await other
+      .locator(".log-list")
+      .getByText(/Seat 4 selected a starting hand/)
+      .waitFor();
   } finally {
     await owner.close();
     await observer.close();

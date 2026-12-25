@@ -130,6 +130,12 @@ Use the [interface guidelines](../design/web/INTERFACE-GUIDELINES.md). Keep thes
 - [x] In Microsoft’s March, animate the first move and show the resulting piece counts before offering legal targets for the optional second move. Keep the draft reversible until confirmation and submit both moves as one March.
 - [x] Verify one- and two-move Marches, Back and Cancel, and an interrupted March in the desktop browser. Check pointer, keyboard, reduced motion, and that clearing choices appear only on the board.
 
+## 5.9. Explain key terms and name factions in the log
+
+- [x] Add click and keyboard info popups beside key terms in action drafts. Start with Microsoft HQ and the three starting services.
+- [x] Explain each Microsoft Build choice, including what the service does, its current license cost and VP award, and which licenses can pay for it.
+- [x] Show faction names in turn headers, log entries, and linked results after setup. Keep seat labels during setup and keep each player’s log filtered.
+
 ## 6. Release hosted guest play
 
 - [ ] Set up a staging deployment, smoke and browser checks in CI, and a deploy and rollback procedure that preserves saved rooms. Document configuration, retention, and recovery.

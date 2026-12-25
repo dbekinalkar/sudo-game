@@ -254,12 +254,27 @@ const operators = {
   ],
 };
 
-export function info(title, description) {
+export function info(title, description, popup = false) {
   if (!description) return null;
   return h(
     "details",
-    { class: "inline-help" },
-    h("summary", { "aria-label": "Info: " + title }, "i"),
+    {
+      class: popup ? "inline-help term-help" : "inline-help",
+      onkeydown: (event) => {
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.preventDefault();
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary").focus();
+      },
+    },
+    h(
+      "summary",
+      {
+        "aria-label": "Info: " + title,
+        "data-help": title,
+      },
+      "i",
+    ),
     h("p", {}, description),
   );
 }

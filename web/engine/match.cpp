@@ -411,10 +411,13 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
   const auto view = match->view_for(*actor);
   const auto events = match->log_for(*actor);
   std::size_t turn = 0;
+  std::optional<std::size_t> first_turn_frame;
   const LogEntry *last_job = nullptr;
   bool compiled_this_turn = false;
   for (const auto &event : events) {
     if (event.kind == EventKind::turn_started) {
+      if (!first_turn_frame)
+        first_turn_frame = event.frame;
       ++turn;
       last_job = nullptr;
       compiled_this_turn = false;
@@ -431,6 +434,29 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
       << ",\"active\":" << number(view.active)
       << ",\"deckCount\":" << view.deck_size << ",\"turn\":" << turn
       << ",\"round\":" << (turn ? (turn - 1) / match->player_count() + 1 : 0);
+  if (first_turn_frame)
+    out << ",\"firstTurnFrame\":" << *first_turn_frame;
+  if (view.standard && view.standard->microsoft) {
+    constexpr std::array services{
+        std::pair{"license", ServiceType::license_server},
+        std::pair{"server", ServiceType::build_server},
+        std::pair{"update", ServiceType::windows_update},
+    };
+    out << ",\"microsoftBuild\":{";
+    bool first = true;
+    for (const auto &[name, service] : services) {
+      const auto quote = microsoft_build_quote(
+          service,
+          view.standard->service_tracks[static_cast<std::size_t>(service)]);
+      if (!quote)
+        continue;
+      json_text(out << (first ? "" : ","), name)
+          << ":{\"licenses\":" << quote->licenses
+          << ",\"points\":" << quote->points << '}';
+      first = false;
+    }
+    out << '}';
+  }
   json_text(out << ",\"map\":", map_name(view.map.kind));
   out << ",\"players\":[";
   for (std::size_t index = 0; index < match->player_count(); ++index) {

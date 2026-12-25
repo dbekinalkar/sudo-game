@@ -1131,3 +1131,45 @@ body:has(.match-app) .status {
   padding-left: 0.5rem;
   color: #bcebdc;
 }
+
+.decision-term {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+.decision-term h3 {
+  margin-bottom: 0.25rem;
+}
+.term-help {
+  flex: 0 0 auto;
+}
+.term-help[open] {
+  flex: 0 0 auto;
+}
+.term-help p {
+  position: absolute;
+  z-index: 4;
+  inset-inline-end: 0;
+  top: 100%;
+  width: min(15rem, 75vw);
+  margin: 0;
+  padding: 0.55rem;
+  border: 1px solid #7293b7;
+  box-shadow: 0 0.35rem 1rem #03101cd9;
+}
+.build-service-choice {
+  flex: 1 0 100%;
+  padding: 0.2rem 0.35rem 0.35rem;
+  border: 1px solid #4a6587;
+  border-radius: 0.4rem;
+}
+.build-service-choice small,
+.build-quote small {
+  display: block;
+  color: #c2d2e5;
+}
+.build-quote {
+  margin-bottom: 0.55rem;
+}

@@ -6,8 +6,6 @@
 namespace sudo_game {
 namespace {
 
-constexpr std::array<std::size_t, 6> build_costs{0, 1, 2, 3, 3, 4};
-
 std::size_t count_service(const NodeState &node, ServiceType type) {
   return std::ranges::count_if(node.slots, [type](const auto &slot) {
     const auto *service = std::get_if<Service>(&slot);
@@ -39,6 +37,23 @@ placement_plan(const CampusBoard &board, ServiceType service,
 
 }  // namespace
 
+std::optional<MicrosoftBuildQuote>
+microsoft_build_quote(ServiceType service, std::size_t remaining) {
+  constexpr std::array<std::size_t, 6> costs{0, 1, 2, 3, 3, 4};
+  constexpr std::array<std::array<std::size_t, 6>, 4> points{{
+      {0, 2, 2, 3, 4, 5},
+      {},
+      {0, 1, 2, 3, 4, 5},
+      {0, 1, 2, 3, 3, 4},
+  }};
+  const auto type = static_cast<std::size_t>(service);
+  if (type >= points.size() || service == ServiceType::mainframe ||
+      remaining == 0 || remaining > costs.size())
+    return std::nullopt;
+  const auto index = costs.size() - remaining;
+  return MicrosoftBuildQuote{costs[index], points[type][index]};
+}
+
 std::array<bool, campus_node_count>
 MatchSession::Frame::ruled_network(NodeId origin, Seat actor) const {
   std::array<bool, campus_node_count> reachable{};
@@ -60,22 +75,16 @@ MatchSession::Frame::ruled_network(NodeId origin, Seat actor) const {
 
 CommandStatus MatchSession::Frame::build(Seat actor,
                                          const BuildService &command) {
-  constexpr std::array<std::array<std::size_t, 6>, 4> points{{
-      {0, 2, 2, 3, 4, 5},
-      {},
-      {0, 1, 2, 3, 4, 5},
-      {0, 1, 2, 3, 3, 4},
-  }};
   const auto type = static_cast<std::size_t>(command.service);
   const auto index = node_index(command.node);
-  if (type >= points.size() || command.service == ServiceType::mainframe ||
-      index >= state.board.size())
+  auto &standard = *state.standard;
+  if (type >= standard.service_tracks.size() || index >= state.board.size())
     return CommandStatus::invalid_build;
 
   auto &node = state.board[index];
-  auto &standard = *state.standard;
   auto &pieces = standard.service_tracks[type];
-  if (pieces == 0 || !rules_at(actor, command.node))
+  const auto quote = microsoft_build_quote(command.service, pieces);
+  if (!quote || !rules_at(actor, command.node))
     return CommandStatus::invalid_build;
 
   const auto slots =
@@ -83,9 +92,7 @@ CommandStatus MatchSession::Frame::build(Seat actor,
   const auto free = std::ranges::find_if(slots, [](const auto &slot) {
     return std::holds_alternative<std::monostate>(slot);
   });
-  const auto track_index = build_costs.size() - pieces;
-  if (free == slots.end() ||
-      command.payments.size() != build_costs[track_index])
+  if (free == slots.end() || command.payments.size() != quote->licenses)
     return CommandStatus::invalid_build;
 
   const auto reachable = ruled_network(command.node, actor);
@@ -101,7 +108,7 @@ CommandStatus MatchSession::Frame::build(Seat actor,
   standard.license_supply += command.payments.size();
   *free = Service{actor, command.service};
   --pieces;
-  const auto earned = points[type][track_index];
+  const auto earned = quote->points;
   SeatCounts awards{};
   awards[seat_index(actor)] = earned;
   score(awards);

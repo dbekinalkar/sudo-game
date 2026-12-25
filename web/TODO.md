@@ -81,7 +81,7 @@ Use the supplied `design/tui/Grove-TUI-Mockup.html` for interaction and informat
 
 ## 5.2. Make the whole turn understandable
 
-Use the [interface guidelines](../design/web/INTERFACE-GUIDELINES.md). Keep milestones 5.2–5.6 desktop-first. Start with IBM, then verify the approach against the other supported factions.
+Use the [interface guidelines](../design/web/INTERFACE-GUIDELINES.md). Keep these milestones desktop-first. Start with IBM, then verify the approach against the other supported factions.
 
 - [ ] Prototype a faction reference sheet that stays available during play. Show the complete ordered Init, Run, and Sync sequence, including mandatory steps, optional actions, and conditional branches. Mark completed, current, upcoming, skipped, and waiting steps. Keep future branches visible as rules or conditions without claiming which branch will occur.
 - [ ] Give the authority's turn state enough detail to highlight the exact faction step, including the current IBM job and a nested response. Keep the same step and highlights after reconnect. Verify that the sheet explains what comes next even when the player has no legal choice at the current step.
@@ -113,6 +113,13 @@ Use the [interface guidelines](../design/web/INTERFACE-GUIDELINES.md). Keep mile
 - [ ] Start with a conservative effects volume. Offer persistent mute and volume controls, with sound enabled only after a player gesture. Combine cues from a single action where possible, and suppress repeats on refresh, reconnect, or duplicate delivery.
 - [ ] Choose a comfortable reference cue at the default volume and level-match every cue to it for comparable perceived loudness. Measure each cue's active portion with a consistent meter, keep a gain table, and use a ±1 dB tolerance around the measured reference as a review target. Listen back at a fixed player volume and trim cues that still jump out, especially sharp impacts. Record the gains and listening checks.
 - [ ] Measure the post-mix output at maximum in-game volume, including the busiest permitted cue overlap. Leave at least 3 dB of digital peak headroom and prevent clipping or abrupt level jumps. Verify the default mix on headphones and speakers, and test mute, volume changes, overlapping events, and reconnect.
+
+## 5.7. Playtest every supported faction
+
+- [ ] Keep a [run ledger](PLAYTEST.md) with a repeatable fixture, faction, setup, deck, map, seat count, phase and step, expected result, observed result, and evidence. Distinguish branches exercised in the browser from branches covered by rule fixtures or awaiting a runnable setup.
+- [ ] Run desktop samples from setup through Init, Run, and Sync as Microsoft, IBM, GNU, Worm, and Virus. Exercise mandatory, optional, conditional, and blocked steps, faction-specific actions, and nested prompts. Include IBM compile and pass, operator replacement, Worm profiles, and private decisions. Use alternate seeds or checkpoints to reach branches that a single game cannot cover.
+- [ ] Review the board, turn sheet, context help, legal inputs, results, motion, and audio against the [interface guidelines](../design/web/INTERFACE-GUIDELINES.md) during each run. Include actor and observer views, keyboard use, reconnect, reduced motion, and muted play. Keep unsupported content separate in the ledger.
+- [ ] Log breakage with reproduction steps and expected behavior. Fix each reproducible issue and rerun the failing step before expanding the matrix. Finish with a clean desktop demo run and retain the evidence and regression checks.
 
 ## 6. Release hosted guest play
 

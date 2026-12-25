@@ -1,0 +1,2752 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SUDO terminal interface specification</title>
+    <style>
+      :root {
+        font-family: system-ui, sans-serif;
+        color: #1c2a2c;
+        background: #e7ebe9;
+        line-height: 1.55;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      p + p {
+        margin-top: 0.65em;
+      }
+      a {
+        color: #006250;
+        text-underline-offset: 0.18em;
+      }
+      a:focus-visible {
+        outline: 2px solid #a04e25;
+        outline-offset: 3px;
+      }
+      code,
+      pre,
+      .mono {
+        font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
+      }
+      code {
+        overflow-wrap: anywhere;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        margin-top: 0.6rem;
+        color: #405454;
+        font-size: 0.86rem;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.92rem;
+      }
+      th,
+      td {
+        padding: 0.55rem 0.7rem;
+        text-align: left;
+        vertical-align: top;
+        border-bottom: 1px solid #c8d6d2;
+      }
+      th {
+        color: #135c53;
+      }
+      ul,
+      ol {
+        margin: 0.4rem 0;
+        padding-left: 1.35rem;
+      }
+      li + li {
+        margin-top: 0.35rem;
+      }
+      .prewrap {
+        overflow-x: auto;
+        border-radius: 6px;
+      }
+      .prewrap pre {
+        padding: 1rem;
+        margin: 0;
+        width: max-content;
+        min-width: 100%;
+        color: #dbe9e2;
+        background: #131d20;
+        font-size: 0.77rem;
+      }
+      .demo {
+        --frame: #18272c;
+        --tile: #22363c;
+        --line: #39545a;
+        --text: #e6efec;
+        --muted: #a9bfbe;
+        --accent: #8ce4c3;
+        --warm: #f4c184;
+        color: var(--text);
+        background: #131f23;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+        font-size: 0.83rem;
+      }
+      .demo h3 {
+        font-size: 1rem;
+        line-height: 1.3;
+      }
+      .demo strong {
+        color: #f2f8f5;
+      }
+      .demo small {
+        color: var(--muted);
+      }
+      .demo .split {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 0.7rem;
+      }
+      .demo .chip {
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 0.22rem 0.45rem;
+        display: inline-block;
+        color: var(--muted);
+      }
+      .demo .chip.on {
+        color: var(--accent);
+        border-color: #69a995;
+      }
+      .demo .primary {
+        display: inline-block;
+        background: var(--accent);
+        color: #11221c;
+        padding: 0.38rem 0.65rem;
+        border-radius: 4px;
+        font-weight: 750;
+      }
+      .demo .secondary {
+        display: inline-block;
+        padding: 0.36rem 0.62rem;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        color: var(--text);
+      }
+      .demo .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        flex-wrap: wrap;
+        margin-top: 0.65rem;
+      }
+      .demo .box {
+        padding: 0.72rem 0.8rem;
+        border: 1px solid var(--line);
+        background: var(--frame);
+        border-radius: 5px;
+      }
+      .demo .box h3 + *,
+      .demo .box p + * {
+        margin-top: 0.34rem;
+      }
+      .demo .muted {
+        color: var(--muted);
+      }
+      .demo .warm {
+        color: var(--warm);
+      }
+      .demo .active {
+        color: var(--accent);
+      }
+      .demo .list {
+        padding: 0;
+        margin: 0.46rem 0 0;
+        list-style: none;
+      }
+      .demo .list li {
+        padding: 0.32rem 0;
+        margin: 0;
+        border-top: 1px solid var(--line);
+      }
+      .demo .log li {
+        font-size: 0.78rem;
+      }
+      .demo .hand {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin-top: 0.42rem;
+      }
+      .demo .card {
+        flex: 1 1 102px;
+        border: 1px solid var(--line);
+        background: var(--tile);
+        border-radius: 4px;
+        padding: 0.43rem;
+        min-width: 0;
+      }
+      .demo .card strong,
+      .demo .card small {
+        display: block;
+      }
+      .map {
+        position: relative;
+        height: 242px;
+        margin-top: 0.3rem;
+        background: radial-gradient(ellipse at 48% 52%, #21383d, #142328);
+        border: 1px solid #355153;
+        border-radius: 5px;
+        isolation: isolate;
+      }
+      .edge {
+        position: absolute;
+        inset: 0;
+        background: #6a9394;
+        opacity: 0.68;
+        z-index: -1;
+      }
+      .node {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        text-align: center;
+        line-height: 1.13;
+        min-width: 43px;
+        padding: 0.28rem 0.25rem;
+        border: 1px solid #527174;
+        background: #15272b;
+        border-radius: 4px;
+        white-space: nowrap;
+        color: #deece8;
+        font-size: 0.74rem;
+      }
+      .node small {
+        display: block;
+        font-size: 0.65rem;
+        color: #b4cbc9;
+        margin-top: 0.17rem;
+      }
+      .node.selected {
+        border-color: #f4c184;
+        background: #392e23;
+        color: #ffe0aa;
+      }
+      .node.legal {
+        border-color: #8ce4c3;
+        background: #214038;
+      }
+      .node.s1 {
+        border-left: 3px solid #f4c184;
+      }
+      .node.s2 {
+        border-left: 3px solid #a7c5fd;
+      }
+      .node.s3 {
+        border-left: 3px solid #98dbab;
+      }
+      .node.s4 {
+        border-left: 3px solid #dbbbf3;
+      }
+      @media print {
+        * {
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
+        a {
+          color: inherit;
+        }
+        .demo,
+        .prewrap {
+          break-inside: avoid;
+        }
+      }
+      @media (max-width: 620px) {
+        table {
+          font-size: 0.83rem;
+        }
+        th,
+        td {
+          padding: 0.38rem 0.43rem;
+        }
+        .map {
+          height: 210px;
+        }
+        .node {
+          min-width: 31px;
+          font-size: 0.64rem;
+        }
+        .node small {
+          font-size: 0.55rem;
+        }
+      }
+
+      .edge.e0 {
+        clip-path: polygon(
+          12.03% 16.4%,
+          39.03% 12.4%,
+          38.97% 11.6%,
+          11.97% 15.6%
+        );
+      }
+      .edge.e1 {
+        clip-path: polygon(
+          11.81% 15.97%,
+          9.81% 42.97%,
+          10.19% 43.03%,
+          12.19% 16.03%
+        );
+      }
+      .edge.e2 {
+        clip-path: polygon(
+          11.87% 16.29%,
+          29.87% 33.29%,
+          30.13% 32.71%,
+          12.13% 15.71%
+        );
+      }
+      .edge.e3 {
+        clip-path: polygon(
+          39.01% 12.4%,
+          72.01% 10.4%,
+          71.99% 9.6%,
+          38.99% 11.6%
+        );
+      }
+      .edge.e4 {
+        clip-path: polygon(
+          38.84% 12.22%,
+          54.84% 37.22%,
+          55.16% 36.78%,
+          39.16% 11.78%
+        );
+      }
+      .edge.e5 {
+        clip-path: polygon(
+          71.84% 9.79%,
+          54.84% 36.79%,
+          55.16% 37.21%,
+          72.16% 10.21%
+        );
+      }
+      .edge.e6 {
+        clip-path: polygon(
+          71.84% 10.21%,
+          87.84% 36.21%,
+          88.16% 35.79%,
+          72.16% 9.79%
+        );
+      }
+      .edge.e7 {
+        clip-path: polygon(
+          9.81% 43.02%,
+          11.81% 76.02%,
+          12.19% 75.98%,
+          10.19% 42.98%
+        );
+      }
+      .edge.e8 {
+        clip-path: polygon(
+          29.97% 33.39%,
+          54.97% 37.39%,
+          55.03% 36.61%,
+          30.03% 32.61%
+        );
+      }
+      .edge.e9 {
+        clip-path: polygon(
+          29.82% 32.85%,
+          11.82% 75.85%,
+          12.18% 76.15%,
+          30.18% 33.15%
+        );
+      }
+      .edge.e10 {
+        clip-path: polygon(
+          54.84% 36.8%,
+          40.84% 60.8%,
+          41.16% 61.2%,
+          55.16% 37.2%
+        );
+      }
+      .edge.e11 {
+        clip-path: polygon(
+          54.86% 37.26%,
+          73.86% 59.26%,
+          74.14% 58.74%,
+          55.14% 36.74%
+        );
+      }
+      .edge.e12 {
+        clip-path: polygon(
+          87.84% 35.79%,
+          73.84% 58.79%,
+          74.16% 59.21%,
+          88.16% 36.21%
+        );
+      }
+      .edge.e13 {
+        clip-path: polygon(
+          40.81% 60.98%,
+          39.81% 84.98%,
+          40.19% 85.02%,
+          41.19% 61.02%
+        );
+      }
+      .edge.e14 {
+        clip-path: polygon(
+          40.89% 61.33%,
+          75.89% 86.33%,
+          76.11% 85.67%,
+          41.11% 60.67%
+        );
+      }
+      .edge.e15 {
+        clip-path: polygon(
+          73.81% 59.03%,
+          75.81% 86.03%,
+          76.19% 85.97%,
+          74.19% 58.97%
+        );
+      }
+      .edge.e16 {
+        clip-path: polygon(
+          11.94% 76.38%,
+          39.94% 85.38%,
+          40.06% 84.62%,
+          12.06% 75.62%
+        );
+      }
+      .edge.e17 {
+        clip-path: polygon(
+          39.99% 85.4%,
+          75.99% 86.4%,
+          76.01% 85.6%,
+          40.01% 84.6%
+        );
+      }
+      .node.at-A1 {
+        left: 12%;
+        top: 16%;
+      }
+      .node.at-A2 {
+        left: 39%;
+        top: 12%;
+      }
+      .node.at-A3 {
+        left: 72%;
+        top: 10%;
+      }
+      .node.at-B1 {
+        left: 10%;
+        top: 43%;
+      }
+      .node.at-B2 {
+        left: 30%;
+        top: 33%;
+      }
+      .node.at-B3 {
+        left: 55%;
+        top: 37%;
+      }
+      .node.at-B4 {
+        left: 88%;
+        top: 36%;
+      }
+      .node.at-C1 {
+        left: 41%;
+        top: 61%;
+      }
+      .node.at-C2 {
+        left: 74%;
+        top: 59%;
+      }
+      .node.at-D1 {
+        left: 12%;
+        top: 76%;
+      }
+      .node.at-D2 {
+        left: 40%;
+        top: 85%;
+      }
+      .node.at-D3 {
+        left: 76%;
+        top: 86%;
+      }
+
+      @page {
+        size: 14in 10in;
+        margin: 0;
+      }
+      :root {
+        background: #dfe5e0;
+        color: #203530;
+      }
+      .book {
+        max-width: 1180px;
+        padding: 1rem;
+        margin: auto;
+      }
+      .sheet {
+        background: #fafbf7;
+        padding: clamp(1rem, 3.2vw, 2.35rem);
+        margin: 0 0 1.1rem;
+        border: 1px solid #c5d5d0;
+        border-radius: 4px;
+        box-shadow: 0 2px 12px #33504a22;
+      }
+      .sheet h1 {
+        font-size: clamp(2.65rem, 7vw, 4.85rem);
+        letter-spacing: -0.055em;
+        line-height: 0.99;
+      }
+      .sheet h2 {
+        font-size: clamp(1.6rem, 3.8vw, 2.85rem);
+        letter-spacing: -0.038em;
+        line-height: 1.1;
+      }
+      .page-head,
+      .page-foot {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        color: #225c50;
+        font-size: 0.71rem;
+        font-weight: 720;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .page-head {
+        margin-bottom: 1rem;
+      }
+      .page-foot {
+        border-top: 1px solid #c6d6cc;
+        padding-top: 0.54rem;
+        margin-top: 1.05rem;
+      }
+      .page-head span:last-child,
+      .page-foot span:last-child {
+        text-align: right;
+      }
+      .dek {
+        color: #4b625e;
+        margin: 0.42rem 0 0.9rem;
+        max-width: 80ch;
+      }
+      .caption {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1.25rem;
+        margin-top: 0.76rem;
+        font-size: 0.83rem;
+      }
+      .caption h3 {
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #18584c;
+        margin-bottom: 0.16rem;
+      }
+      .demo.tui {
+        font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
+        font-size: 0.77rem;
+        border-radius: 6px;
+      }
+      .windowline {
+        display: flex;
+        justify-content: space-between;
+        padding: 0.24rem 0.62rem;
+        background: #23343a;
+        color: #acc1be;
+        font-size: 0.7rem;
+      }
+      .windowline b {
+        color: #8ce4c3;
+        letter-spacing: 0.18em;
+        margin-right: 0.6rem;
+      }
+      .gamebar,
+      .phasebar,
+      .navline,
+      .keybar,
+      .commandline {
+        padding: 0.27rem 0.62rem;
+        border-bottom: 1px solid #39545a;
+      }
+      .gamebar {
+        color: var(--warm);
+        font-weight: 650;
+        display: flex;
+        justify-content: space-between;
+        gap: 0.9rem;
+      }
+      .gamebar .scores {
+        color: var(--text);
+        font-weight: 400;
+        text-align: right;
+      }
+      .phasebar {
+        color: var(--muted);
+      }
+      .phasebar strong {
+        color: var(--accent);
+      }
+      .navline,
+      .keybar {
+        display: flex;
+        gap: 0.85rem;
+        flex-wrap: wrap;
+        color: var(--muted);
+      }
+      .navline span.on {
+        color: var(--accent);
+        box-shadow: inset 0 -1px var(--accent);
+      }
+      .term-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
+        gap: 0.4rem;
+        padding: 0.45rem 0.6rem;
+      }
+      .term-grid .align {
+        display: grid;
+        gap: 0.35rem;
+        align-content: start;
+      }
+      .term-grid .box,
+      .single .box {
+        padding: 0.48rem 0.55rem;
+      }
+      .term-grid .map {
+        height: 190px;
+      }
+      .keybar,
+      .commandline {
+        border-top: 1px solid #39545a;
+        border-bottom: 0;
+      }
+      .commandline {
+        color: var(--text);
+      }
+      .keybar {
+        color: #b3cbc9;
+        font-size: 0.71rem;
+      }
+      .single {
+        padding: 0.65rem;
+        display: grid;
+        gap: 0.46rem;
+      }
+      .single h3 {
+        margin: 0.1rem 0;
+      }
+      .single p {
+        max-width: 74ch;
+      }
+      .term-rows {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.5rem;
+      }
+      .term-rows .wide {
+        grid-column: 1/-1;
+      }
+      .term-rows .list {
+        margin-top: 0.32rem;
+      }
+      .term-rows .list li {
+        padding: 0.3rem 0;
+      }
+      .covergrid {
+        display: grid;
+        grid-template-columns: 1fr 1.08fr;
+        gap: 1.7rem;
+        align-items: center;
+        min-height: 310px;
+      }
+      .covergrid p {
+        margin-top: 0.75rem;
+      }
+      .covergrid .map {
+        min-height: 240px;
+      }
+      .coverindex {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 0.9rem;
+        margin-top: 1.2rem;
+        padding-top: 0.7rem;
+        border-top: 1px solid #bad0c5;
+      }
+      .coverindex a {
+        font-weight: 720;
+      }
+      .horizontal {
+        display: flex;
+        justify-content: center;
+        gap: 0.5rem;
+        min-height: 175px;
+        align-items: center;
+        padding: 0.6rem;
+        text-align: center;
+      }
+      @media (max-width: 690px) {
+        .term-grid,
+        .term-rows,
+        .covergrid,
+        .coverindex,
+        .caption {
+          grid-template-columns: 1fr;
+        }
+        .term-grid .map {
+          height: 185px;
+        }
+        .demo .gamebar {
+          display: block;
+        }
+        .gamebar .scores {
+          text-align: left;
+        }
+        .book {
+          padding: 0.5rem;
+        }
+        .page-head {
+          font-size: 0.63rem;
+        }
+      }
+      @media print {
+        .book {
+          max-width: none;
+          margin: 0;
+          padding: 0;
+        }
+        .sheet {
+          border: 0;
+          box-shadow: none;
+          padding: 0.38in 0.5in;
+          margin: 0;
+          min-height: 9.82in;
+          display: flex;
+          flex-direction: column;
+          border-radius: 0;
+          break-after: page;
+          break-inside: avoid;
+        }
+        .sheet:last-child {
+          break-after: auto;
+        }
+        .sheet h2 {
+          font-size: 27pt;
+        }
+        .page-foot {
+          margin-top: auto;
+        }
+        .caption {
+          margin-bottom: 0.72rem;
+        }
+        .page-head {
+          margin-bottom: 0.62rem;
+        }
+        .term-grid .map {
+          height: 185px;
+        }
+        .sheet figcaption {
+          font-size: 0.75rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="book">
+      <section class="sheet" id="overview">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Design overview</span>
+        </header>
+
+        <div class="covergrid">
+          <div>
+            <h1>SUDO<br />Terminal gameplay</h1>
+            <p><strong>Adapted interface specification</strong></p>
+            <p>
+              Grove’s landscape layout and keyboard-first navigation applied to
+              SUDO’s actual board, factions, commands, and response windows.
+            </p>
+            <p>
+              The mockups show the design target. The final page records the
+              current terminal for comparison.
+            </p>
+          </div>
+          <div class="demo tui">
+            <div class="box">
+              <h3>Campus · Control overlay</h3>
+              <div
+                class="map"
+                role="img"
+                aria-label="Campus topology mockup with twelve named nodes and their open links. The text beneath describes the selected node."
+              >
+                <div class="edge e0"></div>
+                <div class="edge e1"></div>
+                <div class="edge e2"></div>
+                <div class="edge e3"></div>
+                <div class="edge e4"></div>
+                <div class="edge e5"></div>
+                <div class="edge e6"></div>
+                <div class="edge e7"></div>
+                <div class="edge e8"></div>
+                <div class="edge e9"></div>
+                <div class="edge e10"></div>
+                <div class="edge e11"></div>
+                <div class="edge e12"></div>
+                <div class="edge e13"></div>
+                <div class="edge e14"></div>
+                <div class="edge e15"></div>
+                <div class="edge e16"></div>
+                <div class="edge e17"></div>
+                <div class="node at-A1 s1">
+                  <b>A1 C</b><small>Seat 1</small>
+                </div>
+                <div class="node at-A2 s1">
+                  <b>A2 S</b><small>Seat 1</small>
+                </div>
+                <div class="node at-A3 s1">
+                  <b>A3 N</b><small>Seat 1</small>
+                </div>
+                <div class="node at-B1 s1">
+                  <b>B1 N</b><small>Seat 1</small>
+                </div>
+                <div class="node at-B2 s1">
+                  <b>B2 N</b><small>Seat 1</small>
+                </div>
+                <div class="node at-B3 s1">
+                  <b>B3 C</b><small>Seat 1</small>
+                </div>
+                <div class="node at-B4 s1">
+                  <b>B4 C</b><small>Seat 1</small>
+                </div>
+                <div class="node at-C1 s1">
+                  <b>C1 S</b><small>Seat 1</small>
+                </div>
+                <div class="node at-C2 s1 selected">
+                  <b>C2 S</b><small>Seat 1</small>
+                </div>
+                <div class="node at-D1 s1">
+                  <b>D1 S</b><small>Seat 1</small>
+                </div>
+                <div class="node at-D2 s1">
+                  <b>D2 C</b><small>Seat 1</small>
+                </div>
+                <div class="node at-D3 s2">
+                  <b>D3 N</b><small>Seat 2</small>
+                </div>
+              </div>
+              <div class="board-caption">
+                Control overlay keeps the Campus graph fixed.
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="coverindex">
+          <div>
+            <a href="#map">Persistent views</a><br />Map, faction, hand,
+            players, log
+          </div>
+          <div>
+            <a href="#move">Action modes</a><br />Move, battle, build, recruit,
+            compile
+          </div>
+          <div>
+            <a href="#setup">Match lifecycle</a><br />Setup, phase change,
+            handoff, victory
+          </div>
+        </div>
+        <p class="dek">
+          <a href="../design/Grove-TUI-Design-Specification.pdf"
+            >Grove reference</a
+          >
+          · <a href="README.md">Native commands</a> ·
+          <a href="../web/DESIGN.html">Web companion spec</a>
+        </p>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>01 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="inventory">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Design overview</span>
+        </header>
+        <h2>View hierarchy</h2>
+        <p class="dek">
+          Keep the topology stable. Change the context pane as the player moves
+          from selection to resolution.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Persistent interface</th>
+              <th scope="col">Action modes</th>
+              <th scope="col">Match states</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><a href="#map">Map and control overlay</a></td>
+              <td><a href="#move">Move destination and quantity</a></td>
+              <td><a href="#setup">Configure, join, and ready</a></td>
+            </tr>
+            <tr>
+              <td><a href="#faction">Faction dashboard and hand</a></td>
+              <td><a href="#battle">Battle, Interrupts, and result</a></td>
+              <td>
+                <a href="#setup">Landmarks, draft, placement, and keep-three</a>
+              </td>
+            </tr>
+            <tr>
+              <td><a href="#log">Public players and your log</a></td>
+              <td>
+                <a href="#build">Build and recruit</a> ·
+                <a href="#compile">Compile</a>
+              </td>
+              <td>
+                <a href="#phase">End phase</a> ·
+                <a href="#handoff">Local handoff</a>
+              </td>
+            </tr>
+            <tr>
+              <td><a href="#reference">Keyboard reference</a></td>
+              <td>Faction and deck prompts share the same inspector</td>
+              <td>
+                <a href="#result">Game over</a> ·
+                <a href="#baseline">Current terminal baseline</a>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="dek">
+          Interaction flow &nbsp;
+          <strong
+            >Inspect → choose action → preview → confirm → answer any pending
+            prompt → read result</strong
+          >
+        </p>
+        <div class="caption">
+          <div>
+            <h3>Structure</h3>
+            <p>
+              Use Grove’s map and inspector above the hand and log. Full-detail
+              views retain the status header and a route back to the same map
+              selection.
+            </p>
+          </div>
+          <div>
+            <h3>Game authority</h3>
+            <p>
+              The engine owns rules, costs, phase steps, and responder. Screen
+              labels and option previews follow the seat’s read-only projection.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>02 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="map">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Persistent interface</span>
+        </header>
+        <h2>Main map</h2>
+        <p class="dek">
+          The board, selected node, actions, private hand, and recent seat log
+          share one frame.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="gamebar">
+            <span>SUDO · Campus</span><span class="scores">1 MS 0 2 IBM 0</span>
+          </div>
+          <div class="phasebar">
+            Seat 1 · Microsoft &nbsp; | &nbsp; Seat 1’s turn &nbsp; | &nbsp;
+            <strong>Run</strong>
+          </div>
+          <div class="navline">
+            <span class="on">1 Map</span><span class="">2 Faction</span
+            ><span class="">3 Hand</span><span class="">4 Players</span
+            ><span class="">5 Log</span><span class="">? Help</span>
+          </div>
+          <div class="term-grid">
+            <div class="box">
+              <h3>BOARD · TOPOLOGY</h3>
+              <div
+                class="map"
+                role="img"
+                aria-label="Campus topology mockup with twelve named nodes and their open links. The text beneath describes the selected node."
+              >
+                <div class="edge e0"></div>
+                <div class="edge e1"></div>
+                <div class="edge e2"></div>
+                <div class="edge e3"></div>
+                <div class="edge e4"></div>
+                <div class="edge e5"></div>
+                <div class="edge e6"></div>
+                <div class="edge e7"></div>
+                <div class="edge e8"></div>
+                <div class="edge e9"></div>
+                <div class="edge e10"></div>
+                <div class="edge e11"></div>
+                <div class="edge e12"></div>
+                <div class="edge e13"></div>
+                <div class="edge e14"></div>
+                <div class="edge e15"></div>
+                <div class="edge e16"></div>
+                <div class="edge e17"></div>
+                <div class="node at-A1 s1"><b>A1 C</b><small>1/0</small></div>
+                <div class="node at-A2 s1"><b>A2 S</b><small>1/0</small></div>
+                <div class="node at-A3 s1"><b>A3 N</b><small>1/0</small></div>
+                <div class="node at-B1 s1"><b>B1 N</b><small>1/0</small></div>
+                <div class="node at-B2 s1"><b>B2 N</b><small>1/0</small></div>
+                <div class="node at-B3 s1"><b>B3 C</b><small>1/0</small></div>
+                <div class="node at-B4 s1"><b>B4 C</b><small>1/0</small></div>
+                <div class="node at-C1 s1"><b>C1 S</b><small>1/0</small></div>
+                <div class="node at-C2 s1 selected">
+                  <b>C2 S</b><small>1/0</small>
+                </div>
+                <div class="node at-D1 s1"><b>D1 S</b><small>1/0</small></div>
+                <div class="node at-D2 s1"><b>D2 C</b><small>1/0</small></div>
+                <div class="node at-D3 s2"><b>D3 N</b><small>0/6</small></div>
+              </div>
+              <div class="board-caption">
+                C Compute · S Storage · N Network · counts in seat order
+              </div>
+            </div>
+            <div class="align">
+              <div class="box">
+                <h3>C2 · Storage</h3>
+                <ul class="list">
+                  <li>Seat 1 rules</li>
+                  <li>Microsoft · 1 process</li>
+                  <li>2 open service slots</li>
+                  <li>Open links · B3, B4, D3</li>
+                </ul>
+              </div>
+              <div class="box">
+                <h3>Available actions</h3>
+                <ul class="list">
+                  <li>March · Select origin and destination</li>
+                  <li>Build · Select a service</li>
+                  <li>End Run</li>
+                </ul>
+              </div>
+            </div>
+            <div class="box">
+              <h3>Your hand</h3>
+              <div class="hand">
+                <div class="card">
+                  <small>18 Network</small><strong>Process Migration</strong>
+                </div>
+                <div class="card">
+                  <small>12 Network</small><strong>Data Synchronization</strong>
+                </div>
+                <div class="card">
+                  <small>47 Compute</small><strong>Garbage Collection</strong>
+                </div>
+              </div>
+            </div>
+            <div class="box log">
+              <h3>Your log</h3>
+              <ul class="list">
+                <li>Seat 1 placed an Init license at A2.</li>
+                <li>Seat 1 entered Run.</li>
+                <li>Seat 2 drew a card.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="commandline">&gt; march C2 D3 1</div>
+          <div class="keybar">
+            <span>Tab Focus</span><span>↑↓ Browse</span><span>Enter Select</span
+            ><span>Esc Back</span><span>Help</span>
+          </div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Layout</h3>
+            <p>
+              Keep the map on the left and the selection inspector on the right.
+              Place the hand under the map and the log under the inspector,
+              matching the Grove page structure.
+            </p>
+          </div>
+          <div>
+            <h3>Map labels</h3>
+            <p>
+              Distinguish viewer, turn seat, and responder. Show ruler, seat
+              labels, node suits, and link kinds with text or shapes as well as
+              color. <a href="../design/MAPS.md">Map reference</a>.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>03 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="control">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Persistent interface</span>
+        </header>
+        <h2>Control overlay</h2>
+        <p class="dek">
+          Show the ruler without changing node positions, graph selection, or
+          available inspection.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="gamebar">
+            <span>SUDO · Campus</span><span class="scores">1 MS 0 2 IBM 0</span>
+          </div>
+          <div class="phasebar">
+            Seat 1 · Microsoft &nbsp; | &nbsp; Seat 1’s turn &nbsp; | &nbsp;
+            <strong>Run</strong>
+          </div>
+          <div class="navline">
+            <span class="on">1 Map</span><span class="">2 Faction</span
+            ><span class="">3 Hand</span><span class="">4 Players</span
+            ><span class="">5 Log</span><span class="">? Help</span>
+          </div>
+          <div class="term-grid">
+            <div class="box">
+              <h3>BOARD · CONTROL</h3>
+              <div
+                class="map"
+                role="img"
+                aria-label="Campus topology mockup with twelve named nodes and their open links. The text beneath describes the selected node."
+              >
+                <div class="edge e0"></div>
+                <div class="edge e1"></div>
+                <div class="edge e2"></div>
+                <div class="edge e3"></div>
+                <div class="edge e4"></div>
+                <div class="edge e5"></div>
+                <div class="edge e6"></div>
+                <div class="edge e7"></div>
+                <div class="edge e8"></div>
+                <div class="edge e9"></div>
+                <div class="edge e10"></div>
+                <div class="edge e11"></div>
+                <div class="edge e12"></div>
+                <div class="edge e13"></div>
+                <div class="edge e14"></div>
+                <div class="edge e15"></div>
+                <div class="edge e16"></div>
+                <div class="edge e17"></div>
+                <div class="node at-A1 s1">
+                  <b>A1 C</b><small>Seat 1</small>
+                </div>
+                <div class="node at-A2 s1">
+                  <b>A2 S</b><small>Seat 1</small>
+                </div>
+                <div class="node at-A3 s1">
+                  <b>A3 N</b><small>Seat 1</small>
+                </div>
+                <div class="node at-B1 s1">
+                  <b>B1 N</b><small>Seat 1</small>
+                </div>
+                <div class="node at-B2 s1">
+                  <b>B2 N</b><small>Seat 1</small>
+                </div>
+                <div class="node at-B3 s1">
+                  <b>B3 C</b><small>Seat 1</small>
+                </div>
+                <div class="node at-B4 s1">
+                  <b>B4 C</b><small>Seat 1</small>
+                </div>
+                <div class="node at-C1 s1">
+                  <b>C1 S</b><small>Seat 1</small>
+                </div>
+                <div class="node at-C2 s1 selected">
+                  <b>C2 S</b><small>Seat 1</small>
+                </div>
+                <div class="node at-D1 s1">
+                  <b>D1 S</b><small>Seat 1</small>
+                </div>
+                <div class="node at-D2 s1">
+                  <b>D2 C</b><small>Seat 1</small>
+                </div>
+                <div class="node at-D3 s2">
+                  <b>D3 N</b><small>Seat 2</small>
+                </div>
+              </div>
+              <div class="board-caption">
+                C Compute · S Storage · N Network · counts in seat order
+              </div>
+            </div>
+            <div class="align">
+              <div class="box">
+                <h3>Rule at C2</h3>
+                <ul class="list">
+                  <li>Seat 1 · Microsoft</li>
+                  <li>Printed suit · Storage</li>
+                  <li>
+                    Rule strength and occupants are available in node detail.
+                  </li>
+                </ul>
+              </div>
+              <div class="box">
+                <h3>Map layers</h3>
+                <ul class="list">
+                  <li>Pieces and slots</li>
+                  <li><span class="active">Rule · selected</span></li>
+                  <li>Suits and added suits</li>
+                  <li>Service capacity</li>
+                </ul>
+              </div>
+            </div>
+            <div class="box">
+              <h3>Your hand</h3>
+              <div class="hand">
+                <div class="card">
+                  <small>18 Network</small><strong>Process Migration</strong>
+                </div>
+                <div class="card">
+                  <small>12 Network</small><strong>Data Synchronization</strong>
+                </div>
+                <div class="card">
+                  <small>47 Compute</small><strong>Garbage Collection</strong>
+                </div>
+              </div>
+            </div>
+            <div class="box log">
+              <h3>Your log</h3>
+              <ul class="list">
+                <li>Seat 1 placed an Init license at A2.</li>
+                <li>Seat 1 entered Run.</li>
+                <li>Seat 2 drew a card.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="commandline">&gt; Type a command</div>
+          <div class="keybar">
+            <span>Tab Focus</span><span>↑↓ Browse</span><span>Enter Select</span
+            ><span>Esc Back</span><span>Help</span>
+          </div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Encoding</h3>
+            <p>
+              Use “Unruled” for nodes with no ruler. Show Microsoft tokens, IBM
+              priority, or an Infected Host through the authority’s rule result.
+              Label closed, backbone, and special links distinctly.
+            </p>
+          </div>
+          <div>
+            <h3>Current equivalent</h3>
+            <p>
+              Read the R-seat marker in the existing board or use
+              <code>board</code> for named details. Layer controls and
+              persistent selection belong to the adapted layout.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>04 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="move">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Action modes</span>
+        </header>
+        <h2>Move · destination and quantity</h2>
+        <p class="dek">
+          Carry the source selection forward. Preview a deterministic move
+          before submission.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="gamebar">
+            <span>SUDO · Campus</span><span class="scores">1 MS 0 2 IBM 0</span>
+          </div>
+          <div class="phasebar">
+            Seat 1 · Microsoft &nbsp; | &nbsp; Seat 1’s turn &nbsp; | &nbsp;
+            <strong>Run</strong>
+          </div>
+          <div class="navline">
+            <span class="on">1 Map</span><span class="">2 Faction</span
+            ><span class="">3 Hand</span><span class="">4 Players</span
+            ><span class="">5 Log</span><span class="">? Help</span>
+          </div>
+          <div class="term-grid">
+            <div class="box">
+              <h3>MOVE · SELECT DESTINATION</h3>
+              <div
+                class="map"
+                role="img"
+                aria-label="Campus topology mockup with twelve named nodes and their open links. The text beneath describes the selected node."
+              >
+                <div class="edge e0"></div>
+                <div class="edge e1"></div>
+                <div class="edge e2"></div>
+                <div class="edge e3"></div>
+                <div class="edge e4"></div>
+                <div class="edge e5"></div>
+                <div class="edge e6"></div>
+                <div class="edge e7"></div>
+                <div class="edge e8"></div>
+                <div class="edge e9"></div>
+                <div class="edge e10"></div>
+                <div class="edge e11"></div>
+                <div class="edge e12"></div>
+                <div class="edge e13"></div>
+                <div class="edge e14"></div>
+                <div class="edge e15"></div>
+                <div class="edge e16"></div>
+                <div class="edge e17"></div>
+                <div class="node at-A1 s1"><b>A1 C</b><small>1/0</small></div>
+                <div class="node at-A2 s1"><b>A2 S</b><small>1/0</small></div>
+                <div class="node at-A3 s1"><b>A3 N</b><small>1/0</small></div>
+                <div class="node at-B1 s1"><b>B1 N</b><small>1/0</small></div>
+                <div class="node at-B2 s1"><b>B2 N</b><small>1/0</small></div>
+                <div class="node at-B3 s1 legal">
+                  <b>B3 C</b><small>1/0</small>
+                </div>
+                <div class="node at-B4 s1 legal">
+                  <b>B4 C</b><small>1/0</small>
+                </div>
+                <div class="node at-C1 s1"><b>C1 S</b><small>1/0</small></div>
+                <div class="node at-C2 s1 selected">
+                  <b>C2 S</b><small>1/0</small>
+                </div>
+                <div class="node at-D1 s1"><b>D1 S</b><small>1/0</small></div>
+                <div class="node at-D2 s1"><b>D2 C</b><small>1/0</small></div>
+                <div class="node at-D3 s2 legal">
+                  <b>D3 N</b><small>0/6</small>
+                </div>
+              </div>
+              <div class="board-caption">
+                C Compute · S Storage · N Network · counts in seat order
+              </div>
+            </div>
+            <div class="align">
+              <div class="box">
+                <h3>March · move 1 of up to 2</h3>
+                <ul class="list">
+                  <li>Origin · C2 Storage</li>
+                  <li>Destination · D3 Network</li>
+                  <li>Open link · C2 → D3</li>
+                </ul>
+              </div>
+              <div class="box">
+                <h3>Process preview</h3>
+                <ul class="list">
+                  <li>Quantity · 1 of 1</li>
+                  <li>C2 · 1 → 0</li>
+                  <li>D3 · 0 → 1</li>
+                </ul>
+                <div class="toolbar">
+                  <span class="primary">Confirm move</span
+                  ><span class="secondary">Back</span>
+                </div>
+              </div>
+            </div>
+            <div class="box">
+              <h3>Your hand</h3>
+              <div class="hand">
+                <div class="card">
+                  <small>18 Network</small><strong>Process Migration</strong>
+                </div>
+                <div class="card">
+                  <small>12 Network</small><strong>Data Synchronization</strong>
+                </div>
+                <div class="card">
+                  <small>47 Compute</small><strong>Garbage Collection</strong>
+                </div>
+              </div>
+            </div>
+            <div class="box log">
+              <h3>Your log</h3>
+              <ul class="list">
+                <li>Seat 1 placed an Init license at A2.</li>
+                <li>Seat 1 entered Run.</li>
+                <li>Seat 2 drew a card.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="commandline">&gt; march C2 D3 1</div>
+          <div class="keybar">
+            <span>Tab Focus</span><span>↑↓ Browse</span><span>Enter Select</span
+            ><span>Esc Back</span><span>Help</span>
+          </div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Interaction</h3>
+            <p>
+              Highlight legal destinations, show the reason for a disabled route
+              when available, and preserve the origin while adjusting count.
+              Escape backs out of the local selection.
+            </p>
+          </div>
+          <div>
+            <h3>Command mapping</h3>
+            <p>
+              Microsoft uses <code>march</code>, IBM uses a Move job, and Worm
+              moves its pawn. Use <code>move</code> in phases that offer it.
+              Sync the board and log after the engine accepts the command.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>05 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="battle">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Action modes</span>
+        </header>
+        <h2>Battle · target and response</h2>
+        <p class="dek">
+          Show the selected defender, the pending window, and the seat entitled
+          to respond.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="gamebar">
+            <span>SUDO · Campus</span><span class="scores">1 MS 0 2 IBM 0</span>
+          </div>
+          <div class="phasebar">
+            Seat 2 · IBM &nbsp; | &nbsp; Seat 1’s turn &nbsp; | &nbsp;
+            <strong>Run</strong>
+          </div>
+          <div class="navline">
+            <span class="on">1 Map</span><span class="">2 Faction</span
+            ><span class="">3 Hand</span><span class="">4 Players</span
+            ><span class="">5 Log</span><span class="">? Help</span>
+          </div>
+          <div class="term-grid">
+            <div class="box">
+              <h3>BATTLE · D3</h3>
+              <div
+                class="map"
+                role="img"
+                aria-label="Campus topology mockup with twelve named nodes and their open links. The text beneath describes the selected node."
+              >
+                <div class="edge e0"></div>
+                <div class="edge e1"></div>
+                <div class="edge e2"></div>
+                <div class="edge e3"></div>
+                <div class="edge e4"></div>
+                <div class="edge e5"></div>
+                <div class="edge e6"></div>
+                <div class="edge e7"></div>
+                <div class="edge e8"></div>
+                <div class="edge e9"></div>
+                <div class="edge e10"></div>
+                <div class="edge e11"></div>
+                <div class="edge e12"></div>
+                <div class="edge e13"></div>
+                <div class="edge e14"></div>
+                <div class="edge e15"></div>
+                <div class="edge e16"></div>
+                <div class="edge e17"></div>
+                <div class="node at-A1 s1"><b>A1 C</b><small>1/0</small></div>
+                <div class="node at-A2 s1"><b>A2 S</b><small>1/0</small></div>
+                <div class="node at-A3 s1"><b>A3 N</b><small>1/0</small></div>
+                <div class="node at-B1 s1"><b>B1 N</b><small>1/0</small></div>
+                <div class="node at-B2 s1"><b>B2 N</b><small>1/0</small></div>
+                <div class="node at-B3 s1"><b>B3 C</b><small>1/0</small></div>
+                <div class="node at-B4 s1"><b>B4 C</b><small>1/0</small></div>
+                <div class="node at-C1 s1"><b>C1 S</b><small>1/0</small></div>
+                <div class="node at-C2"><b>C2 S</b><small>0/0</small></div>
+                <div class="node at-D1 s1"><b>D1 S</b><small>1/0</small></div>
+                <div class="node at-D2 s1"><b>D2 C</b><small>1/0</small></div>
+                <div class="node at-D3 s2 selected">
+                  <b>D3 N</b><small>1/6</small>
+                </div>
+              </div>
+              <div class="board-caption">
+                C Compute · S Storage · N Network · counts in seat order
+              </div>
+            </div>
+            <div class="align">
+              <div class="box">
+                <h3>Microsoft → IBM</h3>
+                <ul class="list">
+                  <li>D3 · Network</li>
+                  <li>Attacker · seat 1</li>
+                  <li>Defender · seat 2</li>
+                  <li>Window · defender Interrupt</li>
+                </ul>
+              </div>
+              <div class="box">
+                <h3>Your response</h3>
+                <ul class="list">
+                  <li>6 · Network Interrupt</li>
+                  <li>Pass</li>
+                </ul>
+                <div class="toolbar">
+                  <span class="primary">Play Interrupt</span
+                  ><span class="secondary">Pass</span>
+                </div>
+              </div>
+            </div>
+            <div class="box">
+              <h3>Your hand</h3>
+              <div class="hand">
+                <div class="card">
+                  <small>8 Root</small><strong>Firewall</strong>
+                </div>
+                <div class="card">
+                  <small>6 Network</small><strong>Network Interrupt</strong>
+                </div>
+                <div class="card">
+                  <small>26 Storage</small><strong>Data Corruption</strong>
+                </div>
+              </div>
+            </div>
+            <div class="box log">
+              <h3>Your log</h3>
+              <ul class="list">
+                <li>Seat 1 marched from C2 to D3.</li>
+                <li>Seat 1 started a battle against seat 2.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="commandline">&gt; interrupt 6</div>
+          <div class="keybar">
+            <span>Tab Focus</span><span>↑↓ Browse</span><span>Enter Select</span
+            ><span>Esc Back</span><span>Help</span>
+          </div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Target and pause</h3>
+            <p>
+              Choose a defender if enemies share the node. Use
+              <code>battle NODE [DEFENDER_SEAT]</code> or
+              <code>target SEAT COMMAND</code> on an eligible job or effect. A
+              bystander gets a waiting message.
+            </p>
+          </div>
+          <div>
+            <h3>Hidden information</h3>
+            <p>
+              Open the defender’s window even with zero matching cards. A played
+              Interrupt opens the attacker’s counter window. Keep eligibility
+              private and require explicit <code>pass</code>.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>06 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="battle-result">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Action modes</span>
+        </header>
+        <h2>Battle · result and follow-ups</h2>
+        <p class="dek">
+          Update the node from the authoritative result and keep the context for
+          any remaining choices.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="gamebar">
+            <span>SUDO · Campus</span><span class="scores">1 MS 0 2 IBM 0</span>
+          </div>
+          <div class="phasebar">
+            Seat 2 · IBM &nbsp; | &nbsp; Seat 1’s turn &nbsp; | &nbsp;
+            <strong>Run</strong>
+          </div>
+          <div class="navline">
+            <span class="on">1 Map</span><span class="">2 Faction</span
+            ><span class="">3 Hand</span><span class="">4 Players</span
+            ><span class="">5 Log</span><span class="">? Help</span>
+          </div>
+          <div class="term-grid">
+            <div class="box">
+              <h3>BATTLE RESULT · D3</h3>
+              <div
+                class="map"
+                role="img"
+                aria-label="Campus topology mockup with twelve named nodes and their open links. The text beneath describes the selected node."
+              >
+                <div class="edge e0"></div>
+                <div class="edge e1"></div>
+                <div class="edge e2"></div>
+                <div class="edge e3"></div>
+                <div class="edge e4"></div>
+                <div class="edge e5"></div>
+                <div class="edge e6"></div>
+                <div class="edge e7"></div>
+                <div class="edge e8"></div>
+                <div class="edge e9"></div>
+                <div class="edge e10"></div>
+                <div class="edge e11"></div>
+                <div class="edge e12"></div>
+                <div class="edge e13"></div>
+                <div class="edge e14"></div>
+                <div class="edge e15"></div>
+                <div class="edge e16"></div>
+                <div class="edge e17"></div>
+                <div class="node at-A1 s1"><b>A1 C</b><small>1/0</small></div>
+                <div class="node at-A2 s1"><b>A2 S</b><small>1/0</small></div>
+                <div class="node at-A3 s1"><b>A3 N</b><small>1/0</small></div>
+                <div class="node at-B1 s1"><b>B1 N</b><small>1/0</small></div>
+                <div class="node at-B2 s1"><b>B2 N</b><small>1/0</small></div>
+                <div class="node at-B3 s1"><b>B3 C</b><small>1/0</small></div>
+                <div class="node at-B4 s1"><b>B4 C</b><small>1/0</small></div>
+                <div class="node at-C1 s1"><b>C1 S</b><small>1/0</small></div>
+                <div class="node at-C2"><b>C2 S</b><small>0/0</small></div>
+                <div class="node at-D1 s1"><b>D1 S</b><small>1/0</small></div>
+                <div class="node at-D2 s1"><b>D2 C</b><small>1/0</small></div>
+                <div class="node at-D3 s2 selected">
+                  <b>D3 N</b><small>0/5</small>
+                </div>
+              </div>
+              <div class="board-caption">
+                C Compute · S Storage · N Network · counts in seat order
+              </div>
+            </div>
+            <div class="align">
+              <div class="box">
+                <h3>Resolved roll</h3>
+                <ul class="list">
+                  <li>Attacker 2 · Defender 1</li>
+                  <li>Seat 1 lost 1 process</li>
+                  <li>Seat 2 lost 1 process</li>
+                </ul>
+              </div>
+              <div class="box">
+                <h3>Continue</h3>
+                <ul class="list">
+                  <li>D3 · IBM still rules</li>
+                  <li>
+                    System Restore available to Microsoft when prompted by the
+                    rules.
+                  </li>
+                  <li>Review dice and losses in your log.</li>
+                </ul>
+              </div>
+            </div>
+            <div class="box">
+              <h3>Your hand</h3>
+              <div class="hand">
+                <div class="card">
+                  <small>8 Root</small><strong>Firewall</strong>
+                </div>
+                <div class="card">
+                  <small>6 Network</small><strong>Network Interrupt</strong>
+                </div>
+                <div class="card">
+                  <small>26 Storage</small><strong>Data Corruption</strong>
+                </div>
+              </div>
+            </div>
+            <div class="box log">
+              <h3>Your log</h3>
+              <ul class="list">
+                <li>Seat 2 passed the Interrupt window.</li>
+                <li>Battle result · both sides lost one process.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="commandline">&gt; log</div>
+          <div class="keybar">
+            <span>Tab Focus</span><span>↑↓ Browse</span><span>Enter Select</span
+            ><span>Esc Back</span><span>Help</span>
+          </div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Sequencing</h3>
+            <p>
+              When a decision is pending, use the supplied responder and legal
+              choices. Surface before- and after-roll effects, casualty
+              selection, Worm damage, Storage Hub, Copyleft, and System Restore
+              as the engine offers them.
+            </p>
+          </div>
+          <div>
+            <h3>Current equivalent</h3>
+            <p>
+              The terminal can return to the match frame as soon as an action
+              finishes. Use <code>log</code> to expand clipped board-side
+              entries. <a href="../design/LAW.md#law-64">Battle rules</a>.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>07 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="build">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Action modes</span>
+        </header>
+        <h2>Build and recruit</h2>
+        <p class="dek">
+          Keep placement and inventory visible together. Use each faction’s
+          actual action and payment model.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="gamebar">
+            <span>SUDO · Campus</span><span class="scores">1 MS 0 2 IBM 0</span>
+          </div>
+          <div class="phasebar">
+            Seat 1 · Microsoft &nbsp; | &nbsp; Seat 1’s turn &nbsp; | &nbsp;
+            <strong>Run</strong>
+          </div>
+          <div class="navline">
+            <span class="on">1 Map</span><span class="">2 Faction</span
+            ><span class="">3 Hand</span><span class="">4 Players</span
+            ><span class="">5 Log</span><span class="">? Help</span>
+          </div>
+          <div class="term-grid">
+            <div class="box">
+              <h3>BUILD · SELECT SITE</h3>
+              <div
+                class="map"
+                role="img"
+                aria-label="Campus topology mockup with twelve named nodes and their open links. The text beneath describes the selected node."
+              >
+                <div class="edge e0"></div>
+                <div class="edge e1"></div>
+                <div class="edge e2"></div>
+                <div class="edge e3"></div>
+                <div class="edge e4"></div>
+                <div class="edge e5"></div>
+                <div class="edge e6"></div>
+                <div class="edge e7"></div>
+                <div class="edge e8"></div>
+                <div class="edge e9"></div>
+                <div class="edge e10"></div>
+                <div class="edge e11"></div>
+                <div class="edge e12"></div>
+                <div class="edge e13"></div>
+                <div class="edge e14"></div>
+                <div class="edge e15"></div>
+                <div class="edge e16"></div>
+                <div class="edge e17"></div>
+                <div class="node at-A1 s1"><b>A1 C</b><small>1/0</small></div>
+                <div class="node at-A2 s1 selected">
+                  <b>A2 S</b><small>1/0</small>
+                </div>
+                <div class="node at-A3 s1 legal">
+                  <b>A3 N</b><small>1/0</small>
+                </div>
+                <div class="node at-B1 s1 legal">
+                  <b>B1 N</b><small>1/0</small>
+                </div>
+                <div class="node at-B2 s1"><b>B2 N</b><small>1/0</small></div>
+                <div class="node at-B3 s1"><b>B3 C</b><small>1/0</small></div>
+                <div class="node at-B4 s1"><b>B4 C</b><small>1/0</small></div>
+                <div class="node at-C1 s1"><b>C1 S</b><small>1/0</small></div>
+                <div class="node at-C2 s1 legal">
+                  <b>C2 S</b><small>1/0</small>
+                </div>
+                <div class="node at-D1 s1"><b>D1 S</b><small>1/0</small></div>
+                <div class="node at-D2 s1"><b>D2 C</b><small>1/0</small></div>
+                <div class="node at-D3 s2"><b>D3 N</b><small>0/6</small></div>
+              </div>
+              <div class="board-caption">
+                C Compute · S Storage · N Network · counts in seat order
+              </div>
+            </div>
+            <div class="align">
+              <div class="box">
+                <h3>A2 · Storage</h3>
+                <ul class="list">
+                  <li>Seat 1 rules</li>
+                  <li>1 open slot</li>
+                  <li>License Server already present</li>
+                </ul>
+              </div>
+              <div class="box">
+                <h3>Build a License Server</h3>
+                <ul class="list">
+                  <li>Payment · 1 license from A2</li>
+                  <li>Preview · occupy one service slot</li>
+                </ul>
+                <div class="toolbar">
+                  <span class="primary">Confirm placement</span
+                  ><span class="secondary">Back</span>
+                </div>
+              </div>
+            </div>
+            <div class="box">
+              <h3>Your hand</h3>
+              <div class="hand">
+                <div class="card">
+                  <small>18 Network</small><strong>Process Migration</strong>
+                </div>
+                <div class="card">
+                  <small>12 Network</small><strong>Data Synchronization</strong>
+                </div>
+                <div class="card">
+                  <small>47 Compute</small><strong>Garbage Collection</strong>
+                </div>
+              </div>
+            </div>
+            <div class="box log">
+              <h3>Your log</h3>
+              <ul class="list">
+                <li>Seat 1 placed an Init license at A2.</li>
+                <li>Seat 1 entered Run.</li>
+                <li>Seat 2 drew a card.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="commandline">&gt; build license A2 A2</div>
+          <div class="keybar">
+            <span>Tab Focus</span><span>↑↓ Browse</span><span>Enter Select</span
+            ><span>Esc Back</span><span>Help</span>
+          </div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Build</h3>
+            <p>
+              Show remaining supply, available slots, and the license payment
+              path for Microsoft. IBM’s Build job uses its job queue and
+              Mainframe rules.
+            </p>
+          </div>
+          <div>
+            <h3>Recruit</h3>
+            <p>
+              Microsoft uses Roll Out. IBM runs Recruit jobs. GNU recruits at a
+              Distribution. Virus replicates through a revealed card. Show
+              quantity only when the current action offers a choice.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>08 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="faction">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Persistent interface</span>
+        </header>
+        <h2>Faction board</h2>
+        <p class="dek">
+          Use one frame for different faction inventories and turn sequences.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="gamebar">
+            <span>SUDO · Campus</span><span class="scores">1 MS 0 2 IBM 0</span>
+          </div>
+          <div class="phasebar">
+            Seat 1 · Microsoft &nbsp; | &nbsp; Seat 1’s turn &nbsp; | &nbsp;
+            <strong>Run</strong>
+          </div>
+          <div class="navline">
+            <span class="">1 Map</span><span class="on">2 Faction</span
+            ><span class="">3 Hand</span><span class="">4 Players</span
+            ><span class="">5 Log</span><span class="">? Help</span>
+          </div>
+          <div class="single">
+            <div class="term-rows">
+              <div class="box">
+                <h3>Microsoft · Current faction</h3>
+                <ul class="list">
+                  <li>Process reserve · 14</li>
+                  <li>License supply · 7</li>
+                  <li>License Servers · 5 in supply</li>
+                  <li>Windows Updates · 5 in supply</li>
+                </ul>
+              </div>
+              <div class="box">
+                <h3>Turn sequence</h3>
+                <ul class="list">
+                  <li>Init · place licenses</li>
+                  <li>Run · compile and spend actions</li>
+                  <li>Sync · draw and trim hand</li>
+                </ul>
+              </div>
+              <div class="box">
+                <h3>Abilities</h3>
+                <ul class="list">
+                  <li>March · compound movement</li>
+                  <li>Run as Administrator · spend Root</li>
+                  <li>System Restore · matching payment when prompted</li>
+                </ul>
+              </div>
+              <div class="box">
+                <h3>Related views</h3>
+                <ul class="list">
+                  <li>Board · HQ and service sites</li>
+                  <li>Hand · available payments</li>
+                  <li>Log · recorded actions and responses</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="commandline">&gt; view</div>
+          <div class="keybar">
+            <span>Tab Focus</span><span>↑↓ Browse</span><span>Enter Select</span
+            ><span>Esc Back</span><span>Help</span>
+          </div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Other dashboards</h3>
+            <p>
+              IBM shows Operator and jobs. GNU shows Adoption, Distributions,
+              Maintainers, and its private Repo. Worm shows modules, profile,
+              Trust, and Subroutines. Virus shows Target Suit, Samples, hosts,
+              and the shared Virus Log.
+            </p>
+          </div>
+          <div>
+            <h3>Current equivalent</h3>
+            <p>
+              Use <code>view</code> for reserves, faction state, and prompts,
+              <code>jobs</code> for IBM, and <code>market</code> for modules and
+              Worm Subroutines.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>09 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="compile">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Persistent interface and action mode</span>
+        </header>
+        <h2>Private hand and compile</h2>
+        <p class="dek">
+          Inspect the card, match its suit requirement to ready pieces, and
+          preview the output.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="gamebar">
+            <span>SUDO · Campus</span><span class="scores">1 MS 0 2 IBM 0</span>
+          </div>
+          <div class="phasebar">
+            Seat 2 · IBM &nbsp; | &nbsp; Seat 2’s turn &nbsp; | &nbsp;
+            <strong>Run</strong>
+          </div>
+          <div class="navline">
+            <span class="">1 Map</span><span class="">2 Faction</span
+            ><span class="on">3 Hand</span><span class="">4 Players</span
+            ><span class="">5 Log</span><span class="">? Help</span>
+          </div>
+          <div class="single">
+            <div class="box">
+              <h3>Your hand · 3</h3>
+              <div class="hand">
+                <div class="card">
+                  <small>8 Root</small><strong>Firewall</strong>
+                </div>
+                <div class="card">
+                  <small>6 Network</small><strong>Network Interrupt</strong>
+                </div>
+                <div class="card">
+                  <small>26 Storage</small><strong>Data Corruption</strong>
+                </div>
+              </div>
+            </div>
+            <div class="term-rows">
+              <div class="box">
+                <h3>Compile Firewall</h3>
+                <ul class="list">
+                  <li>Effect · Firewall</li>
+                  <li>Cost · 1 Compute</li>
+                  <li>Selected piece · ready Mainframe at D2</li>
+                </ul>
+                <div class="toolbar">
+                  <span class="primary">Compile Firewall</span
+                  ><span class="secondary">Back</span>
+                </div>
+              </div>
+              <div class="box">
+                <h3>Card actions</h3>
+                <ul class="list">
+                  <li>Play a matching Interrupt when prompted</li>
+                  <li>Spend a card for its suit when offered</li>
+                  <li>Choose a compile card and its required pieces</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="commandline">&gt; compile 8 D2</div>
+          <div class="keybar">
+            <span>Tab Focus</span><span>↑↓ Browse</span><span>Enter Select</span
+            ><span>Esc Back</span><span>Help</span>
+          </div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Private data</h3>
+            <p>
+              Show identities and payments only to authorized seats. Public card
+              areas remain inspectable. Keep the card selection in local
+              interface state until submission.
+            </p>
+          </div>
+          <div>
+            <h3>Authoritative costs</h3>
+            <p>
+              Show remaining module supply, effect requirements, and any extra
+              target or trade. The engine validates selected services, adoption,
+              hosts, or Worm inventory as appropriate.
+              <a href="../design/DECKS.md">Card costs and effects</a>.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>10 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="log">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Persistent interface</span>
+        </header>
+        <h2>Public players and your log</h2>
+        <p class="dek">
+          Use public standings for planning and a seat-specific transcript for
+          traceability.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="gamebar">
+            <span>SUDO · Campus</span
+            ><span class="scores">1 MS 12 2 IBM 9 3 GNU 5 4 Virus 7</span>
+          </div>
+          <div class="phasebar">
+            Seat 2 · IBM &nbsp; | &nbsp; Seat 4’s turn &nbsp; | &nbsp;
+            <strong>Run</strong>
+          </div>
+          <div class="navline">
+            <span class="">1 Map</span><span class="">2 Faction</span
+            ><span class="">3 Hand</span><span class="">4 Players</span
+            ><span class="on">5 Log</span><span class="">? Help</span>
+          </div>
+          <div class="single">
+            <div class="term-rows">
+              <div class="box">
+                <h3>Public standings</h3>
+                <ul class="list">
+                  <li>1 · Microsoft · 12 points · 3 cards</li>
+                  <li>2 · IBM · 9 points · 4 cards</li>
+                  <li>3 · GNU · 5 points · 3 cards</li>
+                  <li>4 · Virus · 7 points · 4 cards</li>
+                </ul>
+              </div>
+              <div class="box">
+                <h3>Your log · seat 2</h3>
+                <ul class="list">
+                  <li>Seat 1 drew a card.</li>
+                  <li>Seat 2 drew Firewall (Root).</li>
+                  <li>Seat 3 placed Adoption at B3.</li>
+                  <li>Seat 4 advanced to Run.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="commandline">&gt; log</div>
+          <div class="keybar">
+            <span>Tab Focus</span><span>↑↓ Browse</span><span>Enter Select</span
+            ><span>Esc Back</span><span>Help</span>
+          </div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Visibility</h3>
+            <p>
+              Show public point totals and counts. Draw events can appear for
+              every seat with the card identity redacted for viewers without
+              access. Some private events are visible only to the entitled
+              seats.
+            </p>
+          </div>
+          <div>
+            <h3>History controls</h3>
+            <p>
+              A log browser is read-only. Local <code>undo</code> and
+              <code>redo</code> change the authority’s history cursor. Undo
+              followed by the same action reproduces the result. A recorded
+              connected match disables history controls.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>11 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="setup">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Match states</span>
+        </header>
+        <h2>Game setup and lobby</h2>
+        <p class="dek">
+          Configure the match once. Keep shared settings and independent seat
+          readiness visible.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="gamebar">
+            <span>SUDO · Match setup</span
+            ><span class="scores">1 MS 0 2 IBM 0</span>
+          </div>
+          <div class="phasebar">
+            Seat 1 · Microsoft &nbsp; | &nbsp; Seat 1’s turn &nbsp; | &nbsp;
+            <strong>Setup</strong>
+          </div>
+          <div class="navline">
+            <span class="on">1 Map</span><span class="">2 Faction</span
+            ><span class="">3 Hand</span><span class="">4 Players</span
+            ><span class="">5 Log</span><span class="">? Help</span>
+          </div>
+          <div class="single">
+            <div class="term-rows">
+              <div class="box">
+                <h3>Match configuration</h3>
+                <ul class="list">
+                  <li>Players · 4</li>
+                  <li>Map · Campus</li>
+                  <li>Rules · Standard</li>
+                  <li>Deck · Base</li>
+                  <li>Lineup · Microsoft / IBM / GNU / Virus</li>
+                  <li>Reach · 22, recommended 21+</li>
+                </ul>
+              </div>
+              <div class="box">
+                <h3>Hosted seats</h3>
+                <ul class="list">
+                  <li>Seat 1 · Microsoft · Ready</li>
+                  <li>Seat 2 · IBM · Ready</li>
+                  <li>Seat 3 · GNU · Connected</li>
+                  <li>Seat 4 · Virus · Open</li>
+                </ul>
+                <div class="toolbar"><span class="primary">Ready</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="commandline">&gt; ready</div>
+          <div class="keybar">
+            <span>Tab Focus</span><span>↑↓ Browse</span><span>Enter Select</span
+            ><span>Esc Back</span><span>Help</span>
+          </div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Configuration</h3>
+            <p>
+              Use <code>setup</code> or <code>serve-setup PORT</code>. The host
+              sets seats, faction assignments or eligible draft pool, map, deck,
+              seed, and landmarks. The seed sets seating and random choices.
+            </p>
+          </div>
+          <div>
+            <h3>Setup panels</h3>
+            <p>
+              Show the active setup seat. With Advanced drafting at three or
+              four seats, show the draft pool, locked cards, Worm profile, and
+              immediate placement. In keep-three, show each seat its own five
+              cards and share readiness.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>12 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="phase">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Match states</span>
+        </header>
+        <h2>End-phase confirmation</h2>
+        <p class="dek">
+          Keep the board visible while confirming a meaningful loss of unused
+          actions.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="gamebar">
+            <span>SUDO · Campus</span><span class="scores">1 MS 0 2 IBM 0</span>
+          </div>
+          <div class="phasebar">
+            Seat 1 · Microsoft &nbsp; | &nbsp; Seat 1’s turn &nbsp; | &nbsp;
+            <strong>Run</strong>
+          </div>
+          <div class="navline">
+            <span class="on">1 Map</span><span class="">2 Faction</span
+            ><span class="">3 Hand</span><span class="">4 Players</span
+            ><span class="">5 Log</span><span class="">? Help</span>
+          </div>
+          <div class="term-grid">
+            <div class="box">
+              <h3>BOARD · END RUN</h3>
+              <div
+                class="map"
+                role="img"
+                aria-label="Campus topology mockup with twelve named nodes and their open links. The text beneath describes the selected node."
+              >
+                <div class="edge e0"></div>
+                <div class="edge e1"></div>
+                <div class="edge e2"></div>
+                <div class="edge e3"></div>
+                <div class="edge e4"></div>
+                <div class="edge e5"></div>
+                <div class="edge e6"></div>
+                <div class="edge e7"></div>
+                <div class="edge e8"></div>
+                <div class="edge e9"></div>
+                <div class="edge e10"></div>
+                <div class="edge e11"></div>
+                <div class="edge e12"></div>
+                <div class="edge e13"></div>
+                <div class="edge e14"></div>
+                <div class="edge e15"></div>
+                <div class="edge e16"></div>
+                <div class="edge e17"></div>
+                <div class="node at-A1 s1"><b>A1 C</b><small>1/0</small></div>
+                <div class="node at-A2 s1 selected">
+                  <b>A2 S</b><small>1/0</small>
+                </div>
+                <div class="node at-A3 s1"><b>A3 N</b><small>1/0</small></div>
+                <div class="node at-B1 s1"><b>B1 N</b><small>1/0</small></div>
+                <div class="node at-B2 s1"><b>B2 N</b><small>1/0</small></div>
+                <div class="node at-B3 s1"><b>B3 C</b><small>1/0</small></div>
+                <div class="node at-B4 s1"><b>B4 C</b><small>1/0</small></div>
+                <div class="node at-C1 s1"><b>C1 S</b><small>1/0</small></div>
+                <div class="node at-C2 s1"><b>C2 S</b><small>1/0</small></div>
+                <div class="node at-D1 s1"><b>D1 S</b><small>1/0</small></div>
+                <div class="node at-D2 s1"><b>D2 C</b><small>1/0</small></div>
+                <div class="node at-D3 s2"><b>D3 N</b><small>0/6</small></div>
+              </div>
+              <div class="board-caption">
+                C Compute · S Storage · N Network · counts in seat order
+              </div>
+            </div>
+            <div class="align">
+              <div class="box">
+                <h3>A2 · Storage</h3>
+                <ul class="list">
+                  <li>Seat 1 rules</li>
+                  <li>1 open slot</li>
+                  <li>License Server present</li>
+                </ul>
+              </div>
+              <div class="box">
+                <h3>Finish Run?</h3>
+                <ul class="list">
+                  <li>Microsoft · 1 action remaining</li>
+                  <li>Next step · Sync</li>
+                  <li>Finish the phase to continue</li>
+                </ul>
+                <div class="toolbar">
+                  <span class="primary">Finish Run</span
+                  ><span class="secondary">Back</span>
+                </div>
+              </div>
+            </div>
+            <div class="box">
+              <h3>Your hand</h3>
+              <div class="hand">
+                <div class="card">
+                  <small>18 Network</small><strong>Process Migration</strong>
+                </div>
+                <div class="card">
+                  <small>12 Network</small><strong>Data Synchronization</strong>
+                </div>
+                <div class="card">
+                  <small>47 Compute</small><strong>Garbage Collection</strong>
+                </div>
+              </div>
+            </div>
+            <div class="box log">
+              <h3>Your log</h3>
+              <ul class="list">
+                <li>Seat 1 placed an Init license at A2.</li>
+                <li>Seat 1 entered Run.</li>
+                <li>Seat 2 drew a card.</li>
+              </ul>
+            </div>
+          </div>
+          <div class="commandline">&gt; end</div>
+          <div class="keybar">
+            <span>Tab Focus</span><span>↑↓ Browse</span><span>Enter Select</span
+            ><span>Esc Back</span><span>Help</span>
+          </div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Confirmation</h3>
+            <p>
+              Use the right pane to show what the player gives up and what comes
+              next. Escape restores the regular action panel. A mandatory
+              response keeps its own separate command.
+            </p>
+          </div>
+          <div>
+            <h3>Current equivalent</h3>
+            <p>
+              The existing <code>end</code> command submits directly after
+              Enter. It can advance a substep such as starting IBM jobs or
+              drawing in Sync.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>13 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="handoff">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Match states</span>
+        </header>
+        <h2>Pass terminal</h2>
+        <p class="dek">
+          A dedicated local hot-seat screen gates the next private view.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="horizontal" style="min-height: 295px">
+            <div class="box">
+              <small>PRIVATE SCREEN</small>
+              <h3>Pass terminal to seat 2 · IBM</h3>
+              <p>Confirm when ready to reveal the private view.</p>
+              <div class="toolbar" style="justify-content: center">
+                <span class="primary">Enter · Reveal seat 2</span>
+              </div>
+            </div>
+          </div>
+          <div class="keybar">LOCAL HOT-SEAT</div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Privacy gate</h3>
+            <p>
+              Clear the old hand, seat log, and action hints before showing the
+              handoff. Reveal the next seat only after confirmation. Apply the
+              same gate when handing off for a response during another seat’s
+              turn.
+            </p>
+          </div>
+          <div>
+            <h3>Current equivalent</h3>
+            <p>
+              The current <code>seat N</code> command switches immediately. Use
+              separate <code>connect-tui</code> processes for private play.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>14 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="result">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Match states</span>
+        </header>
+        <h2>Game over</h2>
+        <p class="dek">
+          Give the result its own screen with a direct route back to the seat’s
+          log.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="single" style="padding: 1rem">
+            <small>MATCH COMPLETE · CAMPUS</small>
+            <h3 class="active" style="font-size: 1.5rem">
+              Microsoft wins by Network Monopoly
+            </h3>
+            <ul class="list">
+              <li>Seat 1 · Microsoft · Score marker removed</li>
+              <li>Seat 2 · IBM · 18 points</li>
+              <li>Seat 3 · GNU · 11 points</li>
+              <li>Seat 4 · Worm · Shares the victory</li>
+            </ul>
+            <div class="toolbar">
+              <span class="primary">Review your log</span
+              ><span class="secondary">New match</span>
+            </div>
+          </div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Result hierarchy</h3>
+            <p>
+              Lead with winner and method. Preserve individual standings,
+              removed markers, and coalition status. Keep board inspection and
+              the viewer’s log available.
+            </p>
+          </div>
+          <div>
+            <h3>Current equivalent</h3>
+            <p>
+              The match remains on the board with a winner in the header and
+              “Match complete” in the command panel. <code>view</code> and
+              <code>log</code> expand the result context.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>15 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="reference">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Persistent interface</span>
+        </header>
+        <h2>Keyboard and command reference</h2>
+        <p class="dek">
+          Grove-style shortcuts are an interaction target. Existing typed
+          commands remain the bridge to the game.
+        </p>
+        <div class="demo tui">
+          <div class="windowline">
+            <span><b>● ● ●</b> sudo_game</span><span>DESIGN MOCKUP</span>
+          </div>
+          <div class="gamebar">
+            <span>SUDO · Campus</span><span class="scores">1 MS 0 2 IBM 0</span>
+          </div>
+          <div class="phasebar">
+            Seat 1 · Microsoft &nbsp; | &nbsp; Seat 1’s turn &nbsp; | &nbsp;
+            <strong>Run</strong>
+          </div>
+          <div class="navline">
+            <span class="">1 Map</span><span class="">2 Faction</span
+            ><span class="">3 Hand</span><span class="">4 Players</span
+            ><span class="">5 Log</span><span class="on">? Help</span>
+          </div>
+          <div class="single">
+            <div class="term-rows">
+              <div class="box">
+                <h3>Adapted navigation</h3>
+                <ul class="list">
+                  <li>Tab / Shift+Tab · focus panels</li>
+                  <li>Arrow keys · browse nodes or options</li>
+                  <li>Enter · select or confirm</li>
+                  <li>Escape · back or cancel an unsubmitted choice</li>
+                  <li>1–5 · open views when command input is unfocused</li>
+                </ul>
+              </div>
+              <div class="box">
+                <h3>Commands today</h3>
+                <ul class="list">
+                  <li>Enter on blank input · refresh</li>
+                  <li>view / board / log · inspect</li>
+                  <li>market / jobs / discard-pile · details</li>
+                  <li>pass / end · authority commands</li>
+                  <li>help / quit · reference or exit</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="commandline">&gt; help</div>
+          <div class="keybar">
+            <span>Tab Focus</span><span>↑↓ Browse</span><span>Enter Select</span
+            ><span>Esc Back</span><span>Help</span>
+          </div>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Focus and compact terminals</h3>
+            <p>
+              Retain a visible command prompt. Show the board as a plain node
+              list when column width is limited. Prioritize the responder and
+              action controls, then stack recent log and private hand.
+            </p>
+          </div>
+          <div>
+            <h3>Design acceptance</h3>
+            <p>
+              At narrow and wide widths, verify keyboard-only setup, a move, a
+              private battle response, return from Help, and reconnect to a
+              pending response. Compare each transition against the current
+              command flow.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>16 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="baseline">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Current implementation</span>
+        </header>
+        <h2>Current TUI · private battle response</h2>
+        <p class="dek">
+          Native capture from a synthetic two-seat Campus game. Seat 1 is taking
+          its turn and seat 2 is answering.
+        </p>
+        <figure>
+          <div
+            class="prewrap"
+            tabindex="0"
+            aria-label="Actual TUI output with terminal escape sequences removed."
+          >
+            <pre>
+SUDO  |  Seat 2  |  Turn 1  |  Score 0/0  |  Rev 5  |  Run
+BOARD  (processes by seat)                 | LOG  (your seat)
+A1 C 1/0  B1       HQ     R1 A2 B1 B2      | Seat 1 drew a card.
+A2 S 1/0  L1 .        $1  R1 A1 A3 B3      | Seat 2 drew Firewall (Root).
+A3 N 1/0  .               R1 A2 B3 B4      | Seat 2 drew Network Interrupt (Network).
+B1 N 1/0  W1 .            R1 A1 D1         | Seat 2 drew Data Corruption (Storage).
+B2 N 1/0  H  .            R1 A1 B3 D1      | Microsoft set up HQ at A1.
+B3 C 1/0  H  .            R1 A2 A3 B2 C1 C2 | IBM set up a Mainframe at D3 with the compiler oper...
+B4 C 1/0  .  .            R1 A3 C2         | Seat 1 began a turn.
+C1 S 1/0  H  .  .         R1 B3 D2 D3      | Seat 1 entered Init.
+C2 S 0/0  .  .            B3 B4 D3         | Microsoft placed 1 Init license(s) at A2.
+D1 S 1/0  .  .            R1 B1 B2 D2      | Seat 1 entered Run.
+D2 C 1/0  H  .            R1 C1 D1 D3      | Seat 1 moved 1 process from C2 to D3.
+D3 N 1/6  M2              R2 C1 C2 D2      | Seat 1 started a battle at D3 against seat 2.
+B Build  M Mainframe  L License  W Update  H Host  * Used  R1–R2 Rule
+HAND (3)
+8 Firewall  |  6 Network Interrupt  |  26 Data Corruption  |
+COMMANDS
+Battle at D3  |  pass  |  interrupt CARD_ID
+view  board  log  market  jobs  help  quit  undo  |  Enter refreshes
+seat 1-2 to switch  |  &gt;</pre
+            >
+          </div>
+          <figcaption>
+            Actual TUI output with terminal escape sequences removed.
+          </figcaption>
+        </figure>
+        <div class="caption">
+          <div>
+            <h3>Current layout</h3>
+            <p>
+              The alternating screen shows the status line, node rows with a
+              recent seat log, the current hand, a command panel, and the line
+              prompt. Lines clip to terminal width. Use <code>board</code> or
+              <code>log</code> for full detail.
+            </p>
+          </div>
+          <div>
+            <h3>Current navigation</h3>
+            <p>
+              Enter refreshes the current seat. Typed detail commands
+              temporarily replace the match view. Press Enter to return. In
+              local play <code>seat N</code> switches immediately.
+              <a href="src/terminal/tui.cpp">Current TUI source</a>.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>17 / 18</span>
+        </footer>
+      </section>
+      <section class="sheet" id="launch">
+        <header class="page-head">
+          <span>SUDO · Terminal interface specification</span
+          ><span>Current implementation</span>
+        </header>
+        <h2>Current TUI · launch and verify</h2>
+        <p class="dek">
+          Use the native Conan build from game/. Each connected process receives
+          its assigned seat’s view.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Situation</th>
+              <th scope="col">Command or behavior</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Configure a local match</td>
+              <td>
+                <code>sudo_game setup [SEED]</code>, then
+                <code>players 4</code>, choose settings, and enter
+                <code>start</code>.
+              </td>
+            </tr>
+            <tr>
+              <td>Host a saved match</td>
+              <td>
+                <code>sudo_game --record MATCH.sudo serve-setup 7777 42</code>.
+                Configure the match and enter <code>start</code>.
+              </td>
+            </tr>
+            <tr>
+              <td>Join as separate seats</td>
+              <td>
+                Open one <code>sudo_game connect-tui 7777</code> process per
+                seat on the same machine. Enter its seat code, then
+                <code>ready</code> in the lobby. Enter refreshes the clients
+                when everyone is ready.
+              </td>
+            </tr>
+            <tr>
+              <td>Resume after disconnect</td>
+              <td>
+                Use the same saved record and seat code. The saved revision can
+                include an unresolved Interrupt, counter, or setup choice.
+              </td>
+            </tr>
+            <tr>
+              <td>History and result</td>
+              <td>
+                Local play can undo or redo. A non-recorded server grants that
+                control to seat 1. A recorded connected match offers inspection
+                and a seat-specific log.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div style="margin-top: 0.65rem">
+          <figure>
+            <div
+              class="prewrap"
+              tabindex="0"
+              aria-label="Actual four-seat Network Monopoly result, excerpt."
+            >
+              <pre>
+SUDO  |  Seat 1  |  Turn 1  |  Score -/0/0/0  |  Rev 96  |  Seat 1 won.  |  Worm F1  |  Virus Com...
+BOARD  (processes by seat)                 | LOG  (your seat)
+COMMANDS
+Match complete.
+view  board  log  market  jobs  help  quit  undo  |  Enter refreshes
+seat 1-4 to switch  |  &gt;</pre
+              >
+            </div>
+            <figcaption>
+              Actual four-seat Network Monopoly result, excerpt.
+            </figcaption>
+          </figure>
+        </div>
+        <div class="caption">
+          <div>
+            <h3>Verification</h3>
+            <p>
+              Replay the Campus victory and follow the four-seat persistence
+              fixture to verify current readiness, private hand selection, and
+              reconnects.
+              <a href="tests/terminal_victory.py">Terminal victory fixture</a> ·
+              <a href="tests/persistent_match.py">Persistence fixture</a>.
+            </p>
+          </div>
+          <div>
+            <h3>Scope of the mockups</h3>
+            <p>
+              Interactive tabs, graphical overlays, action previews, and the
+              handoff gate describe the adapted TUI. The native captures
+              document the currently shipped interaction.
+              <a href="../web/DESIGN.html">Web companion spec</a>.
+            </p>
+          </div>
+        </div>
+        <footer class="page-foot">
+          <span
+            ><a href="#inventory">View hierarchy</a> &nbsp; · &nbsp; SUDO /
+            TUI</span
+          ><span>18 / 18</span>
+        </footer>
+      </section>
+    </main>
+  </body>
+</html>

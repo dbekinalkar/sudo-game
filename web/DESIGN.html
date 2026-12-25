@@ -1,0 +1,1257 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SUDO web interface specification</title>
+    <style>
+      :root {
+        font-family: system-ui, sans-serif;
+        color: #1c2a2c;
+        background: #e7ebe9;
+        line-height: 1.55;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      p + p {
+        margin-top: 0.65em;
+      }
+      a {
+        color: #006250;
+        text-underline-offset: 0.18em;
+      }
+      a:focus-visible {
+        outline: 2px solid #a04e25;
+        outline-offset: 3px;
+      }
+      code,
+      pre,
+      .mono {
+        font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
+      }
+      code {
+        overflow-wrap: anywhere;
+      }
+      figure {
+        margin: 0;
+      }
+      figcaption {
+        margin-top: 0.6rem;
+        color: #405454;
+        font-size: 0.86rem;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.92rem;
+      }
+      th,
+      td {
+        padding: 0.55rem 0.7rem;
+        text-align: left;
+        vertical-align: top;
+        border-bottom: 1px solid #c8d6d2;
+      }
+      th {
+        color: #135c53;
+      }
+      ul,
+      ol {
+        margin: 0.4rem 0;
+        padding-left: 1.35rem;
+      }
+      li + li {
+        margin-top: 0.35rem;
+      }
+      .prewrap {
+        overflow-x: auto;
+        border-radius: 6px;
+      }
+      .prewrap pre {
+        padding: 1rem;
+        margin: 0;
+        width: max-content;
+        min-width: 100%;
+        color: #dbe9e2;
+        background: #131d20;
+        font-size: 0.77rem;
+      }
+      .demo {
+        --frame: #18272c;
+        --tile: #22363c;
+        --line: #39545a;
+        --text: #e6efec;
+        --muted: #a9bfbe;
+        --accent: #8ce4c3;
+        --warm: #f4c184;
+        color: var(--text);
+        background: #131f23;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+        font-size: 0.83rem;
+      }
+      .demo h3 {
+        font-size: 1rem;
+        line-height: 1.3;
+      }
+      .demo strong {
+        color: #f2f8f5;
+      }
+      .demo small {
+        color: var(--muted);
+      }
+      .demo .split {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 0.7rem;
+      }
+      .demo .chip {
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 0.22rem 0.45rem;
+        display: inline-block;
+        color: var(--muted);
+      }
+      .demo .chip.on {
+        color: var(--accent);
+        border-color: #69a995;
+      }
+      .demo .primary {
+        display: inline-block;
+        background: var(--accent);
+        color: #11221c;
+        padding: 0.38rem 0.65rem;
+        border-radius: 4px;
+        font-weight: 750;
+      }
+      .demo .secondary {
+        display: inline-block;
+        padding: 0.36rem 0.62rem;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        color: var(--text);
+      }
+      .demo .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        flex-wrap: wrap;
+        margin-top: 0.65rem;
+      }
+      .demo .box {
+        padding: 0.72rem 0.8rem;
+        border: 1px solid var(--line);
+        background: var(--frame);
+        border-radius: 5px;
+      }
+      .demo .box h3 + *,
+      .demo .box p + * {
+        margin-top: 0.34rem;
+      }
+      .demo .muted {
+        color: var(--muted);
+      }
+      .demo .warm {
+        color: var(--warm);
+      }
+      .demo .active {
+        color: var(--accent);
+      }
+      .demo .list {
+        padding: 0;
+        margin: 0.46rem 0 0;
+        list-style: none;
+      }
+      .demo .list li {
+        padding: 0.32rem 0;
+        margin: 0;
+        border-top: 1px solid var(--line);
+      }
+      .demo .log li {
+        font-size: 0.78rem;
+      }
+      .demo .hand {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin-top: 0.42rem;
+      }
+      .demo .card {
+        flex: 1 1 102px;
+        border: 1px solid var(--line);
+        background: var(--tile);
+        border-radius: 4px;
+        padding: 0.43rem;
+        min-width: 0;
+      }
+      .demo .card strong,
+      .demo .card small {
+        display: block;
+      }
+      .map {
+        position: relative;
+        height: 242px;
+        margin-top: 0.3rem;
+        background: radial-gradient(ellipse at 48% 52%, #21383d, #142328);
+        border: 1px solid #355153;
+        border-radius: 5px;
+        isolation: isolate;
+      }
+      .edge {
+        position: absolute;
+        inset: 0;
+        background: #6a9394;
+        opacity: 0.68;
+        z-index: -1;
+      }
+      .node {
+        position: absolute;
+        transform: translate(-50%, -50%);
+        text-align: center;
+        line-height: 1.13;
+        min-width: 43px;
+        padding: 0.28rem 0.25rem;
+        border: 1px solid #527174;
+        background: #15272b;
+        border-radius: 4px;
+        white-space: nowrap;
+        color: #deece8;
+        font-size: 0.74rem;
+      }
+      .node small {
+        display: block;
+        font-size: 0.65rem;
+        color: #b4cbc9;
+        margin-top: 0.17rem;
+      }
+      .node.selected {
+        border-color: #f4c184;
+        background: #392e23;
+        color: #ffe0aa;
+      }
+      .node.legal {
+        border-color: #8ce4c3;
+        background: #214038;
+      }
+      .node.s1 {
+        border-left: 3px solid #f4c184;
+      }
+      .node.s2 {
+        border-left: 3px solid #a7c5fd;
+      }
+      .node.s3 {
+        border-left: 3px solid #98dbab;
+      }
+      .node.s4 {
+        border-left: 3px solid #dbbbf3;
+      }
+      @media print {
+        * {
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
+        a {
+          color: inherit;
+        }
+        .demo,
+        .prewrap {
+          break-inside: avoid;
+        }
+      }
+      @media (max-width: 620px) {
+        table {
+          font-size: 0.83rem;
+        }
+        th,
+        td {
+          padding: 0.38rem 0.43rem;
+        }
+        .map {
+          height: 210px;
+        }
+        .node {
+          min-width: 31px;
+          font-size: 0.64rem;
+        }
+        .node small {
+          font-size: 0.55rem;
+        }
+      }
+
+      .edge.e0 {
+        clip-path: polygon(
+          12.03% 16.4%,
+          39.03% 12.4%,
+          38.97% 11.6%,
+          11.97% 15.6%
+        );
+      }
+      .edge.e1 {
+        clip-path: polygon(
+          11.81% 15.97%,
+          9.81% 42.97%,
+          10.19% 43.03%,
+          12.19% 16.03%
+        );
+      }
+      .edge.e2 {
+        clip-path: polygon(
+          11.87% 16.29%,
+          29.87% 33.29%,
+          30.13% 32.71%,
+          12.13% 15.71%
+        );
+      }
+      .edge.e3 {
+        clip-path: polygon(
+          39.01% 12.4%,
+          72.01% 10.4%,
+          71.99% 9.6%,
+          38.99% 11.6%
+        );
+      }
+      .edge.e4 {
+        clip-path: polygon(
+          38.84% 12.22%,
+          54.84% 37.22%,
+          55.16% 36.78%,
+          39.16% 11.78%
+        );
+      }
+      .edge.e5 {
+        clip-path: polygon(
+          71.84% 9.79%,
+          54.84% 36.79%,
+          55.16% 37.21%,
+          72.16% 10.21%
+        );
+      }
+      .edge.e6 {
+        clip-path: polygon(
+          71.84% 10.21%,
+          87.84% 36.21%,
+          88.16% 35.79%,
+          72.16% 9.79%
+        );
+      }
+      .edge.e7 {
+        clip-path: polygon(
+          9.81% 43.02%,
+          11.81% 76.02%,
+          12.19% 75.98%,
+          10.19% 42.98%
+        );
+      }
+      .edge.e8 {
+        clip-path: polygon(
+          29.97% 33.39%,
+          54.97% 37.39%,
+          55.03% 36.61%,
+          30.03% 32.61%
+        );
+      }
+      .edge.e9 {
+        clip-path: polygon(
+          29.82% 32.85%,
+          11.82% 75.85%,
+          12.18% 76.15%,
+          30.18% 33.15%
+        );
+      }
+      .edge.e10 {
+        clip-path: polygon(
+          54.84% 36.8%,
+          40.84% 60.8%,
+          41.16% 61.2%,
+          55.16% 37.2%
+        );
+      }
+      .edge.e11 {
+        clip-path: polygon(
+          54.86% 37.26%,
+          73.86% 59.26%,
+          74.14% 58.74%,
+          55.14% 36.74%
+        );
+      }
+      .edge.e12 {
+        clip-path: polygon(
+          87.84% 35.79%,
+          73.84% 58.79%,
+          74.16% 59.21%,
+          88.16% 36.21%
+        );
+      }
+      .edge.e13 {
+        clip-path: polygon(
+          40.81% 60.98%,
+          39.81% 84.98%,
+          40.19% 85.02%,
+          41.19% 61.02%
+        );
+      }
+      .edge.e14 {
+        clip-path: polygon(
+          40.89% 61.33%,
+          75.89% 86.33%,
+          76.11% 85.67%,
+          41.11% 60.67%
+        );
+      }
+      .edge.e15 {
+        clip-path: polygon(
+          73.81% 59.03%,
+          75.81% 86.03%,
+          76.19% 85.97%,
+          74.19% 58.97%
+        );
+      }
+      .edge.e16 {
+        clip-path: polygon(
+          11.94% 76.38%,
+          39.94% 85.38%,
+          40.06% 84.62%,
+          12.06% 75.62%
+        );
+      }
+      .edge.e17 {
+        clip-path: polygon(
+          39.99% 85.4%,
+          75.99% 86.4%,
+          76.01% 85.6%,
+          40.01% 84.6%
+        );
+      }
+      .node.at-A1 {
+        left: 12%;
+        top: 16%;
+      }
+      .node.at-A2 {
+        left: 39%;
+        top: 12%;
+      }
+      .node.at-A3 {
+        left: 72%;
+        top: 10%;
+      }
+      .node.at-B1 {
+        left: 10%;
+        top: 43%;
+      }
+      .node.at-B2 {
+        left: 30%;
+        top: 33%;
+      }
+      .node.at-B3 {
+        left: 55%;
+        top: 37%;
+      }
+      .node.at-B4 {
+        left: 88%;
+        top: 36%;
+      }
+      .node.at-C1 {
+        left: 41%;
+        top: 61%;
+      }
+      .node.at-C2 {
+        left: 74%;
+        top: 59%;
+      }
+      .node.at-D1 {
+        left: 12%;
+        top: 76%;
+      }
+      .node.at-D2 {
+        left: 40%;
+        top: 85%;
+      }
+      .node.at-D3 {
+        left: 76%;
+        top: 86%;
+      }
+
+      :root {
+        background: #131e22;
+        color: #e6efec;
+      }
+      .web {
+        max-width: 1160px;
+        margin: auto;
+        padding: clamp(1rem, 4vw, 3rem);
+      }
+      .web a {
+        color: #8ce4c3;
+      }
+      .web h1 {
+        font-size: clamp(2.4rem, 7vw, 5rem);
+        line-height: 1;
+        letter-spacing: -0.055em;
+        margin: 0.28em 0;
+      }
+      .web h2 {
+        font-size: clamp(1.5rem, 3vw, 2.2rem);
+        line-height: 1.12;
+        letter-spacing: -0.035em;
+        margin-bottom: 0.75rem;
+      }
+      .web .hero {
+        padding: 2.2rem 0 2.6rem;
+        border-bottom: 1px solid #436066;
+      }
+      .web .kicker {
+        color: #8ce4c3;
+        font-size: 0.76rem;
+        font-weight: 760;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+      .web .hero p {
+        max-width: 67ch;
+        color: #b4c8c9;
+      }
+      .web nav {
+        display: flex;
+        gap: 1rem;
+        flex-wrap: wrap;
+        margin-top: 1rem;
+      }
+      .web nav a {
+        font-size: 0.89rem;
+      }
+      .web section {
+        margin: 2.55rem 0;
+      }
+      .web section > p {
+        max-width: 82ch;
+        color: #c4d2d0;
+      }
+      .web figcaption {
+        color: #b0c4c2;
+      }
+      .web th,
+      .web td {
+        border-color: #385459;
+      }
+      .web th {
+        color: #c7eee0;
+      }
+      .web tr:nth-child(even) {
+        background: #192a2f;
+      }
+      .workspace {
+        display: grid;
+        grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+        gap: 0.55rem;
+        padding: 0.6rem;
+      }
+      .workspace .wide {
+        grid-column: 1/-1;
+      }
+      .appbar {
+        padding: 0.75rem 1rem;
+        background: #21343a;
+        border-bottom: 1px solid #3b565a;
+      }
+      .appbar .scores {
+        display: flex;
+        gap: 0.35rem;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+      .appbar strong {
+        white-space: nowrap;
+      }
+      .board-caption {
+        font-size: 0.72rem;
+        color: var(--muted);
+        margin-top: 0.3rem;
+      }
+      .twoup {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+        align-items: start;
+        margin-top: 1rem;
+      }
+      .twoup figure {
+        min-width: 0;
+      }
+      .mockdialog {
+        padding: 0.82rem;
+        display: grid;
+        gap: 0.58rem;
+      }
+      .mockdialog > h3 {
+        font-size: 1.16rem;
+      }
+      .mobile {
+        max-width: 390px;
+        margin: 0 auto;
+      }
+      .mobile .appbar {
+        display: grid;
+        gap: 0.3rem;
+      }
+      .mobile .workspace {
+        grid-template-columns: 1fr;
+      }
+      .mobile .appbar .scores {
+        justify-content: flex-start;
+      }
+      .web .note {
+        display: block;
+        margin: 0.9rem 0;
+        color: #d0e5de;
+        border-left: 3px solid #79c8b0;
+        padding: 0.43rem 0.76rem;
+        background: #1c2c31;
+      }
+      .filter-row {
+        margin: 0.2rem 0;
+        display: flex;
+        gap: 0.4rem;
+        flex-wrap: wrap;
+      }
+      .web .requirements {
+        color: #c1d4d1;
+      }
+      @media (max-width: 780px) {
+        .twoup,
+        .workspace {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .appbar .scores {
+          justify-content: flex-start;
+        }
+        .appbar .split {
+          display: block;
+        }
+        .appbar .scores {
+          margin-top: 0.35rem;
+        }
+      }
+      @media print {
+        :root {
+          background: white;
+          color: #1e2829;
+        }
+        .web {
+          padding: 0;
+        }
+        .web a,
+        .web .kicker,
+        .web th {
+          color: #155b50;
+        }
+        .web .hero p,
+        .web section > p,
+        .web figcaption,
+        .web .requirements {
+          color: #314846;
+        }
+        .web .note {
+          color: #17302a;
+          background: #eaf3ef;
+        }
+        .web tr:nth-child(even) {
+          background: #ecf3f0;
+        }
+        .twoup {
+          gap: 0.5rem;
+        }
+        .web section {
+          margin: 1.2rem 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="web">
+      <header class="hero">
+        <div class="kicker">Web interface specification</div>
+        <h1>Play SUDO in the browser</h1>
+        <p>
+          Design target for a two- to four-player browser game. The first
+          playable release supports guest rooms, seat assignment, setup, turn
+          play, and reconnect. The current
+          <a href="README.md">WASM workspace</a> runs a public setup check.
+        </p>
+        <nav aria-label="Contents">
+          <a href="#layout">Match layout</a
+          ><a href="#screens">Screen inventory</a
+          ><a href="#actions">Action flows</a
+          ><a href="#lifecycle">Match lifecycle</a
+          ><a href="#verification">Acceptance</a>
+        </nav>
+      </header>
+      <section id="layout">
+        <h2>Match layout</h2>
+        <p>
+          Grove anchors play around a stable topology, an inspector that changes
+          with the task, a private hand, and a recent log. SUDO keeps those
+          anchors and gives the response queue its own place in the layout. The
+          seat taking the turn and the seat answering can differ.
+          <a href="../design/Grove-TUI-Design-Specification.pdf"
+            >Grove reference, pp. 2–8</a
+          >.
+        </p>
+        <br />
+        <figure>
+          <div class="demo">
+            <div class="appbar">
+              <div class="split">
+                <strong>SUDO · Campus</strong>
+                <div class="scores">
+                  <span class="chip">1 Microsoft 12</span
+                  ><span class="chip">2 IBM 9</span
+                  ><span class="chip">3 GNU 5</span
+                  ><span class="chip">4 Virus 7</span>
+                </div>
+              </div>
+              <small
+                >You are seat 2 · IBM &nbsp; | &nbsp; Seat 1’s Run &nbsp; |
+                &nbsp; <b class="active">Your Interrupt response</b></small
+              >
+            </div>
+            <div class="workspace">
+              <div class="box">
+                <h3>Board <span class="muted">· Campus</span></h3>
+                <div
+                  class="map"
+                  role="img"
+                  aria-label="Campus topology mockup with twelve named nodes and their open links. The text beneath describes the selected node."
+                >
+                  <div class="edge e0"></div>
+                  <div class="edge e1"></div>
+                  <div class="edge e2"></div>
+                  <div class="edge e3"></div>
+                  <div class="edge e4"></div>
+                  <div class="edge e5"></div>
+                  <div class="edge e6"></div>
+                  <div class="edge e7"></div>
+                  <div class="edge e8"></div>
+                  <div class="edge e9"></div>
+                  <div class="edge e10"></div>
+                  <div class="edge e11"></div>
+                  <div class="edge e12"></div>
+                  <div class="edge e13"></div>
+                  <div class="edge e14"></div>
+                  <div class="edge e15"></div>
+                  <div class="edge e16"></div>
+                  <div class="edge e17"></div>
+                  <div class="node at-A1 s1">
+                    <b>A1 C</b><small>1/0/0/0</small>
+                  </div>
+                  <div class="node at-A2 s1">
+                    <b>A2 S</b><small>1/0/0/0</small>
+                  </div>
+                  <div class="node at-A3 s1">
+                    <b>A3 N</b><small>1/0/0/0</small>
+                  </div>
+                  <div class="node at-B1 s1">
+                    <b>B1 N</b><small>1/0/0/0</small>
+                  </div>
+                  <div class="node at-B2 s1">
+                    <b>B2 N</b><small>1/0/0/0</small>
+                  </div>
+                  <div class="node at-B3 s1">
+                    <b>B3 C</b><small>1/0/0/0</small>
+                  </div>
+                  <div class="node at-B4 s1">
+                    <b>B4 C</b><small>1/0/0/0</small>
+                  </div>
+                  <div class="node at-C1">
+                    <b>C1 S</b><small>1/0/1/0</small>
+                  </div>
+                  <div class="node at-C2">
+                    <b>C2 S</b><small>0/0/0/0</small>
+                  </div>
+                  <div class="node at-D1 s1">
+                    <b>D1 S</b><small>1/0/0/0</small>
+                  </div>
+                  <div class="node at-D2">
+                    <b>D2 C</b><small>1/0/0/1</small>
+                  </div>
+                  <div class="node at-D3 s2 selected">
+                    <b>D3 N</b><small>1/6/0/0</small>
+                  </div>
+                </div>
+                <div class="board-caption">
+                  C Compute · S Storage · N Network · counts in seat order
+                </div>
+              </div>
+              <div class="box">
+                <h3>D3 · Network</h3>
+                <small>Seat 2 rules · IBM Mainframe</small>
+                <ul class="list">
+                  <li>Microsoft attacks IBM</li>
+                  <li>Select a matching Interrupt or pass</li>
+                  <li>Waiting on your response</li>
+                </ul>
+                <div class="toolbar">
+                  <span class="primary">Play Interrupt</span
+                  ><span class="secondary">Pass</span>
+                </div>
+              </div>
+              <div class="box">
+                <h3>Your hand</h3>
+                <div class="hand">
+                  <div class="card">
+                    <small>Network</small><strong>Network Interrupt</strong>
+                  </div>
+                  <div class="card">
+                    <small>Root</small><strong>Firewall</strong>
+                  </div>
+                  <div class="card">
+                    <small>Storage</small><strong>Data Corruption</strong>
+                  </div>
+                </div>
+              </div>
+              <div class="box log">
+                <h3>Your log</h3>
+                <ul class="list">
+                  <li>Seat 1 moved one process to D3.</li>
+                  <li>Seat 1 started a battle against you.</li>
+                  <li>Seat 3 drew a card.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <figcaption>
+            Desktop match mockup. The board and seat log stay visible while the
+            defender answers during another seat’s turn.
+          </figcaption>
+        </figure>
+
+        <div class="twoup">
+          <div>
+            <h3>Board, inspector, and identity</h3>
+            <ul class="requirements">
+              <li>
+                Pin the viewer’s seat and faction, active seat, Init/Run/Sync,
+                and pending responder in the match header. Show each seat’s
+                points or removed marker. Keep phase completion separate from
+                response completion.
+              </li>
+              <li>
+                Draw node IDs, printed and added suits, processes by seat,
+                service slots, tokens, ruler, and landmarks from the authorized
+                view. Give tied or unruled nodes a text label. Use shape and
+                labels alongside color for factions, link types, and legal
+                targets.
+              </li>
+              <li>
+                Keep node position, selection, zoom, and open inspector stable
+                through ordinary updates. The inspector lists adjacent nodes,
+                rule, occupants, slots, and action requirements.
+              </li>
+              <li>
+                Use a desktop split above roughly 1,024 CSS px. In compact
+                layouts, put the current prompt first and stack the board, hand,
+                and log. The node list exposes the same information and actions
+                as the graph.
+              </li>
+              <li>
+                Make every action usable with keyboard and touch. Provide
+                visible focus, arrow navigation in the node list, Enter to open
+                controls, and Escape to cancel a local draft or close an
+                inspector. Restore focus to the triggering control after
+                dismissal.
+              </li>
+            </ul>
+            <p>
+              <a href="../design/MAPS.md">Map topology and special links</a>.
+            </p>
+          </div>
+
+          <figure class="mobile">
+            <div class="demo">
+              <div class="appbar">
+                <strong>Campus · Seat 2 IBM</strong>
+                <div class="scores">
+                  <span class="chip">1 MS 12</span
+                  ><span class="chip">2 IBM 9</span
+                  ><span class="chip">3 GNU 5</span
+                  ><span class="chip">4 Virus 7</span>
+                </div>
+                <small>Seat 1’s Run · Your response</small>
+              </div>
+              <div class="workspace">
+                <div class="box">
+                  <h3>Battle at D3</h3>
+                  <p>Microsoft → IBM</p>
+                  <div class="toolbar">
+                    <span class="primary">Choose Interrupt</span
+                    ><span class="secondary">Pass</span>
+                  </div>
+                </div>
+                <div class="box">
+                  <h3>Board</h3>
+                  <div class="filter-row">
+                    <span class="chip">Map</span
+                    ><span class="chip">Node list</span>
+                  </div>
+                  <ul class="list">
+                    <li>D3 · Network · IBM rules</li>
+                    <li>C1 · Storage · GNU present</li>
+                    <li>D2 · Compute · Contested</li>
+                  </ul>
+                </div>
+                <div class="box">
+                  <h3>Your hand · 3</h3>
+                  <small>Open hand</small>
+                </div>
+                <div class="box">
+                  <h3>Your log</h3>
+                  <small>Open latest events</small>
+                </div>
+              </div>
+            </div>
+            <figcaption>
+              Compact match mockup. Put the response above the board and offer a
+              keyboard- and touch-accessible node list.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section id="screens">
+        <h2>Screen inventory</h2>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Surface</th>
+              <th scope="col">What the player sees and does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Home and join</td>
+              <td>
+                Create or join as a guest, resume a claimed seat, or load a
+                local practice match when that mode is available.
+              </td>
+            </tr>
+            <tr>
+              <td>Room and configuration</td>
+              <td>
+                Host sets player count, map, deck, rules, factions or eligible
+                pool, and landmarks. Players see seat status, claim a seat, and
+                mark ready.
+              </td>
+            </tr>
+            <tr>
+              <td>Landmarks, draft, placement, and keep-three</td>
+              <td>
+                Show the map, setup order, required actor, and legal placement
+                controls. Show the draft pool and locked cards publicly. Each
+                seat sees its own starting cards and everyone’s readiness.
+              </td>
+            </tr>
+            <tr>
+              <td>Map and overlays</td>
+              <td>
+                Choose pieces, rule, suits, or capacity while keeping graph
+                positions fixed. Provide an equivalent list with a node
+                inspector.
+              </td>
+            </tr>
+            <tr>
+              <td>Faction and hand</td>
+              <td>
+                Inspect current phase, faction resources, and private cards.
+                Show public compiled effects and the module or subroutine market
+                when relevant.
+              </td>
+            </tr>
+            <tr>
+              <td>Players and your log</td>
+              <td>
+                Inspect public standing, board summaries, hand counts, and the
+                viewer’s ordered log. Filter by seat or event without losing the
+                current node selection.
+              </td>
+            </tr>
+            <tr>
+              <td>Move, build, recruit, compile</td>
+              <td>
+                Keep the board visible. Show origin, targets, costs, payments,
+                and a local preview where the outcome is public and
+                deterministic.
+              </td>
+            </tr>
+            <tr>
+              <td>Battle and compound responses</td>
+              <td>
+                Identify the attacker, defender, responder, window, and node.
+                Show the accepted outcome and any next response when the
+                authority advances.
+              </td>
+            </tr>
+            <tr>
+              <td>Finish phase</td>
+              <td>
+                Name the next step and any meaningful cost of ending early.
+                Confirm a voluntary loss of unused actions, then submit the
+                engine’s phase action.
+              </td>
+            </tr>
+            <tr>
+              <td>Reconnect, local handoff, and match result</td>
+              <td>
+                Restore a guest’s seat and pending prompt. Gate local
+                shared-screen play behind a handoff screen. At victory show the
+                method, score-marker state, coalition result, and seat log.
+              </td>
+            </tr>
+            <tr>
+              <td>Help</td>
+              <td>
+                Explain board encodings, controls, and the current phase or
+                prompt. Link from the inspector without clearing a local action
+                draft.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+      <section id="actions">
+        <h2>Action flows</h2>
+        <p>
+          Use <strong>select → choose → preview → submit → resolve</strong>.
+          “Cancel” discards a draft kept in the browser. “Pass” submits a real
+          response to the authority. Offer a reason when a common option is
+          unavailable. The server supplies legal choices or validates a preview
+          against the view’s revision.
+          <a href="../game/FRAMEWORK.md">Framework and history</a>.
+        </p>
+        <div class="twoup">
+          <figure>
+            <div class="demo">
+              <div class="appbar"><strong>Move processes</strong></div>
+              <div class="mockdialog">
+                <div class="box">
+                  <h3>C2 → D3</h3>
+                  <ul class="list">
+                    <li>Source · C2 Storage</li>
+                    <li>Destination · D3 Network</li>
+                    <li>Quantity · 1 of 1</li>
+                    <li>Preview · C2 1 → 0, D3 0 → 1</li>
+                  </ul>
+                  <div class="toolbar">
+                    <span class="primary">Move 1 process</span
+                    ><span class="secondary">Back</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <figcaption>
+              Compute the preview from the current seat view and the server’s
+              legal choices. The log changes after acceptance.
+            </figcaption>
+          </figure>
+          <div>
+            <h3>Payments and faction actions</h3>
+            <ul class="requirements">
+              <li>
+                <strong>Move.</strong> Select the source, route, and count. Show
+                the relevant rule or override and whether the route uses a
+                special movement action.
+              </li>
+              <li>
+                <strong>Build or recruit.</strong> Show capacity, supply, and
+                the selected faction’s mechanism. Microsoft chooses service and
+                license payments or uses Roll Out. IBM selects a job and
+                eligible node. GNU recruits from a Distribution. Virus
+                replicates by revealing a suitable card.
+              </li>
+              <li>
+                <strong>Compile.</strong> Select a card, then the required
+                pieces or modules. Show suit slots, availability, effect or
+                reward, and any extra target or trade. Show private payments
+                only to the seat that pays.
+              </li>
+              <li>
+                <strong>Battle.</strong> Pick a defender where multiple enemies
+                are present. Pause for the defender’s Interrupt response even
+                with zero eligible cards. An Interrupt opens the attacker’s
+                counter window. Continue through effects, dice, casualties, and
+                follow-ups in the authority’s order.
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div class="note">
+          During a response, only the designated seat gets actionable controls.
+          Other seats see the public node, window, and responder. They see the
+          same waiting state regardless of the responder’s hand.
+        </div>
+        <p>
+          After acceptance, show dice and losses from the projected result,
+          refresh the board, and append the projected log entries. If another
+          choice is due, keep the battle context and put the new choice first.
+          On rejection, preserve valid form choices and explain the correction.
+          Revalidate a stale draft against a fresh view before sending it again.
+          <a href="../design/LAW.md#law-64">SUDO battle rules</a>.
+        </p>
+      </section>
+      <section id="lifecycle">
+        <h2>Room, setup, and result</h2>
+        <div class="twoup">
+          <figure>
+            <div class="demo">
+              <div class="appbar"><strong>Room · Campus / Base</strong></div>
+              <div class="mockdialog">
+                <div class="box">
+                  <h3>Guest lobby</h3>
+                  <ul class="list">
+                    <li>Seat 1 · Microsoft · Ready</li>
+                    <li>Seat 2 · IBM · Ready</li>
+                    <li>Seat 3 · GNU · Connected</li>
+                    <li>Seat 4 · Virus · Open</li>
+                  </ul>
+                  <div class="toolbar">
+                    <span class="primary">Ready</span
+                    ><span class="secondary">Copy invite</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <figcaption>
+              Use guest identity to claim a seat. Readiness remains visible
+              before setup opens.
+            </figcaption>
+          </figure>
+          <figure>
+            <div class="demo">
+              <div class="appbar"><strong>Advanced draft</strong></div>
+              <div class="mockdialog">
+                <div class="box">
+                  <h3>Seat 4 chooses</h3>
+                  <ul class="list">
+                    <li>IBM · Militant · Available</li>
+                    <li>Worm · Ranger · Available</li>
+                    <li>Virus · Locked until a militant is chosen</li>
+                  </ul>
+                  <div class="toolbar">
+                    <span class="primary">Choose IBM</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <figcaption>
+              Illustrative draft excerpt. After choosing, carry the same seat
+              into faction placement.
+            </figcaption>
+          </figure>
+        </div>
+        <div class="twoup">
+          <div>
+            <h3>From invite to first turn</h3>
+            <ol class="requirements">
+              <li>
+                Create or resume a guest session. A room invite opens the lobby.
+                The session owns the seat claim across refreshes and reconnects.
+              </li>
+              <li>
+                Offer Campus and the Base deck as defaults. Display Reach
+                guidance for a fixed faction lineup. Offer Standard placement or
+                Advanced setup, with faction drafting at three or four seats.
+                Let the host choose the supported variant maps and decks.
+              </li>
+              <li>
+                Follow the authority’s placement order. In the Advanced draft,
+                expose locks, the assigned Worm profile where applicable, and
+                immediate placement. When keep-three begins, each seat submits
+                privately. Others see readiness only.
+              </li>
+              <li>
+                On a disconnect, retain the seat and show the viewer’s last
+                consistent state with a reconnect status. On return, restore the
+                authorized view and unresolved choice before enabling
+                submissions.
+              </li>
+            </ol>
+            <p>
+              <a href="../design/ADVANCED_SETUP.md">Advanced Setup rules</a> ·
+              <a href="HOSTING.md">Guest and Discord plan</a>.
+            </p>
+          </div>
+          <figure>
+            <div class="demo">
+              <div class="appbar"><strong>Match complete</strong></div>
+              <div class="mockdialog">
+                <div class="box">
+                  <h3>Microsoft wins by Network Monopoly</h3>
+                  <ul class="list">
+                    <li>Seat 1 · Microsoft · Network Monopoly</li>
+                    <li>Seat 2 · IBM · 18 points</li>
+                    <li>Seat 3 · GNU · 11 points</li>
+                    <li>Seat 4 · Worm · Shares the victory</li>
+                  </ul>
+                  <div class="toolbar">
+                    <span class="primary">Review your log</span
+                    ><span class="secondary">Return to lobby</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <figcaption>
+              Illustrative victory. The result can represent a co-winner and a
+              removed score marker.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section id="verification">
+        <h2>Acceptance for the first playable web release</h2>
+        <ul class="requirements">
+          <li>
+            Four guest browser sessions can join, finish setup, play turns, and
+            reconnect into their own state. Adding Discord later links to the
+            existing identity and preserves the guest’s seats.
+          </li>
+          <li>
+            Private cards, choices, and log text stay out of other seats’
+            payloads, DOM, accessibility tree, and client caches. The
+            multiplayer browser receives a projection from the server-side WASM
+            authority.
+          </li>
+          <li>
+            A bystander at an occupied node cannot answer the defender’s prompt.
+            An empty eligible Interrupt list still requires explicit pass.
+            Reconnect during either window restores the correct responder.
+          </li>
+          <li>
+            A stale or repeated submission produces one accepted action at most.
+            The board, log, and prompts use the same revision. Remote history is
+            read-only. Local browser practice may offer undo and redo if enabled
+            by the authority.
+          </li>
+          <li>
+            Complete a move, a multi-seat battle, and Advanced keep-three with
+            keyboard only and at a narrow viewport. Verify the fallback node
+            list, focus restoration, and labeled scores for a points win and a
+            Monopoly or coalition win.
+          </li>
+        </ul>
+        <p>
+          <a href="../game/TUI-DESIGN.html">Companion terminal specification</a>
+          · <a href="HOSTING.md">WASM hosting design</a>.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

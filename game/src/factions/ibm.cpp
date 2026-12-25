@@ -237,6 +237,7 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command,
   events.push_back({.kind = EventKind::job_ran,
                     .actor = ibm,
                     .card = {},
+                    .amount = command.index + 1,
                     .job_column = *column});
   return CommandStatus::accepted;
 }

@@ -1357,7 +1357,8 @@ std::string_view cli_help() {
 
 static std::string execute_request(MatchSession &match, Seat viewer,
                                    Revision expected, bool controls_history,
-                                   std::string_view input) {
+                                   std::string_view input,
+                                   bool preview = false) {
   const auto &map = match.board_map();
 #ifdef SUDO_GAME_TERMINAL
   if (input == "screen") {
@@ -1454,7 +1455,8 @@ static std::string execute_request(MatchSession &match, Seat viewer,
         return CommandStatus::invalid_target;
       command = TargetedAction{*opponent, *targetable};
     }
-    return match.submit(viewer, expected, std::move(command), modifiers);
+    return match.submit(viewer, expected, std::move(command), modifiers,
+                        preview);
   };
   CommandStatus status;
   if (input.starts_with("setup-")) {
@@ -2129,8 +2131,16 @@ static std::string execute_request(MatchSession &match, Seat viewer,
   } else {
     return "Unknown command. Enter help for available commands.\n";
   }
+  if (preview)
+    return status == CommandStatus::accepted ? "accepted" : "";
   return std::string(status_message(status)) + '\n' +
          render_view(match.view_for(viewer));
+}
+
+bool valid_request(MatchSession &match, Seat viewer, Revision expected,
+                   std::string_view input) {
+  return execute_request(match, viewer, expected, false, input, true) ==
+         "accepted";
 }
 
 std::string handle_request(MatchSession &match, Seat viewer, Revision expected,

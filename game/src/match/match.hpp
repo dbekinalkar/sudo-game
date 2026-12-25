@@ -750,7 +750,7 @@ public:
   bool valid_setup(Seat actor, const SetupCommand &command) const;
 
   CommandStatus submit(Seat actor, Revision expected, Command command,
-                       ActionModifiers modifiers = {});
+                       ActionModifiers modifiers = {}, bool preview = false);
   CommandStatus undo(Revision expected);
   CommandStatus redo(Revision expected);
   MatchRecord record() const;

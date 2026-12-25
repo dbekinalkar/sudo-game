@@ -438,9 +438,9 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
     out << ",\"firstTurnFrame\":" << *first_turn_frame;
   if (view.standard && view.standard->microsoft) {
     constexpr std::array services{
-        std::pair{"license", ServiceType::license_server},
+        std::pair{"license", ServiceType::license_generator},
         std::pair{"server", ServiceType::build_server},
-        std::pair{"update", ServiceType::windows_update},
+        std::pair{"update", ServiceType::deployment_server},
     };
     out << ",\"microsoftBuild\":{";
     bool first = true;

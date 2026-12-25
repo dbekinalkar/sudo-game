@@ -631,7 +631,7 @@ To set up an interesting game, choose factions whose reach values add up to at l
 
 ### 6.1 OVERVIEW
 
-Microsoft starts with a presence across most of the Net and expands its Windows platform by building services. License Servers issue Windows licenses. Visual Studio Build Servers, labeled Build Servers on the faction board, compile technologies. Windows Update services roll out new processes. Microsoft reinvests its licensing revenue by spending licenses from connected nodes it rules. Each new service scores the points printed on its track.
+Microsoft starts with a presence across most of the Net and expands its Windows platform by building services. License Generators produce Windows license tokens during Init. Deployment Servers recruit processes when Microsoft takes the Roll Out action during Run. Build Servers compile cards during Run. Microsoft reinvests its licensing revenue by spending licenses from connected nodes it rules. Each new service scores the points printed on its track.
 
 <a id="law-438"></a>
 
@@ -681,19 +681,19 @@ Place a process in each node except the node in the diagonally opposite corner f
 
 6.3.4 **Step 4: Place Starting services.**
 
-Place 1 License Server, 1 Build Server, and 1 Windows Update service. You may place them among the node with the Microsoft HQ token and any adjacent nodes, in any combination.
+Place 1 License Generator, 1 Build Server, and 1 Deployment Server. You may place them among the node with the Microsoft HQ token and any adjacent nodes, in any combination.
 
 <a id="law-450"></a>
 
 6.3.5 **Step 5: Fill services Tracks.**
 
-Place your remaining 5 License Servers, 5 Build Servers, and 5 Windows Update services on the respective services tracks from right to left. *(Leave the leftmost space of each track empty.)*
+Place your remaining 5 License Generators, 5 Build Servers, and 5 Deployment Servers on the respective services tracks from right to left. *(Leave the leftmost space of each track empty.)*
 
 <a id="law-442"></a>
 
 ### 6.4 INIT
 
-Place license tokens in each node with any number of License Servers, one license per License Server there.
+Place license tokens in each node with any number of License Generators, one license per License Generator there.
 
 <a id="law-443"></a>
 
@@ -717,7 +717,7 @@ Take up to two moves.
 
 6.5.3 **Roll Out.**
 
-Place one process at each Windows Update service. You may take this action only once per turn.
+Place one process at each Deployment Server. You may take this action only once per turn.
 
 <a id="law-454"></a>
 
@@ -731,7 +731,7 @@ I
 
 **Choose node and service.**
 
-Choose a node you rule. Choose whether you want to place a License Server, Build Server, or Windows Update service. You will place the leftmost service of its type from your faction board. You must be able to pay its cost (6.5.4.II) and place it (6.5.4.III).
+Choose a node you rule. Choose whether you want to place a License Generator, Build Server, or Deployment Server. You will place the leftmost service of its type from your faction board. You must be able to pay its cost (6.5.4.II) and place it (6.5.4.III).
 ([6.5.4.II - Pay Cost.](#law-456))
 ([6.5.4.III - Place service and Score.](#law-457))
 
@@ -755,7 +755,7 @@ Place the chosen service in the chosen node, and score the points listed on the 
 
 6.5.5 **Issue License.**
 
-Spend a card matching the node of a License Server to place a license token there.
+Spend a card matching the node of a License Generator to place a license token there.
 
 <a id="law-444"></a>
 
@@ -3706,7 +3706,7 @@ Draw one card. Then, if you have more than five cards in your hand, discard card
 
 C.1.2 **Cardboard Pieces.**
 
-28 services *(7 Mainframes, 6 License Servers, 6 Windows Update services, 6 Build Servers, 3 Distributions)*, 19 Tokens *(10 Adoption tokens, 8 Windows licenses, 1 Microsoft HQ)*, 12 node Markers *(4 Network, 4 Compute, 4 Storage)*, 4 abandoned hosts, 4 Score Markers, 3 Relationship Markers, 23 modules *(4 Network Interfaces, 4 Exploit modules, 4 RAM modules, 3 Compiler modules, 3 CPU modules, 2 Data Cache modules, 2 Debugger modules, 1 Scanner)*.
+28 services *(7 Mainframes, 6 License Generators, 6 Deployment Servers, 6 Build Servers, 3 Distributions)*, 19 Tokens *(10 Adoption tokens, 8 Windows licenses, 1 Microsoft HQ)*, 12 node Markers *(4 Network, 4 Compute, 4 Storage)*, 4 abandoned hosts, 4 Score Markers, 3 Relationship Markers, 23 modules *(4 Network Interfaces, 4 Exploit modules, 4 RAM modules, 3 Compiler modules, 3 CPU modules, 2 Data Cache modules, 2 Debugger modules, 1 Scanner)*.
 
 <a id="law-2477"></a>
 

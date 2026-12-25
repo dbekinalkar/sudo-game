@@ -70,15 +70,15 @@ const phases = ["Init", "Run", "Sync"];
 const diagnostics = new URLSearchParams(location.search).get("debug") === "1";
 
 const microsoftServices = {
-  license: "License Server",
+  license: "License Generator",
   server: "Build Server",
-  update: "Windows Update",
+  update: "Deployment Server",
 };
 const draftTerms = {
   "Mainframe corner": "Mainframe",
   "Mainframe clearing": "Mainframe",
-  "License Server clearing": "License Server",
-  "Windows Update clearing": "Windows Update",
+  "License Generator clearing": "License Generator",
+  "Deployment Server clearing": "Deployment Server",
   "Host corner": "Infected Host",
 };
 

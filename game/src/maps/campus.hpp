@@ -53,8 +53,8 @@ using ProcessCounts = SeatCounts;
 enum class ServiceType {
   build_server,
   mainframe,
-  license_server,
-  windows_update,
+  license_generator,
+  deployment_server,
   distribution,
   infected_host
 };

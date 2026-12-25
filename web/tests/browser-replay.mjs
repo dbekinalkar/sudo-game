@@ -219,7 +219,7 @@ async function guidedSamples(name, seed, roster, custom = null) {
           for (const [index, arg] of args.entries()) {
             if (name === "licenseShortage") {
               if (command === "setup-microsoft" && index === 1) {
-                const info = page.getByLabel("Info: License Server", {
+                const info = page.getByLabel("Info: License Generator", {
                   exact: true,
                 });
                 await info.press("Enter");
@@ -245,7 +245,7 @@ async function guidedSamples(name, seed, roster, custom = null) {
                   `${quote.licenses} ${quote.licenses === 1 ? "license" : "licenses"} · +${quote.points} VP`,
                 );
                 const service =
-                  arg === "license" ? "License Server" : "Build Server";
+                  arg === "license" ? "License Generator" : "Build Server";
                 const info = page.getByLabel("Info: " + service, {
                   exact: true,
                 });
@@ -767,7 +767,7 @@ async function denseMaps() {
             ruler: 3,
             slots: [
               { name: "Mainframe", owner: 2 },
-              { name: "License Server", owner: 1 },
+              { name: "License Generator", owner: 1 },
               null,
             ],
             landmarks: ["Compute Hub"],

@@ -10,7 +10,7 @@ const plans = {
         "licenses",
         "Collect licenses",
         "Required",
-        "Place one license per License Server, limited by supply.",
+        "Place one license per License Generator, limited by supply.",
       ],
     ],
     [

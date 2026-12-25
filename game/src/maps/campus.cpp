@@ -777,8 +777,8 @@ bool campus_link_is_open(NodeId from, NodeId to) {
 
 std::string_view service_name(ServiceType type) {
   constexpr std::array<std::string_view, 6> names{
-      "Build Server",   "Mainframe",    "License Server",
-      "Windows Update", "Distribution", "Infected Host"};
+      "Build Server",      "Mainframe",    "License Generator",
+      "Deployment Server", "Distribution", "Infected Host"};
   return names.at(static_cast<std::size_t>(type));
 }
 

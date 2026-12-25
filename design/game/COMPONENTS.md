@@ -21,7 +21,7 @@
 
 | Faction | Processes | Other play pieces |
 | --- | ---: | --- |
-| Microsoft | 25 | HQ, 8 Windows licenses, 6 License Servers, 6 Build Servers, 6 Windows Update services |
+| Microsoft | 25 | HQ, 8 Windows licenses, 6 License Generators, 6 Build Servers, 6 Deployment Servers |
 | IBM | 20 | 7 Mainframes, 4 System Operators, 2 System Jobs |
 | GNU | 10 | 10 Adoption tokens, three Distributions (one per ordinary suit) |
 | Worm | 0 | Pawn, relationship markers, 15 Subroutines, a chosen Profile, and the modules called for by setup |

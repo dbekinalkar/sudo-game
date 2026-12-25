@@ -45,9 +45,11 @@ export const rules = {
   "Open link":
     "Pay one card to open a closed link you can access. Score one point.",
   "Roll out":
-    "Recruit one process per Windows Update service, up to your available supply.",
-  Licenses: "Allocate your remaining licenses among eligible License Servers.",
-  Issue: "Spend a matching card to place a license at a legal clearing.",
+    "Recruit one process per Deployment Server, up to your available supply.",
+  Licenses:
+    "Allocate your remaining licenses among eligible License Generators.",
+  Issue:
+    "Spend a card matching a License Generator’s clearing to place a license there.",
   Admin:
     "Use Run as Administrator to spend a Root card for an extra Microsoft action.",
   "Cold start":
@@ -115,10 +117,10 @@ export const rules = {
   "Retry attack": "Start the offered follow-up battle at the same clearing.",
   "Build Server":
     "Activate it during Run to pay a compile cost matching this clearing’s suit.",
-  "License Server":
+  "License Generator":
     "Places one license at its clearing in Init, while supplies last. Spend licenses to build services.",
-  "Windows Update":
-    "Roll Out places one process here. Building more Windows Update services also increases Microsoft’s Sync draw.",
+  "Deployment Server":
+    "Roll Out places one process here. Building more Deployment Servers also increases Microsoft’s Sync draw.",
   "Microsoft HQ":
     "Microsoft’s starting corner and the destination for System Restore. Other factions can move into HQ but cannot place pieces there.",
   Mainframe:

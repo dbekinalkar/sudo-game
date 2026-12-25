@@ -18,9 +18,9 @@ const simple = new Set([
 const steps = {
   "setup-microsoft": [
     "Headquarters",
-    "License Server",
+    "License Generator",
     "Build Server",
-    "Windows Update",
+    "Deployment Server",
   ],
   "setup-ibm": ["Mainframe corner", "Operator"],
   "setup-virus": ["Host corner", "Target suit"],
@@ -81,8 +81,8 @@ Object.assign(steps, {
   convert: ["Clearing"],
   replace: ["Clearing", "Service slot"],
   use: ["Effect card", "Clearing or origin", "Destination", "Processes"],
-  licenses: ["License Server clearing"],
-  "roll-out": ["Windows Update clearing"],
+  licenses: ["License Generator clearing"],
+  "roll-out": ["Deployment Server clearing"],
   "cold-start": ["Mainframe clearing"],
   "worm-move": ["Clearing or region"],
   hop: ["Clearing or region"],
@@ -461,7 +461,8 @@ function candidates(command, view, prefix) {
       );
     case "licenses":
     case "roll-out": {
-      const type = command === "roll-out" ? "Windows Update" : "License Server";
+      const type =
+        command === "roll-out" ? "Deployment Server" : "License Generator";
       const sites = view.nodes.flatMap((node) =>
         node.slots
           .filter((slot) => slot?.name === type && slot.owner === view.seat)

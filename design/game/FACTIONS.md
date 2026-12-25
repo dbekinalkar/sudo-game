@@ -6,7 +6,7 @@ Use the linked Law sections for Standard Setup, actions and card effects. Unless
 
 | Faction | Standard Setup | Faction cards and off-board data |
 | --- | --- | --- |
-| Microsoft | [§6.3](LAW.md#law-441) | Service tracks below |
+| Microsoft | [§6.3](LAW.md#law-441) | [Service roles](#microsoft-services) and tracks below |
 | IBM | [§7.3](LAW.md#law-182) | 4 [System Operators](LAW.md#law-400) and 2 Root System Jobs. The Operator sets the starting queues. |
 | GNU | [§8.3](LAW.md#law-339) | Adoption and Distribution tracks below |
 | Worm | [§9.3](LAW.md#law-215) | 15 [Subroutines](#worm-subroutines), 12 [Worm Profiles](LAW.md#law-100), and the Trust track below. |
@@ -20,15 +20,23 @@ Use the linked Law sections for Standard Setup, actions and card effects. Unless
 | CrowdStrike | [§17.3](LAW.md#law-2007) | Endpoint draw and Audit values below |
 | Dancing Bears | [§18.3](LAW.md#law-2039) | 12 [Cell Profiles](LAW.md#law-2169). Four Persistence slots hold 2 tokens each. |
 
+## Microsoft services
+
+| Service | What it does |
+| --- | --- |
+| License Generator | Produces one license token per generator in [Init](LAW.md#law-442). [Issue License](LAW.md#law-2218) can place an extra token. |
+| Deployment Server | Places one process per server when you take [Roll Out](LAW.md#law-453) during Run. |
+| Build Server | Activate to [compile cards](LAW.md#law-439) during Run. |
+
 ## Tracks and prices
 
 | Faction | Track | Values in order | How to read |
 | --- | --- | --- | --- |
 | Microsoft | Build cost | 0, 1, 2, 3, 3, 4 | Applies separately to each of the three service tracks in §6.5.4. Position 1 starts empty. |
-| Microsoft | License Server points | 0, 1, 2, 3, 4, 5 | Score the newly uncovered value. |
+| Microsoft | License Generator points | 0, 1, 2, 3, 4, 5 | Score the newly uncovered value. |
 | Microsoft | Build Server points | 0, 2, 2, 3, 4, 5 | Score the newly uncovered value. |
-| Microsoft | Windows Update points | 0, 1, 2, 3, 3, 4 | Score the newly uncovered value. |
-| Microsoft | Windows Update draw | 0, 0, 1, 0, 1, 0 | Add visible bonuses in Sync. |
+| Microsoft | Deployment Server points | 0, 1, 2, 3, 3, 4 | Score the newly uncovered value. |
+| Microsoft | Deployment Server draw | 0, 0, 1, 0, 1, 0 | Add visible bonuses in Sync. |
 | IBM | Mainframes points | 0, 1, 2, 3, 4, 4, 5 | Sync score is the rightmost visible value. If no slot is empty, score zero. |
 | IBM | Mainframes draw | 0, 0, 1, 0, 0, 1, 0 | Add visible bonuses in Sync. |
 | GNU | Adoption Source cost | 1, 1, 1, 2, 2, 2, 3, 3, 3, 3 | Applies to Distribute. Add the Proprietary Lock-in surcharge when it applies. |

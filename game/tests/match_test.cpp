@@ -689,7 +689,7 @@ TEST_CASE("Standard turns advance through phases with bounded Run actions and "
 }
 
 TEST_CASE("Microsoft spends connected licenses to build and recruits from "
-          "Windows Update") {
+          "Deployment Server") {
   auto match = ready_standard_session(74);
   REQUIRE(match.submit(Seat::one, 2, EndTurn{}) == CommandStatus::accepted);
   const auto initial = match.view_for(Seat::one);
@@ -760,8 +760,9 @@ TEST_CASE("System Restore pauses after Interrupt losses and can be repeated "
   CHECK(match.view_for(Seat::two).board == restored.board);
 }
 
-TEST_CASE("Microsoft chooses which License Server receives the last available "
-          "license") {
+TEST_CASE(
+    "Microsoft chooses which License Generator receives the last available "
+    "license") {
   auto match = ready_standard_session(74, true);
   const auto submit = [&](Seat seat, Command command) {
     return match.submit(seat, match.revision(), command);
@@ -778,7 +779,7 @@ TEST_CASE("Microsoft chooses which License Server receives the last available "
     }
   };
   REQUIRE(submit(Seat::one, EndTurn{}) == CommandStatus::accepted);
-  REQUIRE(submit(Seat::one, BuildService{ServiceType::license_server,
+  REQUIRE(submit(Seat::one, BuildService{ServiceType::license_generator,
                                          NodeId::b2,
                                          {NodeId::a2}}) ==
           CommandStatus::accepted);

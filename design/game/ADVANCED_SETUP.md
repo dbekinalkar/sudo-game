@@ -232,7 +232,7 @@ Use these cards with [§A.8](#law-119). Take your faction board and supply befor
 
 1. Claim three distinct homelands forming one connected group by open links. Each must have an open service slot.
 2. Put two processes in each homeland and one process in each other node.
-3. Place Microsoft HQ in one of the homelands, choosing a homeland that is not adjacent to enemy homelands if able. Place one License Server, one Build Server, and one Windows Update service, each in a different homeland.
+3. Place Microsoft HQ in one of the homelands, choosing a homeland that is not adjacent to enemy homelands if able. Place one License Generator, one Build Server, and one Deployment Server, each in a different homeland.
 4. Fill the three service tracks, leaving the leftmost space of each empty.
 
 ### IBM Advanced Setup

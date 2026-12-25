@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUDO · IBM turn storyboard</title>
+<style>
+:root{color-scheme:dark;font:16px/1.45 system-ui;background:#101827;color:#e7edf7}
+body{margin:auto;padding:1rem;max-width:74rem}h1,h2,p{margin:.3rem 0 .6rem}
+a{color:#9cc9ff}button{font:inherit;color:inherit;background:#243650;border:1px solid #566b88;border-radius:.5rem;padding:.45rem .65rem;margin:.15rem;cursor:pointer}
+button[aria-pressed=true],button.primary{background:#2d5990;border-color:#a1c9ff}
+button:focus-visible{outline:2px solid #f5c96e;outline-offset:2px}.status,.surface{border:1px solid #384c69;background:#19263a;border-radius:.65rem;padding:.8rem;margin:.55rem 0}
+.layout{display:grid;grid-template-columns:2fr 1fr;gap:1rem}.board{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem}.site{background:#202f46;border:2px solid #536986;border-radius:.8rem;padding:.6rem}.site strong,.site small{display:block}.site.active{border-color:#f9db79}.compute{color:#ff9299}.storage{color:#ffb47d}.network{color:#f9db79}.root{color:#a3caff}
+.queue{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0}.queue span{background:#2b3a50;border-radius:.3rem;padding:.25rem .5rem}.queue .step{outline:1px solid #f9db79}
+.pieces{color:#c3aaff}.subtle{color:#b8c5d8}.phone .layout{grid-template-columns:1fr}.phone{max-width:25rem}.phone .decision{grid-row:1}
+@media(max-width:660px){.layout{grid-template-columns:1fr}.decision{grid-row:1}}
+</style>
+</head>
+<body>
+<header><h1>IBM · From Run to battle</h1><p><a href="STORYBOARD.html">Match storyboard</a> · Campus, four seats</p></header>
+<nav aria-label="Storyboard controls" id="scene"></nav>
+<button type="button" id="phone" aria-pressed="false">Phone width</button>
+<main id="frame"></main>
+<script>
+const scenes = [
+  { title:"Choose a job", step:"2 of 3 · Move", site:"D3", copy:"The next job is Move. IBM can send up to three processes from its Mainframe to D2.", action:"Choose D2 →" },
+  { title:"Confirm movement", step:"2 of 3 · Move", site:"D2", copy:"D3 → D2 · 3 processes. IBM rules D3, so this route is available.", action:"Move 3 →" },
+  { title:"Choose defender", step:"3 of 3 · Battle", site:"D2", copy:"Virus and Microsoft occupy D2. Only factions present at this site are selectable.", action:"Battle Virus →" },
+  { title:"Virus · Your Interrupt", step:"3 of 3 · Battle", site:"D2", copy:"Kernel Interrupt matches any clearing. Play it to deal two immediate hits, or pass.", action:"Play Kernel Interrupt →" },
+  { title:"IBM · Waiting for Virus", step:"3 of 3 · Battle", site:"D2", copy:"The defender must answer. Everyone outside seat 4 sees the same waiting state regardless of the defender’s hand.", action:"Show resolution →" },
+  { title:"Return to the queue", step:"Queue complete", site:"D2", copy:"The result and losses are in your log. IBM can finish Run and continue to Sync.", action:null }
+];
+let index=0, player=false, phone=false;
+const scene=document.querySelector("#scene"), frame=document.querySelector("#frame");
+function render(){
+  const s=scenes[index];
+  scene.innerHTML=scenes.map((v,i)=>'<button type="button" aria-pressed="'+(i===index)+'" data-scene="'+i+'">'+v.title+'</button>').join("");
+  frame.className=phone?"phone":"";
+  frame.innerHTML=`<section class="status"><strong>Round 3 · Turn 10 · IBM</strong><p>Init → <b>Run</b> → Sync</p><div class="queue"><span>✓ Recruit</span><span>${index>1?"✓":"›"} Move</span><span class="step">${s.step}</span></div></section>
+    <nav aria-label="Match sections"><button data-inspect="false" aria-pressed="${!player}">Board</button><button data-inspect="true" aria-pressed="${player}">Players</button></nav>
+    <div class="layout"><section class="surface"><h2>${player?"Virus · Public board":"Campus · D2 and neighbors"}</h2>${player?
+    '<p>Seat 4 · Virus · 7 points · 3 cards in hand</p><p>D2 · 2 processes<br>D1 · Infected Host and 4 processes</p>':
+    `<div class="board"><div class="site"><strong class="storage">D1 · Storage</strong><small>Virus · 4</small><small>Host · 1/2 slots</small></div><div class="site ${s.site==="D2"?"active":""}"><strong class="compute">D2 · Compute</strong><small class="pieces">IBM · ${index>1?3:0} · Virus · 2</small><small>${index>=2?"Battle site":"Open route"}</small></div><div class="site ${s.site==="D3"?"active":""}"><strong class="network">D3 · Network</strong><small class="pieces">IBM · ${index>1?3:6}</small><small>Mainframe · 1/2 slots</small></div></div>`}</section>
+    <section class="surface decision"><small class="subtle">${s.site} · ${s.step}</small><h2>${s.title}</h2><p>${s.copy}</p>${s.action?'<button class="primary" id="next">'+s.action+'</button>':""}</section></div>`;
+}
+document.addEventListener("click",event=>{
+  const b=event.target.closest("button");if(!b)return;
+  if(b.dataset.scene!==undefined){index=Number(b.dataset.scene);player=false;}
+  if(b.dataset.inspect!==undefined)player=b.dataset.inspect==="true";
+  if(b.id==="next")index++;
+  if(b.id==="phone"){phone=!phone;b.setAttribute("aria-pressed",phone);}
+  render();
+});
+render();
+</script>
+</body>
+</html>

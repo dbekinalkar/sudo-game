@@ -254,12 +254,66 @@ const operators = {
   ],
 };
 
+let helpId = 0;
+
 export function info(title, description, popup = false) {
   if (!description) return null;
+  if (popup) {
+    const id = "term-help-" + ++helpId;
+    const trigger = h(
+      "button",
+      {
+        type: "button",
+        class: "term-help-trigger",
+        "aria-label": "Info: " + title,
+        "data-help": title,
+        popovertarget: id,
+      },
+      "i",
+    );
+    return h(
+      "span",
+      { class: "term-help" },
+      trigger,
+      h(
+        "section",
+        {
+          id,
+          class: "term-popover",
+          popover: "auto",
+          onbeforetoggle: (event) => {
+            if (event.newState !== "open") return;
+            const bounds = trigger.getBoundingClientRect();
+            const dock = trigger.closest(".map-dock")?.getBoundingClientRect();
+            if (dock?.left >= 268) {
+              event.currentTarget.style.left = dock.left - 260 + "px";
+              event.currentTarget.style.top =
+                Math.max(12, Math.min(bounds.top - 8, innerHeight - 176)) +
+                "px";
+              event.currentTarget.style.bottom = "auto";
+              return;
+            }
+            const left = Math.max(
+              12,
+              Math.min(bounds.right - 248, innerWidth - 260),
+            );
+            const below = innerHeight - bounds.bottom;
+            event.currentTarget.style.left = left + "px";
+            event.currentTarget.style.top =
+              below >= 144 ? bounds.bottom + 8 + "px" : "auto";
+            event.currentTarget.style.bottom =
+              below < 144 ? innerHeight - bounds.top + 8 + "px" : "auto";
+          },
+        },
+        h("strong", {}, title),
+        h("p", {}, description),
+      ),
+    );
+  }
   return h(
     "details",
     {
-      class: popup ? "inline-help term-help" : "inline-help",
+      class: "inline-help",
       onkeydown: (event) => {
         if (event.key !== "Escape" || !event.currentTarget.open) return;
         event.preventDefault();

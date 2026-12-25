@@ -119,7 +119,10 @@ async function guidedSamples(name, seed, roster, custom = null) {
   const contexts = await Promise.all(
     roster.map(() =>
       browser.newContext({
-        viewport: { width: 1440, height: 920 },
+        viewport:
+          name === "licenseShortage"
+            ? { width: 1280, height: 800 }
+            : { width: 1440, height: 920 },
         reducedMotion: reduced ? "reduce" : "no-preference",
       }),
     ),
@@ -231,7 +234,7 @@ async function guidedSamples(name, seed, roster, custom = null) {
                   await info.evaluate(
                     (node) =>
                       node === document.activeElement &&
-                      !node.parentElement.open,
+                      !node.parentElement.querySelector(":popover-open"),
                   ),
                 );
                 assert.equal(call("view", seat).revision, view.revision);
@@ -240,6 +243,17 @@ async function guidedSamples(name, seed, roster, custom = null) {
                 const quote = view.microsoftBuild[arg];
                 const quoted = page.locator(`#build-quote-${arg}`);
                 await quoted.waitFor();
+                assert(
+                  await page.locator(".decision-content").evaluate((rail) => {
+                    const { top, bottom } = rail.getBoundingClientRect();
+                    return [
+                      ...rail.querySelectorAll(".build-service-choice"),
+                    ].every((row) => {
+                      const bounds = row.getBoundingClientRect();
+                      return bounds.top >= top && bounds.bottom <= bottom;
+                    });
+                  }),
+                );
                 assert.equal(
                   await quoted.innerText(),
                   `${quote.licenses} ${quote.licenses === 1 ? "license" : "licenses"} · +${quote.points} VP`,
@@ -250,7 +264,39 @@ async function guidedSamples(name, seed, roster, custom = null) {
                   exact: true,
                 });
                 await info.click();
-                assert(await info.evaluate((node) => node.parentElement.open));
+                assert(
+                  await info.evaluate((node) =>
+                    (() => {
+                      const popup =
+                        node.parentElement.querySelector(":popover-open");
+                      if (!popup) return false;
+                      const bounds = popup.getBoundingClientRect();
+                      const footer = document
+                        .querySelector(".action-footer")
+                        .getBoundingClientRect();
+                      const content = document
+                        .querySelector(".decision-content")
+                        .getBoundingClientRect();
+                      return (
+                        bounds.top >= 0 &&
+                        bounds.bottom <= innerHeight &&
+                        bounds.left >= 0 &&
+                        bounds.right <= innerWidth &&
+                        content.bottom <= footer.top &&
+                        popup.contains(
+                          document.elementFromPoint(
+                            bounds.left + 4,
+                            bounds.bottom - 4,
+                          ),
+                        )
+                      );
+                    })(),
+                  ),
+                );
+                if (process.env.SUDO_UI_SCREENSHOT)
+                  await page.screenshot({
+                    path: process.env.SUDO_UI_SCREENSHOT,
+                  });
                 await info.press("Escape");
               }
               if (command === "build" && index === 2)
@@ -528,6 +574,9 @@ async function reconnectBattle() {
         (await page.evaluate(() => window.testMotion)).includes("move-spark"),
         JSON.stringify(call("view", 4).results.at(-1)),
       );
+      assert(
+        (await page.evaluate(() => window.testMotion)).includes("route-trace"),
+      );
     }
     await ibm.getByRole("button", { name: "View event in log" }).press("Enter");
     await ibm
@@ -574,11 +623,7 @@ async function reconnectBattle() {
     await ibm
       .getByRole("button", { name: "IBM queue", exact: true })
       .press("Enter");
-    assert(
-      await ibm
-        .getByText(/Battle job 1 → Battle at D2 → IBM responds/)
-        .isVisible(),
-    );
+    assert(await ibm.getByText(/Battle job 1 · IBM responds/).isVisible());
     assert(await ibm.getByText(/Round 1 · Turn 1/).isVisible());
     if (process.env.SUDO_UI_SCREENSHOT)
       await ibm.screenshot({ path: process.env.SUDO_UI_SCREENSHOT });

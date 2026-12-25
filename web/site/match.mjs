@@ -74,6 +74,11 @@ const microsoftServices = {
   server: "Build Server",
   update: "Deployment Server",
 };
+const serviceRoles = {
+  license: "Produces licenses in Init",
+  server: "Compiles cards in Run",
+  update: "Recruits processes with Roll Out",
+};
 const draftTerms = {
   "Mainframe corner": "Mainframe",
   "Mainframe clearing": "Mainframe",
@@ -84,6 +89,16 @@ const draftTerms = {
 
 function licenseCount(count) {
   return count + (count === 1 ? " license" : " licenses");
+}
+
+function draftPanel(title, ...children) {
+  const footer = children.pop();
+  return h(
+    "section",
+    { class: "panel decision-grid" },
+    h("div", { class: "decision-content" }, h("h2", {}, title), children),
+    footer,
+  );
 }
 
 function nameLogActors(text, view, started = false) {
@@ -221,11 +236,7 @@ function queuePanel(view) {
   return panel(
     "IBM job queue",
     pending
-      ? h(
-          "p",
-          { class: "queue-context" },
-          `${titleCase(queue.lastColumn)} job ${queue.lastIndex} → Battle at ${view.response.node} → ${view.players[view.response.responder - 1].faction} responds`,
-        )
+      ? null
       : h(
           "p",
           { class: "muted" },
@@ -259,8 +270,17 @@ function queuePanel(view) {
                   queue.lastIndex === job.index;
                 return h(
                   "li",
-                  { class: suitClass(job.suit) },
-                  `${job.index} · ${job.suit} · ${resolving ? "Resolving" : job.done ? "Done" : "Queued"}`,
+                  {
+                    class:
+                      suitClass(job.suit) + (resolving ? " resolving-job" : ""),
+                  },
+                  h("span", { class: "job-number" }, job.index),
+                  h("span", { class: "job-suit" }, job.suit),
+                  h(
+                    "span",
+                    { class: "job-status" },
+                    resolving ? "Resolving" : job.done ? "Done" : "Queued",
+                  ),
                 );
               }),
           ),
@@ -505,7 +525,8 @@ export function createMatchScreen(root, submit, requestChoices) {
     actions = [];
   let sending = false,
     epoch = 0,
-    promptKey = "";
+    promptKey = "",
+    shownTargets = "";
   const focus = (selector) =>
     main.querySelector(selector)?.focus({ preventScroll: true });
   const mapOption = (option) => Boolean(option.site || option.anchor);
@@ -687,17 +708,22 @@ export function createMatchScreen(root, submit, requestChoices) {
             `${view.ibm.lastColumn} job ${view.ibm.lastIndex} · ${view.players[response.responder - 1].faction} responds`,
           )
         : null;
-    const description = response
-      ? h(
-          "p",
-          {},
-          waiting
-            ? `Waiting for ${view.players[response.responder - 1].faction} to respond.`
-            : battle
-              ? "Your response. Play a legal card or pass."
+    const description =
+      response && !job && !battle
+        ? h(
+            "p",
+            {},
+            waiting
+              ? `Waiting for ${view.players[response.responder - 1].faction} to respond.`
               : "Your choice is required to continue.",
-        )
-      : null;
+          )
+        : battle && waiting && !job
+          ? h(
+              "p",
+              {},
+              `Waiting for ${view.players[response.responder - 1].faction}`,
+            )
+          : null;
     if (draft) {
       const answer = draft.choices;
       const setupTerm =
@@ -715,7 +741,7 @@ export function createMatchScreen(root, submit, requestChoices) {
       const card = view.hand.find(
         (card) => String(card.id) === draft.prefix[0],
       );
-      return panel(
+      return draftPanel(
         localCompile && draft.command === "end"
           ? "Pass compile"
           : label(draft.command),
@@ -735,7 +761,8 @@ export function createMatchScreen(root, submit, requestChoices) {
             )
           : null,
         actionDescription(draft.command, view, localCompile) &&
-          draft.command !== "end"
+          draft.command !== "end" &&
+          !(draft.command === "build" && !draft.prefix.length)
           ? h(
               "p",
               { class: "muted" },
@@ -865,6 +892,11 @@ export function createMatchScreen(root, submit, requestChoices) {
                               `${licenseCount(quote.licenses)} · +${quote.points} VP`,
                             )
                           : null,
+                        h(
+                          "small",
+                          { class: "service-role" },
+                          serviceRoles[option.value],
+                        ),
                       )
                     : choice;
                 }) ?? []),
@@ -1027,7 +1059,8 @@ export function createMatchScreen(root, submit, requestChoices) {
     const actionKey = draft?.command + "/" + draft?.prefix.join(" ");
     const actionTop =
       actionScroll?.dataset.actionKey === actionKey
-        ? actionScroll.scrollTop
+        ? (actionScroll.querySelector(".decision-content") ?? actionScroll)
+            .scrollTop
         : 0;
     const openDisclosures = new Set(
       [...main.querySelectorAll("details[open] > summary")].map(
@@ -1074,6 +1107,10 @@ export function createMatchScreen(root, submit, requestChoices) {
     if (tab === "Board") {
       const options =
         draft?.loading || sending ? [] : (draft?.choices?.options ?? []);
+      const targetKey = `${view.revision}/${actionKey}/${options
+        .filter(mapOption)
+        .map(({ value }) => value)
+        .join(" ")}`;
       const first = draft?.firstMove;
       const preview =
         first?.revision === view.revision &&
@@ -1116,6 +1153,12 @@ export function createMatchScreen(root, submit, requestChoices) {
           },
         },
       );
+      if (options.some(mapOption)) {
+        if (targetKey !== shownTargets) board.classList.add("sweep-targets");
+        shownTargets = targetKey;
+      } else {
+        shownTargets = "";
+      }
       content = h(
         "div",
         { class: "board-workspace" },
@@ -1310,7 +1353,9 @@ export function createMatchScreen(root, submit, requestChoices) {
         summary.parentElement.open = true;
     }
     const nextScroll = main.querySelector(".action-scroll");
-    if (nextScroll) nextScroll.scrollTop = actionTop;
+    if (nextScroll)
+      (nextScroll.querySelector(".decision-content") ?? nextScroll).scrollTop =
+        actionTop;
     if (restore) focus(restore);
     if (tab === "Board" && result) highlightResult(main, result);
     if (animateNext && !feedback.reduced()) {

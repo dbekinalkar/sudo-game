@@ -140,12 +140,12 @@ Use the [interface guidelines](../design/web/INTERFACE-GUIDELINES.md). Keep thes
 
 **Direction** — A technical, tactile strategy board drawn like a printed network diagram. Make clearings and piece movement the focus. A legal route lights up between its two clearing ports.
 
-- [ ] **Spacing.** Use a 4 px rhythm. Give Back, Cancel, and Confirm a reserved footer so Build choices and help stay clear of it.
-- [ ] **Color and icons.** Use flat graphite surfaces and quiet dividers. Keep faction and suit colors where they carry meaning. Use consistent symbols for pieces and services, with readable names in help and the inspector.
-- [ ] **Copy and type.** Show each service’s role, license cost, and VP together. Use License Generator, Build Server, and Deployment Server consistently. Put the active job and responder beside the action. Make clearing IDs larger and align counts with tabular numerals.
-- [ ] **Layout and details.** Give the board the most visual weight. Align faction counts and services inside clearings, fit the IBM queue into compact rows, and keep info popups fully visible with focus returned on close.
-- [ ] **Visuals and motion.** Distinguish selection, legal targets, battle responses, keyboard focus, and results. Use a brief yellow sweep for new targets and animate resolved movement along its route. Provide steady equivalents for reduced motion.
-- [ ] **Review.** Compare the Microsoft Build and IBM Counter screens at 1280×800 and 1440×920. Verify an uninterrupted and interrupted March, a crowded clearing, keyboard play, and reduced motion.
+- [x] **Spacing.** Use a 4 px rhythm. Give Back, Cancel, and Confirm a reserved footer so Build choices and help stay clear of it.
+- [x] **Color and icons.** Use flat graphite surfaces and quiet dividers. Keep faction and suit colors where they carry meaning. Use consistent symbols for pieces and services, with readable names in help and the inspector.
+- [x] **Copy and type.** Show each service’s role, license cost, and VP together. Use License Generator, Build Server, and Deployment Server consistently. Put the active job and responder beside the action. Make clearing IDs larger and align counts with tabular numerals.
+- [x] **Layout and details.** Give the board the most visual weight. Align faction counts and services inside clearings, fit the IBM queue into compact rows, and keep info popups fully visible with focus returned on close.
+- [x] **Visuals and motion.** Distinguish selection, legal targets, battle responses, keyboard focus, and results. Use a brief yellow sweep for new targets and animate resolved movement along its route. Provide steady equivalents for reduced motion.
+- [x] **Review.** Compare the Microsoft Build and IBM Counter screens at 1280×800 and 1440×920. Verify an uninterrupted and interrupted March, a crowded clearing, keyboard play, and reduced motion.
 
 Polish checklist informed by [unslop by Damir Sokolovsky](https://heydamir.design/unslop).
 

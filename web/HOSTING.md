@@ -1,0 +1,26 @@
+# Hosting and multiplayer design
+
+**Recommendation.** Start on Cloudflare Workers Free with Static Assets. Add a SQLite-backed Durable Object per match when the hosted lobby is ready. This gives the SPA, API, WebSocket, and Discord callback one origin. The C++ engine runs as WASM. The Worker handles HTTP, WebSockets, storage, and login. The research below was checked on December 24, 2026. [Static SPA routing](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/) · [Workers WASM](https://developers.cloudflare.com/workers/runtime-apis/webassembly/) · [Durable Object WebSockets](https://developers.cloudflare.com/durable-objects/best-practices/websockets/).
+
+## Free hosting shortlist
+
+| Option | Fit for SUDO | Free-tier constraint |
+| --- | --- | --- |
+| **Cloudflare Workers + Static Assets + Durable Objects** | Same-origin SPA and game API, durable per-match state, and WebSockets that stay connected when idle objects hibernate. The Worker loads a precompiled WASM module. | Workers Free allows 100,000 dynamic requests/day and 10 ms CPU per Worker HTTP request. Durable Objects have separate request, duration, and storage limits. Free uses SQLite-backed objects, with 100,000 requests/day, 13,000 GB-seconds/day, 100,000 rows written/day, and 5 GB total stored data. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) |
+| **Cloudflare Pages** | Good static SPA host if the GUI needs its own deployment. Deep links fall back to the SPA by default when there is no top-level `404.html`. Pair it with a separate game backend. | Free supports 500 builds/month. A separate backend origin adds session and callback configuration. [Pages serving](https://developers.cloudflare.com/pages/configuration/serving-pages/) · [Pages limits](https://developers.cloudflare.com/pages/platform/limits/) |
+| **Fermyon Cloud Starter + Spin** | A WASI-oriented alternative for HTTP actions and polling. The C++ engine would need a Spin/WASI adapter. Confirm inbound WebSocket and match coordination support before choosing it for live rooms. | Starter lists 100,000 executions/month, 5 GB egress/month, and one SQLite database. [Spin deployment options](https://spinframework.dev/v3/deploying) · [Fermyon quotas](https://developer.fermyon.com/cloud/faq) |
+| **Render Free + static site** | Run a portable Node server hosting the WASM engine with inbound WebSockets. Useful if Workers runtime constraints become a blocker. | The free service sleeps after 15 minutes without inbound traffic and loses local files when it sleeps or restarts. Durable matches need an external datastore. [Render Free](https://render.com/docs/free) · [Render WebSockets](https://render.com/docs/websocket) |
+
+## Game boundary
+
+- **Browser.** The SPA uses typed actions and seat-scoped JSON views. Browser WASM can run a local demo or help render the information a seat already has.
+- **Match server.** Resolve the caller's seat from their session and room membership. Pass an action and expected revision to the C++ authority. Commit the accepted action and its revision before notifying clients. Keep the seed, random state, raw match record, and other seats' private hands and logs on the server. [Existing engine design](../game/FRAMEWORK.md).
+- **Room lifecycle.** Start with HTTP create, join, ready, view, and action endpoints. On reconnect or object wake, restore the match from its saved versioned record and return a fresh seat view. Add WebSockets for update notifications so idle rooms can hibernate. Measure cold replay, action execution, and memory with long four-seat matches before relying on the free tier. [Durable Object coordination](https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/).
+
+The local prototype builds a roughly 202 KiB WASM binary and exercises initial four-seat setup in both runtimes. Production capacity still needs measurements of real actions and long-match replay. [Run the prototype](README.md).
+
+## Guest seats and Discord
+
+1. **Guest play first.** Issue an opaque session ID in an HTTPS `HttpOnly`, `Secure`, `SameSite=Lax` cookie. Keep identity, room membership, and seat assignment separate so reconnects restore a seat using the session. Validate the origin of write requests and WebSocket upgrades. [Cookie attributes](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie).
+2. **Link Discord later.** Start authorization from the guest session using a single-use `state`, PKCE, and the `identify` scope. Exchange the code on the server and link the Discord user ID to the existing identity, preserving room and seat membership. Keep any Discord secret in Worker secrets and rotate the app session after linking. [Discord OAuth2](https://docs.discord.com/developers/topics/oauth2) · [OAuth security guidance](https://www.rfc-editor.org/rfc/rfc9700.html) · [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/).
+3. **First playable web milestone.** Verify that four guest sessions can join, finish setup, submit a turn, and reconnect into their own hands and logs before adding Discord or the board GUI.

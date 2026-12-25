@@ -4,6 +4,8 @@ This workspace builds the existing C++ game core into one WASM module. The brows
 
 See the [web interface specification](../design/web/DESIGN.html) for the browser layouts, guest lobby, and multiplayer action flows.
 
+See the [web development TODO](TODO.md) for milestones and release checks.
+
 ## Run locally
 
 Use CMake, Ninja, an activated Emscripten SDK, and Node.js 22.19 or newer. The repository's [WASM Conan profile](../game/profiles/wasm) supplies Emscripten. If using that profile, source its generated `game/build/wasm/build/Release/generators/conanbuild.sh` in your build shell. If the SDK cannot find Python on NixOS, set `EMSDK_PYTHON` to an installed Python 3 executable.

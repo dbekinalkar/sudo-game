@@ -18,9 +18,9 @@ assert.equal(browserFixture.deckRemaining, 42);
 assert.deepEqual(browserFixture.handSizes, [3, 3, 3, 3]);
 
 const navigation = { headers: { Accept: "text/html" } };
-const deepLink = await fetch(new URL("/matches/sample", base), navigation);
+const deepLink = await fetch(new URL("/rooms/sample", base), navigation);
 assert.equal(deepLink.status, 200);
-assert.match(await deepLink.text(), /SUDO WebAssembly check/);
+assert.match(await deepLink.text(), /<title>SUDO<\/title>/);
 
 const missing = await fetch(new URL("/api/missing", base), navigation);
 assert.equal(missing.status, 404);
@@ -30,4 +30,6 @@ const post = await fetch(new URL("/api/preview", base), { method: "POST" });
 assert.equal(post.status, 405);
 assert.equal(post.headers.get("allow"), "GET");
 
-console.log("The static and Worker WASM builds agree. SPA and API routing passed.");
+console.log(
+  "The static and Worker WASM builds agree. SPA and API routing passed.",
+);

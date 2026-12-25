@@ -1,6 +1,6 @@
 # SUDO web
 
-This workspace builds the existing C++ game core into one WASM module. The browser and a Cloudflare Worker both run a fixed, public four-seat setup and compare their results. The page is a development check for the future GUI. [Hosting research and multiplayer design](../design/web/HOSTING.md).
+SUDO runs guest matches for two to four players. The browser renders a seat-specific view. A Cloudflare Worker and a SQLite-backed Durable Object run the authoritative C++ rules as WASM and persist accepted actions. [Hosting research and multiplayer design](../design/web/HOSTING.md).
 
 See the [web interface specification](../design/web/DESIGN.html) for the browser layouts, guest lobby, and multiplayer action flows.
 
@@ -23,6 +23,31 @@ Open a separate shell with your current Node.js on the path. From `web/`, run th
 npx --yes wrangler@4.177.0 dev --ip 127.0.0.1 --port 8787
 ```
 
-Open [the local check](http://127.0.0.1:8787). It reports whether the browser and Worker agree on the starting seat, remaining deck size, and four public hand counts.
+Open [SUDO](http://127.0.0.1:8787) and create a guest room. Set the player count, map, deck, setup mode, and factions before sharing the invite. Each player should open it in a separate browser profile or browser context, claim a seat, and mark ready. The host starts once all seats are ready.
 
-With Wrangler running, run `node tests/smoke.mjs` from `web/` to check the served WASM binary, the Worker result, and SPA and API routing. Generated assets go in `web/dist/`.
+Refresh or reopen the invite in the same browser profile to resume your seat. Seats stay claimed for the life of the room. Tabs in the same profile share a seat and a stale tab must resync before acting. Room membership expires seven days after creation. Keep the host browser's guest session to start an existing lobby.
+
+Three- and four-seat web matches currently use Campus. Two-seat matches offer all six maps. Advanced draft supports three and four seats. The game exposes only the combinations tracked by the [core roadmap](../game/TODO.md).
+
+Use the board or node list to inspect sites and open available actions. Some faction effects and compound actions use the typed controls under **Compound action**. The player log shows the events available to your seat. The [WASM setup check](http://127.0.0.1:8787/preview.html) still compares the public four-seat preview in the browser and Worker.
+
+## Verify
+
+With Wrangler running, run these commands from `web/`. Generated assets go in `web/dist/`.
+
+```sh
+node tests/smoke.mjs
+node tests/rooms.mjs
+node tests/replay.mjs ../game/build/native/build/Debug/sudo_game
+```
+
+The replay check uses the built native executable and Python 3. Set `PYTHON` if the interpreter has another name. It compares native and WASM logs across seeded victories, then checks restore, content, and visibility.
+
+For browser verification, install Playwright Core locally with `npm install --no-save --no-package-lock playwright-core` and set `CHROMIUM_PATH` to your Chromium executable.
+
+```sh
+node tests/browser.mjs
+node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
+```
+
+The first browser check uses the local Worker with four guest sessions. The second pins fixture seeds by routing browser requests to a test WASM instance, then plays through victory and a battle reconnect. To verify durable storage, run `tests/rooms.mjs` with the Worker URL, `save`, and a temporary path outside the repository. Restart Wrangler with the same persistence directory, then run the same command with `restore`. Remove the temporary file after the check because it contains test session cookies.

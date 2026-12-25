@@ -7,7 +7,7 @@ import {
   resultPanel,
 } from "./results.mjs";
 import { soundMixer } from "./cues.mjs";
-import { operatorCards, turnSheet } from "./turn.mjs";
+import { info, operatorCards, turnSheet } from "./turn.mjs";
 import { button, element as h, field, panel, titleCase } from "./ui.mjs";
 import {
   cardRule,
@@ -69,12 +69,49 @@ function actionDescription(command, view, localCompile) {
 const phases = ["Init", "Run", "Sync"];
 const diagnostics = new URLSearchParams(location.search).get("debug") === "1";
 
+const microsoftServices = {
+  license: "License Server",
+  server: "Build Server",
+  update: "Windows Update",
+};
+const draftTerms = {
+  "Mainframe corner": "Mainframe",
+  "Mainframe clearing": "Mainframe",
+  "License Server clearing": "License Server",
+  "Windows Update clearing": "Windows Update",
+  "Host corner": "Infected Host",
+};
+
+function licenseCount(count) {
+  return count + (count === 1 ? " license" : " licenses");
+}
+
+function nameLogActors(text, view, started = false) {
+  return text
+    .split("\n")
+    .map((line) => {
+      if (line.includes(" began a turn.")) started = true;
+      if (!started) return line;
+      return line.replace(/\bseat ([1-4])\b/gi, (label, seat) => {
+        const faction = view.players[Number(seat) - 1]?.faction;
+        return faction && faction !== "Unassigned" ? faction : label;
+      });
+    })
+    .join("\n");
+}
+
+function resultText(result, view) {
+  return nameLogActors(result.text, view, result.frame > view.firstTurnFrame);
+}
+
 function history(view, frame) {
   const target =
     frame != null
       ? view.results?.find((result) => result.frame === frame)
       : null;
-  const lines = view.log.trim().split("\n").filter(Boolean);
+  const lines = nameLogActors(view.log.trim(), view)
+    .split("\n")
+    .filter(Boolean);
   const groups = [];
   for (const line of lines) {
     if (/began a turn\./.test(line) || !groups.length) groups.push([]);
@@ -88,7 +125,7 @@ function history(view, frame) {
           "div",
           { id: "result-log", tabindex: -1 },
           h("h3", {}, "Result " + frame),
-          h("pre", {}, target.text),
+          h("pre", {}, resultText(target, view)),
         )
       : null,
     ...(groups.length
@@ -580,7 +617,11 @@ export function createMatchScreen(root, submit, requestChoices) {
       void play(draft.command, [value]);
       return;
     }
-    draft.labels.push(option.label);
+    draft.labels.push(
+      (draft.command === "build" && !draft.prefix.length
+        ? microsoftServices[value]
+        : null) ?? option.label,
+    );
     draft.prefix.push(value);
     void queryDraft();
   }
@@ -659,6 +700,18 @@ export function createMatchScreen(root, submit, requestChoices) {
       : null;
     if (draft) {
       const answer = draft.choices;
+      const setupTerm =
+        draft.command === "setup-microsoft"
+          ? ["Microsoft HQ", ...Object.values(microsoftServices)][
+              draft.prefix.length
+            ]
+          : null;
+      const buildTerm =
+        draft.command === "build" ? microsoftServices[draft.prefix[0]] : null;
+      const buildQuote = buildTerm
+        ? view.microsoftBuild?.[draft.prefix[0]]
+        : null;
+      const helpTerm = setupTerm ?? draftTerms[answer?.label] ?? answer?.label;
       const card = view.hand.find(
         (card) => String(card.id) === draft.prefix[0],
       );
@@ -700,7 +753,40 @@ export function createMatchScreen(root, submit, requestChoices) {
           ? h("p", { role: "status" }, "Finding legal choices…")
           : null,
         notice ? h("p", { role: "status" }, notice) : null,
-        answer?.options.length ? h("h3", {}, answer.label) : null,
+        answer?.options.length
+          ? h(
+              "div",
+              { class: "decision-term" },
+              h("h3", {}, setupTerm ?? answer.label),
+              info(helpTerm, rules[helpTerm], true),
+            )
+          : null,
+        buildQuote
+          ? h(
+              "div",
+              { class: "build-quote" },
+              h(
+                "div",
+                { class: "decision-term" },
+                h(
+                  "strong",
+                  {},
+                  `${buildTerm} · ${licenseCount(buildQuote.licenses)} · +${buildQuote.points} VP`,
+                ),
+                info(buildTerm, rules[buildTerm], true),
+              ),
+              draft.prefix.length >= 2
+                ? h(
+                    "small",
+                    {},
+                    `Licenses selected · ${draft.prefix.length - 2}/${buildQuote.licenses}.`,
+                    draft.prefix.length - 2 < buildQuote.licenses
+                      ? " Choose highlighted clearings in the connected network you rule."
+                      : "",
+                  )
+                : null,
+            )
+          : null,
         answer?.options.some(mapOption) && !draft.loading
           ? h(
               "p",
@@ -738,17 +824,50 @@ export function createMatchScreen(root, submit, requestChoices) {
             ? []
             : (answer?.options
                 .filter((option) => !mapOption(option))
-                .map((option) =>
-                  button(option.label, () => chooseOption(option.value), {
-                    "data-next-option": draft.loading ? null : option.value,
-                    class: option.abend
-                      ? "abend-option"
-                      : option.suit
-                        ? suitClass(option.suit)
+                .map((option) => {
+                  const service =
+                    draft.command === "build" && !draft.prefix.length
+                      ? microsoftServices[option.value]
+                      : null;
+                  const quote = service
+                    ? view.microsoftBuild?.[option.value]
+                    : null;
+                  const choice = button(
+                    service ?? option.label,
+                    () => chooseOption(option.value),
+                    {
+                      "data-next-option": draft.loading ? null : option.value,
+                      class: option.abend
+                        ? "abend-option"
+                        : option.suit
+                          ? suitClass(option.suit)
+                          : null,
+                      disabled: sending || draft.loading,
+                      "aria-describedby": quote
+                        ? "build-quote-" + option.value
                         : null,
-                    disabled: sending || draft.loading,
-                  }),
-                ) ?? []),
+                    },
+                  );
+                  return service
+                    ? h(
+                        "div",
+                        { class: "build-service-choice" },
+                        h(
+                          "div",
+                          { class: "decision-term" },
+                          choice,
+                          info(service, rules[service], true),
+                        ),
+                        quote
+                          ? h(
+                              "small",
+                              { id: "build-quote-" + option.value },
+                              `${licenseCount(quote.licenses)} · +${quote.points} VP`,
+                            )
+                          : null,
+                      )
+                    : choice;
+                }) ?? []),
         ),
         answer && !answer.complete && !answer.options.length && !draft.loading
           ? h("p", {}, "No legal choices in the current state.")
@@ -917,12 +1036,13 @@ export function createMatchScreen(root, submit, requestChoices) {
     );
     const restore = activeControl?.id
       ? "#" + CSS.escape(activeControl.id)
-      : ["tab", "node", "openAction", "nextOption", "rival"].flatMap((key) =>
-          activeControl?.dataset[key]
-            ? [
-                `[data-${key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}="${CSS.escape(activeControl.dataset[key])}"]`,
-              ]
-            : [],
+      : ["tab", "node", "openAction", "nextOption", "rival", "help"].flatMap(
+          (key) =>
+            activeControl?.dataset[key]
+              ? [
+                  `[data-${key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}="${CSS.escape(activeControl.dataset[key])}"]`,
+                ]
+              : [],
         )[0];
     boardObserver?.disconnect();
     const hand = () =>
@@ -1037,7 +1157,7 @@ export function createMatchScreen(root, submit, requestChoices) {
             ),
             detail === "result"
               ? (resultPanel(
-                  result,
+                  result && { ...result, text: resultText(result, view) },
                   (site) => {
                     selected = site;
                     detail = "clearing";
@@ -1268,7 +1388,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         promptKey = key;
       } else if (fresh && previous && latest.text.trim()) {
         live.textContent =
-          "Latest result. " + latest.text.trim().split("\n")[0];
+          "Latest result. " + resultText(latest, view).trim().split("\n")[0];
       }
       actions = [];
       notice = "";

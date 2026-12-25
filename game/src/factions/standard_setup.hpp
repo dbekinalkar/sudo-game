@@ -79,6 +79,12 @@ private:
 std::optional<IbmOperator> parse_operator(std::string_view name);
 std::string_view operator_name(IbmOperator system_operator);
 std::string_view job_name(JobColumn job);
+struct MicrosoftBuildQuote {
+  std::size_t licenses;
+  std::size_t points;
+};
+std::optional<MicrosoftBuildQuote> microsoft_build_quote(ServiceType service,
+                                                         std::size_t remaining);
 std::size_t process_reserve(const CampusBoard &board, Seat seat,
                             Faction faction);
 

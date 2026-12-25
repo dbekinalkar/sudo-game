@@ -114,11 +114,13 @@ export const rules = {
     "Remove a card from your hand. The game applies the current discard rules.",
   "Retry attack": "Start the offered follow-up battle at the same clearing.",
   "Build Server":
-    "A Microsoft compilation piece. Its suit matches the clearing.",
+    "Activate it during Run to pay a compile cost matching this clearing’s suit.",
   "License Server":
-    "Produces licenses in Init and counts as a compilation piece of its clearing’s suit.",
+    "Places one license at its clearing in Init, while supplies last. Spend licenses to build services.",
   "Windows Update":
-    "Increases Microsoft’s Sync draw as you build more. Counts as a compilation piece of its clearing’s suit.",
+    "Roll Out places one process here. Building more Windows Update services also increases Microsoft’s Sync draw.",
+  "Microsoft HQ":
+    "Microsoft’s starting corner and the destination for System Restore. Other factions can move into HQ but cannot place pieces there.",
   Mainframe:
     "Lets IBM recruit and provides a compilation piece. Its system operator determines its queue abilities.",
   Distribution: "Provides GNU a recruitment site and a compilation piece.",

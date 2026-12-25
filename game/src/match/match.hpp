@@ -745,6 +745,9 @@ public:
   }
   PlayerView view_for(Seat viewer) const;
   std::vector<LogEntry> log_for(Seat viewer) const;
+  bool valid_move_route(Seat actor, const MoveProcesses &move) const;
+  bool valid_battle_target(Seat actor, NodeId node, Seat defender) const;
+  bool valid_setup(Seat actor, const SetupCommand &command) const;
 
   CommandStatus submit(Seat actor, Revision expected, Command command,
                        ActionModifiers modifiers = {});

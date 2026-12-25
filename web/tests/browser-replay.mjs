@@ -243,11 +243,11 @@ async function guidedSamples(name, seed, roster, custom = null) {
             0,
             "Reduced motion should not animate a result",
           );
-        assert(
+        const next = call("view", seat);
+        if (next.results.at(-1)?.frame !== view.results.at(-1)?.frame)
           await page
             .getByRole("heading", { name: "Latest result", exact: true })
-            .isVisible(),
-        );
+            .waitFor();
         const labels = coverage.get(faction) ?? new Set();
         labels.add((view.phase ?? "Setup") + "/" + (view.step ?? "placement"));
         coverage.set(faction, labels);

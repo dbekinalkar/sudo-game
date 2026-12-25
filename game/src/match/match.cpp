@@ -1729,7 +1729,8 @@ bool MatchSession::valid_setup(Seat actor, const SetupCommand &command) const {
 }
 
 CommandStatus MatchSession::submit(Seat actor, Revision expected,
-                                   Command command, ActionModifiers modifiers) {
+                                   Command command, ActionModifiers modifiers,
+                                   bool preview) {
   const auto &current = frames_[cursor_];
   if (seat_index(actor) >= current.state.turn_order.count)
     return CommandStatus::wrong_turn;
@@ -2315,6 +2316,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     next.finish_orchestration();
   if (state.batch_processing)
     next.advance_batch_processing();
+  if (preview)
+    return CommandStatus::accepted;
   if (cursor_ + 1 == frames_.size()) {
     frames_.push_back(std::move(next));
   } else {

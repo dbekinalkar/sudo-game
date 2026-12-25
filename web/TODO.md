@@ -51,7 +51,7 @@ Use the supplied `design/tui/Grove-TUI-Mockup.html` for interaction and informat
 
 ### Prototype an IBM turn
 
-- [ ] Mock a normal IBM Run turn that enters the job queue, moves into battle, pauses for a response, and returns to the queue. Show desktop and phone layouts, the acting and waiting seats, and opponent inspection during an unfinished action. Keep the active prompt and affected clearing visible together.
+- [x] Mock a normal IBM Run turn that enters the job queue, moves into battle, pauses for a response, and returns to the queue. Show the desktop layout, the acting and waiting seats, and opponent inspection during an unfinished action. Keep the active prompt and affected clearing visible together.
 
 ### Redesign the map
 
@@ -77,7 +77,7 @@ Use the supplied `design/tui/Grove-TUI-Mockup.html` for interaction and informat
 
 ### Verify the redesign
 
-- [ ] Walk through the IBM turn and battle on desktop and phone with keyboard and touch. A player unfamiliar with IBM can explain the chosen card, inspect an opponent, identify the current phase and job, and reach confirmation without entering an invalid combination or consulting the rulebook. Verify reconnect during the response and inspect bystander views for private information.
+- [ ] Walk through the IBM turn and battle on desktop with keyboard and pointer. A player unfamiliar with IBM can explain the chosen card, inspect an opponent, identify the current phase and job, and reach confirmation without entering an invalid combination or consulting the rulebook. Verify reconnect during the response and inspect bystander views for private information.
 
 ## 6. Release hosted guest play
 
@@ -92,6 +92,7 @@ Use the supplied `design/tui/Grove-TUI-Mockup.html` for interaction and informat
 - [ ] Define unlinking and session recovery. Verify that linking, signing back in, and reconnecting after a restart restore the same seat without exposing another player's data.
 
 ## Deferred
+- **Phone layout.** Adapt the desktop playability redesign for narrow screens and touch after milestone 5.1.
 
 - **Local browser practice.** If added, run the local authority in WASM and use a private handoff screen for shared devices. Verify undo, redo, and undo followed by the same action, including identical random results and the correct per-seat log.
 - **Expanded content.** Keep bots and hirelings deferred until their expanded rulesets are ready. Follow the core roadmap for later factions and play above four seats.

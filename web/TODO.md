@@ -19,31 +19,31 @@ Work through the milestones in order. Check off each task after its relevant che
 
 ## 2. Build the authoritative match service
 
-- [ ] Replace the preview-only bridge with a versioned WASM interface for match creation, restore, typed commands, legal choices, and seat-projected views and logs. Match native outcomes with fixed seeds and command fixtures.
-- [ ] Store each room and match durably. Commit accepted commands and revisions before publishing updates. Restore pending decisions and RNG position after restart, and define handling for unsupported record versions.
-- [ ] Derive the actor from the authorized session and seat. Validate command payloads and expected revisions. Deduplicate retries, reject stale submissions, and test concurrent requests and lost acknowledgments.
-- [ ] Keep seeds, raw records, and private command details on the authority. Verify that views, events, API errors, and runtime logs expose only their intended information. Keep hosted game history read-only.
+- [x] Replace the preview-only bridge with a versioned WASM interface for match creation, restore, typed commands, legal choices, and seat-projected views and logs. Match native outcomes with fixed seeds and command fixtures.
+- [x] Store each room and match durably. Commit accepted commands and revisions before publishing updates. Restore pending decisions and RNG position after restart, and define handling for unsupported record versions.
+- [x] Derive the actor from the authorized session and seat. Validate command payloads and expected revisions. Deduplicate retries, reject stale submissions, and test concurrent requests and lost acknowledgments.
+- [x] Keep seeds, raw records, and private command details on the authority. Verify that views, events, API errors, and runtime logs expose only their intended information. Keep hosted game history read-only.
 
 ## 3. Ship the guest lobby and reconnect flow
 
-- [ ] Add guest sessions and home, create, join, and resume routes. Support shareable invites, seat claims, and ready status. Define room expiry, host departure, and the behavior of multiple tabs on one seat.
-- [ ] Give the host configuration for 2–4 seats, map, deck, setup mode, factions or eligible pool, and landmarks. Default to Campus and Base, show Reach guidance, and expose only combinations the core supports. Define how configuration changes affect readiness.
-- [ ] Add revision notifications and reconnect recovery. Reload the authorized view and unresolved prompt before enabling actions. Show actionable messages for full rooms, invalid invites, missing sessions, and interrupted connections.
-- [ ] Verify with four isolated browser sessions that readiness and seat claims survive refresh and server restart. Verify that guessing an invite or seat identifier cannot grant access to another seat's view.
+- [x] Add guest sessions and home, create, join, and resume routes. Support shareable invites, seat claims, and ready status. Define room expiry, host departure, and the behavior of multiple tabs on one seat.
+- [x] Give the host configuration for 2–4 seats, map, deck, setup mode, factions or eligible pool, and landmarks. Default to Campus and Base, show Reach guidance, and expose only combinations the core supports. Define how configuration changes affect readiness.
+- [x] Add revision notifications and reconnect recovery. Reload the authorized view and unresolved prompt before enabling actions. Show actionable messages for full rooms, invalid invites, missing sessions, and interrupted connections.
+- [x] Verify with four isolated browser sessions that readiness and seat claims survive refresh and server restart. Verify that guessing an invite or seat identifier cannot grant access to another seat's view.
 
 ## 4. Play a match to victory in the browser
 
-- [ ] Implement interactive Standard placement and the Campus/Base match layout. Keep the board, phase, active seat, pending responder, scores, available actions, and seat log discoverable throughout the match.
-- [ ] Implement the normal Init, Run, and Sync flow with move, build, recruit, compile, and phase completion for the first supported lineup. Show legal targets, costs, choices, and accepted outcomes from the authority. Preserve valid draft inputs after a rejection.
-- [ ] Implement targeted battles and their nested prompts. Require an explicit pass when the defender has zero eligible Interrupts. Keep the public waiting view identical across eligibility cases and exclude bystanders from response controls.
-- [ ] Show victory method, final standing, and the viewer's log. Verify seeded two- and four-seat Standard matches through victory, including reconnect during a battle and a completed turn with keyboard only at a narrow viewport.
+- [x] Implement interactive Standard placement and the Campus/Base match layout. Keep the board, phase, active seat, pending responder, scores, available actions, and seat log discoverable throughout the match.
+- [x] Implement the normal Init, Run, and Sync flow with move, build, recruit, compile, and phase completion for the first supported lineup. Show legal targets, costs, choices, and accepted outcomes from the authority. Preserve valid draft inputs after a rejection.
+- [x] Implement targeted battles and their nested prompts. Require an explicit pass when the defender has zero eligible Interrupts. Keep the public waiting view identical across eligibility cases and exclude bystanders from response controls.
+- [x] Show victory method, final standing, and the viewer's log. Verify seeded two- and four-seat Standard matches through victory, including reconnect during a battle and a completed turn with keyboard only at a narrow viewport.
 
 ## 5. Cover the supported rules and content
 
-- [ ] Add Advanced Setup for supported seat counts, including draft locks, immediate faction placement, Worm profiles, and private keep-three. Verify reconnect during placement and private selection.
-- [ ] Cover the current roster's faction boards and actions, all three decks, legal card payments, ordered and compound effects, and 3–4-seat Monopoly rules. Verify points, tiebreak, Monopoly, and coalition results.
-- [ ] Render all six maps and their overlays, special routes, off-grid regions, and landmarks as the core verifies each player-count combination. Give the node list the same legal actions as the graph.
-- [ ] Run seeded browser matches for two, three, and four seats. Compare projected state and logs with native fixtures and verify that recoveries preserve the correct responder, hand, and log. Gate any pending core content using the [core roadmap](../game/TODO.md).
+- [x] Add Advanced Setup for supported seat counts, including draft locks, immediate faction placement, Worm profiles, and private keep-three. Verify reconnect during placement and private selection.
+- [x] Cover the current roster's faction boards and actions, all three decks, legal card payments, ordered and compound effects, and 3–4-seat Monopoly rules. Verify points, tiebreak, Monopoly, and coalition results.
+- [x] Render all six maps and their overlays, special routes, off-grid regions, and landmarks as the core verifies each player-count combination. Give the node list the same legal actions as the graph.
+- [x] Run seeded browser matches for two, three, and four seats. Compare projected state and logs with native fixtures and verify that recoveries preserve the correct responder, hand, and log. Gate any pending core content using the [core roadmap](../game/TODO.md).
 
 ## 6. Release hosted guest play
 

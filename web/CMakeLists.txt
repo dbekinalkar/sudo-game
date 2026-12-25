@@ -8,20 +8,32 @@ endif()
 add_subdirectory(../game game-core EXCLUDE_FROM_ALL)
 
 set(site_dir "${CMAKE_CURRENT_SOURCE_DIR}/dist")
-foreach(asset IN ITEMS index.html browser.mjs preview.mjs)
+find_program(NODE_EXECUTABLE node REQUIRED)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/../design/game/MAPS.md"
+  "${CMAKE_CURRENT_SOURCE_DIR}/engine/board-positions.mjs")
+execute_process(COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/engine/board-positions.mjs"
+  OUTPUT_VARIABLE board_positions COMMAND_ERROR_IS_FATAL ANY)
+configure_file(site/positions.mjs.in "${site_dir}/positions.mjs" @ONLY)
+foreach(asset IN ITEMS index.html preview.html browser.mjs preview.mjs game.mjs match.mjs game.css ui.mjs)
   configure_file("site/${asset}" "${site_dir}/${asset}" COPYONLY)
 endforeach()
 
-add_executable(sudo_web_core engine/preview.cpp)
+add_executable(sudo_web_core engine/preview.cpp engine/match.cpp
+  ../game/src/terminal/cli.cpp ../game/src/terminal/commands.cpp)
 target_link_libraries(sudo_web_core PRIVATE sudo_game_core)
+target_compile_options(sudo_web_core PRIVATE -fexceptions)
+target_compile_options(sudo_game_core PRIVATE -fexceptions)
 # Cloudflare supplies the precompiled module through instantiateWasm.
 # The browser glue can fetch the same binary when loaded as a static asset.
 target_link_options(sudo_web_core PRIVATE
   --no-entry
+  -fexceptions
   "-sMODULARIZE"
   "-sEXPORT_ES6"
   "-sENVIRONMENT=web"
   "-sEXPORTED_RUNTIME_METHODS=UTF8ToString"
+  "-sEXPORTED_FUNCTIONS=_malloc,_free"
   "-sALLOW_MEMORY_GROWTH"
   "-sFILESYSTEM=0"
 )

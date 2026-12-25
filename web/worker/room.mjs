@@ -1,0 +1,309 @@
+import { DurableObject } from "cloudflare:workers";
+import { engineCall } from "../engine/bridge.mjs";
+import { loadEngine } from "./engine.mjs";
+
+const defaultRoster = ["microsoft", "ibm", "gnu", "virus", "worm"];
+const maps = [
+  "campus",
+  "backbone",
+  "switchboard",
+  "firewall",
+  "partition",
+  "outage",
+];
+const decks = ["base", "extensions", "automation"];
+const roomLifetime = 7 * 24 * 60 * 60 * 1000;
+const defaultConfig = {
+  players: 2,
+  map: "campus",
+  deck: "base",
+  setup: "standard",
+  factions: defaultRoster.slice(0, 2),
+  landmarks: 0,
+  overlays: 0,
+};
+
+function response(value, status = 200) {
+  return Response.json(value, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+function failure(error, status = 400) {
+  return response({ error }, status);
+}
+
+function validConfiguration(config) {
+  if (!config || typeof config !== "object") return false;
+  const {
+    players,
+    map,
+    deck,
+    setup,
+    factions,
+    landmarks,
+    overlays = 0,
+  } = config;
+  return (
+    [2, 3, 4].includes(players) &&
+    maps.includes(map) &&
+    decks.includes(deck) &&
+    ["standard", "advanced", "draft"].includes(setup) &&
+    (players === 2 || (map === "campus" && landmarks === 0)) &&
+    [0, 1, 2].includes(landmarks) &&
+    (setup !== "standard" || landmarks === 0) &&
+    Number.isInteger(overlays) &&
+    overlays >= 0 &&
+    overlays <= 7 &&
+    Array.isArray(factions) &&
+    new Set(factions).size === factions.length &&
+    factions.every((name) => defaultRoster.includes(name)) &&
+    (setup === "draft"
+      ? players >= 3 && factions.length > players
+      : factions.length === players)
+  );
+}
+
+export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec(
+      "CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY, data TEXT NOT NULL)",
+    );
+    this.engine = null;
+    this.loaded = null;
+  }
+
+  async fetch(request) {
+    const event = await request.json();
+    return this.ctx.blockConcurrencyWhile(() => this.dispatch(event));
+  }
+
+  async alarm() {
+    const room = this.read();
+    if (room && Date.now() >= room.expires) {
+      this.sql.exec("DELETE FROM room");
+      this.engine = null;
+      this.loaded = null;
+    } else if (room) {
+      await this.ctx.storage.setAlarm(room.expires);
+    }
+  }
+
+  read() {
+    const row = this.sql
+      .exec("SELECT data FROM room WHERE id = 1")
+      .toArray()[0];
+    return row ? JSON.parse(row.data) : null;
+  }
+
+  save(room) {
+    this.sql.exec(
+      "INSERT OR REPLACE INTO room (id, data) VALUES (1, ?)",
+      JSON.stringify(room),
+    );
+  }
+
+  lobby(room, session) {
+    return {
+      revision: room.revision,
+      host: room.members[0]?.session === session,
+      seat: room.members.findIndex((member) => member?.session === session) + 1,
+      config: room.config,
+      seats: Array.from({ length: room.config.players }, (_, index) => ({
+        claimed: Boolean(room.members[index]),
+        ready: room.members[index]?.ready ?? false,
+      })),
+      started: Boolean(room.record),
+    };
+  }
+
+  async match(room) {
+    this.engine ??= await loadEngine();
+    if (this.loaded !== room.record) {
+      const restored = JSON.parse(
+        engineCall(this.engine, "restore", room.record),
+      );
+      if (restored.error) return null;
+      this.loaded = room.record;
+    }
+    return this.engine;
+  }
+
+  async dispatch({ operation, session, body }) {
+    let room = this.read();
+    if (operation === "create") {
+      if (room) return failure("Room ID already used.", 409);
+      if (!session) return failure("Guest session required.", 401);
+      room = {
+        config: defaultConfig,
+        members: [{ session, ready: false }],
+        expires: Date.now() + roomLifetime,
+        revision: 0,
+        record: null,
+        receipts: {},
+      };
+      await this.ctx.storage.setAlarm(room.expires);
+      this.save(room);
+      return response(this.lobby(room, session), 201);
+    }
+    if (!room || Date.now() >= room.expires)
+      return failure("This invite is missing or expired.", 404);
+    const index = room.members.findIndex(
+      (member) => member?.session === session,
+    );
+    if (operation === "lobby") return response(this.lobby(room, session));
+    if (operation === "join") {
+      if (index >= 0) return response(this.lobby(room, session));
+      if (room.record) return failure("The match has already started.", 409);
+      if (
+        !session ||
+        !Number.isInteger(body.seat) ||
+        body.seat < 1 ||
+        body.seat > room.config.players
+      )
+        return failure("Choose an open seat.");
+      if (room.members[body.seat - 1])
+        return failure("That seat is already claimed.", 409);
+      room.members[body.seat - 1] = { session, ready: false };
+    } else {
+      if (index < 0) return failure("Claim a seat to access the match.", 403);
+      if (operation === "view" || operation === "action") {
+        if (!room.record) return failure("The match has not started.", 409);
+        const engine = await this.match(room);
+        if (!engine)
+          return failure("The saved match could not be restored.", 500);
+        if (operation === "view") {
+          return response(JSON.parse(engineCall(engine, "view", index + 1)));
+        }
+        const { id, revision, command, args } = body;
+        if (
+          typeof id !== "string" ||
+          !/^[a-z0-9-]{1,64}$/i.test(id) ||
+          !Number.isSafeInteger(revision) ||
+          revision < 0 ||
+          typeof command !== "string" ||
+          !/^[a-z][a-z-]{0,39}$/.test(command) ||
+          !Array.isArray(args) ||
+          args.length > 32 ||
+          !args.every(
+            (arg) => typeof arg === "string" && /^[a-z0-9-]{1,40}$/i.test(arg),
+          ) ||
+          [
+            "undo",
+            "redo",
+            "view",
+            "board",
+            "log",
+            "market",
+            "jobs",
+            "help",
+            "discard-pile",
+            "screen",
+          ].includes(command)
+        )
+          return failure("Invalid action.");
+        const action = [command, ...args].join(" ");
+        const receipt = room.receipts[index];
+        if (receipt?.id === id) {
+          return receipt.action === action && receipt.expected === revision
+            ? response({ revision: receipt.revision })
+            : failure("That submission ID was already used.", 409);
+        }
+        const result = JSON.parse(
+          engineCall(engine, "action", index + 1, revision, action),
+        );
+        if (result.error)
+          return failure(result.error, result.stale ? 409 : 422);
+        // Invalidate the in-memory match until its new record has been committed.
+        this.loaded = null;
+        const saved = engineCall(engine, "save");
+        if (!saved) return failure("The action could not be saved.", 500);
+        room.record = saved;
+        room.receipts[index] = {
+          id,
+          action,
+          expected: revision,
+          revision: revision + 1,
+        };
+        this.save(room);
+        this.loaded = saved;
+        return response({ revision: revision + 1 });
+      }
+      if (room.record) return failure("Match settings are locked.", 409);
+      if (operation === "ready") {
+        if (typeof body.ready !== "boolean")
+          return failure("Choose a readiness state.");
+        room.members[index].ready = body.ready;
+      } else if (operation === "configure" || operation === "start") {
+        if (index !== 0) return failure("Only the host can do that.", 403);
+        if (operation === "configure") {
+          if (!validConfiguration(body))
+            return failure("Choose a supported match configuration.");
+          if (room.members.slice(body.players).some(Boolean))
+            return failure("A guest occupies a seat you would remove.", 409);
+          const {
+            players,
+            map,
+            deck,
+            setup,
+            factions,
+            landmarks,
+            overlays = 0,
+          } = body;
+          room.config = {
+            players,
+            map,
+            deck,
+            setup,
+            factions,
+            landmarks,
+            overlays,
+          };
+          room.members.length = Math.min(room.members.length, players);
+          for (const member of room.members) if (member) member.ready = false;
+        } else {
+          if (!this.lobby(room, session).seats.every((seat) => seat.ready))
+            return failure("Every seat must be ready.", 409);
+          this.engine ??= await loadEngine();
+          const {
+            map,
+            deck,
+            players,
+            setup,
+            factions,
+            landmarks,
+            overlays = 0,
+          } = room.config;
+          const [seed] = crypto.getRandomValues(new Uint32Array(1));
+          const result = JSON.parse(
+            engineCall(
+              this.engine,
+              "create",
+              seed,
+              map,
+              deck,
+              players,
+              setup,
+              factions.join(" "),
+              landmarks,
+              overlays,
+            ),
+          );
+          if (result.error) return failure(result.error, 422);
+          room.record = engineCall(this.engine, "save");
+          if (!room.record)
+            return failure("The match could not be saved.", 500);
+          this.loaded = null;
+        }
+      } else {
+        return failure("Unknown room operation.", 404);
+      }
+    }
+    room.revision++;
+    this.save(room);
+    return response(this.lobby(room, session));
+  }
+}

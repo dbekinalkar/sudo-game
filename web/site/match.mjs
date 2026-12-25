@@ -1,11 +1,13 @@
 import {
   feedbackSettings,
   highlightResult,
+  animateResult,
+  abendNotice,
   resultCue,
   resultPanel,
 } from "./results.mjs";
 import { soundMixer } from "./cues.mjs";
-import { info, operatorCards, turnSheet } from "./turn.mjs";
+import { operatorCards, turnSheet } from "./turn.mjs";
 import { button, element as h, field, panel, titleCase } from "./ui.mjs";
 import {
   cardRule,
@@ -14,7 +16,7 @@ import {
   rules,
   suitClass,
 } from "./rules.mjs";
-import { mapPanel, mark, seatClass } from "./board.mjs";
+import { colorFactionText, mapPanel, mark, seatClass } from "./board.mjs";
 
 const tabs = ["Board", "Faction", "Hand", "Players", "Log", "Help"];
 const names = {
@@ -29,6 +31,8 @@ const names = {
   "setup-virus": "Place Virus",
   "setup-worm": "Place Worm",
   use: "Use an effect",
+  "gnu-order": "GNU order",
+  "trim-worm": "Trim inventory",
 };
 const label = (command) =>
   names[command] ?? titleCase(command.replaceAll("-", " "));
@@ -42,12 +46,32 @@ const simple = new Set([
   "retry-attack",
   "storage-hub",
 ]);
+function actionDescription(command, view, localCompile) {
+  if (command === "end") {
+    if (localCompile) return "Skip optional compilation and start Run Jobs.";
+    if (
+      view.phase === "Run" &&
+      view.ibm?.running &&
+      view.players[view.active - 1].faction === "IBM"
+    )
+      return "Finish the queue and enter Sync.";
+    return {
+      Init: "Start Run.",
+      Run: "End Run and enter Sync.",
+      Sync: "Complete this Sync step.",
+    }[view.phase];
+  }
+  if (command === "job" && view.ibm?.next)
+    return `Resolve a queued ${view.ibm.next} job.`;
+  return rules[label(command)];
+}
+
 const phases = ["Init", "Run", "Sync"];
 const diagnostics = new URLSearchParams(location.search).get("debug") === "1";
 
-function history(view, full, frame) {
+function history(view, frame) {
   const target =
-    full && frame != null
+    frame != null
       ? view.results?.find((result) => result.frame === frame)
       : null;
   const lines = view.log.trim().split("\n").filter(Boolean);
@@ -57,47 +81,36 @@ function history(view, full, frame) {
     groups.at(-1).push(line);
   }
   const initialTurn = groups[0]?.[0]?.includes("began a turn") ? 1 : 0;
-  if (full)
-    return panel(
-      "Your log",
-      target
-        ? h(
-            "div",
-            { id: "result-log", tabindex: -1 },
-            h("h3", {}, "Result " + frame),
-            h("pre", {}, target.text),
-          )
-        : null,
-      ...(groups.length
-        ? groups.map((group, index) =>
-            h(
-              "details",
-              { open: index === groups.length - 1 },
-              h(
-                "summary",
-                {},
-                /began a turn\./.test(group[0])
-                  ? `Turn ${index + initialTurn} · ${group[0]}`
-                  : "Setup",
-              ),
-              h(
-                "ol",
-                { class: "log-list" },
-                group.map((line) => h("li", {}, line)),
-              ),
-            ),
-          )
-        : [h("p", {}, "No events yet.")]),
-    );
   return panel(
-    "Recent events",
-    lines.length
+    "Your log",
+    target
       ? h(
-          "ol",
-          { class: "log-list" },
-          lines.slice(-4).map((line) => h("li", {}, line)),
+          "div",
+          { id: "result-log", tabindex: -1 },
+          h("h3", {}, "Result " + frame),
+          h("pre", {}, target.text),
         )
-      : h("p", {}, "No events yet."),
+      : null,
+    ...(groups.length
+      ? groups.map((group, index) =>
+          h(
+            "details",
+            { open: index === groups.length - 1 },
+            h(
+              "summary",
+              {},
+              /began a turn\./.test(group[0])
+                ? `Turn ${index + initialTurn} · ${group[0]}`
+                : "Setup",
+            ),
+            h(
+              "ol",
+              { class: "log-list" },
+              group.map((line) => h("li", {}, line)),
+            ),
+          ),
+        )
+      : [h("p", {}, "No events yet.")]),
   );
 }
 
@@ -329,11 +342,13 @@ export function createMatchScreen(root, submit, requestChoices) {
     "aria-live": "polite",
   });
   const main = h("div", { class: "match-shell" });
-  root.replaceChildren(live, main);
+  const effects = h("div", { class: "match-effects", "aria-hidden": "true" });
+  root.replaceChildren(live, main, effects);
   let view, selected, rival, draft, boardObserver, notice;
   let result,
     scoreChanges = [],
     animateNext = false,
+    changedPhase,
     logTarget;
   const feedback = feedbackSettings();
   const mixer = soundMixer();
@@ -344,96 +359,113 @@ export function createMatchScreen(root, submit, requestChoices) {
     });
   const preferences = () =>
     h(
-      "details",
-      { class: "feedback-settings" },
-      h("summary", {}, "Feedback settings"),
-      h(
-        "div",
-        { class: "choice-row" },
-        button(
-          feedback.values.audio ? "Mute game sounds" : "Enable game sounds",
-          async () => {
-            if (feedback.values.audio) {
-              mixer.stop();
-              feedback.update({ audio: false });
-            } else if (await mixer.enable()) {
+      "div",
+      { class: "feedback-tools" },
+      button(
+        feedback.values.audio ? "Sound on" : "Sound muted",
+        async () => {
+          if (feedback.values.audio) {
+            mixer.stop();
+            feedback.update({ audio: false });
+          } else {
+            try {
+              if (!(await mixer.enable())) return;
               feedback.update({ audio: true });
               mixer.play("response", feedback.values.volume);
+            } catch {
+              return;
             }
-            render();
-          },
-        ),
-        field(
-          "Effects volume",
-          h("input", {
-            type: "range",
-            min: 0,
-            max: 100,
-            value: Math.round(feedback.values.volume * 100),
-            oninput: (event) =>
-              feedback.update({ volume: Number(event.target.value) / 100 }),
-          }),
-        ),
-        field(
-          "Sound sample",
-          h(
-            "select",
-            {
-              "aria-label": "Sound sample",
-              onchange: (event) => {
-                audition = event.target.value;
+          }
+          render();
+        },
+        {
+          id: "sound-toggle",
+          "aria-label": feedback.values.audio
+            ? "Mute game sounds"
+            : "Enable game sounds",
+          "aria-pressed": String(feedback.values.audio),
+        },
+      ),
+      h(
+        "details",
+        { class: "feedback-settings" },
+        h("summary", {}, "Feedback settings"),
+        h(
+          "div",
+          { class: "choice-row" },
+          field(
+            "Effects volume",
+            h("input", {
+              type: "range",
+              min: 0,
+              max: 100,
+              value: Math.round(feedback.values.volume * 100),
+              oninput: (event) =>
+                feedback.update({ volume: Number(event.target.value) / 100 }),
+            }),
+          ),
+          field(
+            "Sound sample",
+            h(
+              "select",
+              {
+                "aria-label": "Sound sample",
+                onchange: (event) => {
+                  audition = event.target.value;
+                },
               },
-            },
-            [
-              ["response", "Response due"],
-              ["move", "Movement"],
-              ["battle", "Battle"],
-              ["victory", "Match complete"],
-            ].map(([id, text]) =>
-              h("option", { value: id, selected: audition === id }, text),
+              [
+                ["response", "Response due"],
+                ["move", "Movement"],
+                ["battle", "Battle"],
+                ["victory", "Match complete"],
+              ].map(([id, text]) =>
+                h("option", { value: id, selected: audition === id }, text),
+              ),
             ),
           ),
-        ),
-        button(
-          "Play sample",
-          async () => {
-            if (feedback.values.audio && (await mixer.enable()))
-              mixer.play(audition, feedback.values.volume);
-          },
-          { disabled: !feedback.values.audio },
-        ),
-        field(
-          "Motion",
-          h(
-            "select",
-            {
-              "aria-label": "Motion",
-              onchange: (event) =>
-                feedback.update({ motion: event.target.value }),
+          button(
+            "Play sample",
+            async () => {
+              if (feedback.values.audio && (await mixer.enable()))
+                mixer.play(audition, feedback.values.volume);
             },
-            [
-              ["system", "System preference"],
-              ["full", "Full motion"],
-              ["reduced", "Reduced motion"],
-            ].map(([value, text]) =>
-              h(
-                "option",
-                { value, selected: feedback.values.motion === value },
-                text,
+            { disabled: !feedback.values.audio },
+          ),
+          field(
+            "Motion",
+            h(
+              "select",
+              {
+                "aria-label": "Motion",
+                onchange: (event) =>
+                  feedback.update({ motion: event.target.value }),
+              },
+              [
+                ["system", "System preference"],
+                ["full", "Full motion"],
+                ["reduced", "Reduced motion"],
+              ].map(([value, text]) =>
+                h(
+                  "option",
+                  { value, selected: feedback.values.motion === value },
+                  text,
+                ),
               ),
             ),
           ),
         ),
       ),
     );
+  let detail = "clearing";
   let tab = "Board",
     mode = "graph",
-    overlay = "pieces",
     actions = [];
   let sending = false,
     epoch = 0,
     promptKey = "";
-  const focus = (selector) => main.querySelector(selector)?.focus();
+  const focus = (selector) =>
+    main.querySelector(selector)?.focus({ preventScroll: true });
 
   function selectTab(name) {
     tab = name;
@@ -443,8 +475,9 @@ export function createMatchScreen(root, submit, requestChoices) {
 
   function selectNode(id) {
     selected = id;
+    detail = "clearing";
     const option = draft?.choices?.options.find((option) => option.site === id);
-    if (option) chooseOption(option.value);
+    if (option && !draft.loading) chooseOption(option.value);
     else {
       render();
       focus(`[data-node="${id}"]`);
@@ -457,7 +490,7 @@ export function createMatchScreen(root, submit, requestChoices) {
     const id = ++epoch;
     const revision = view.revision;
     activeDraft.loading = true;
-    activeDraft.choices = null;
+
     render();
     try {
       const query = (prefix) =>
@@ -476,12 +509,15 @@ export function createMatchScreen(root, submit, requestChoices) {
       activeDraft.choices = reply;
     } catch (error) {
       if (id !== epoch) return;
+      activeDraft.choices = null;
       notice = error.message;
     } finally {
       if (id === epoch && draft === activeDraft) {
         activeDraft.loading = false;
         render();
-        focus("[data-next-option], [data-submit-choice]");
+        focus(
+          "[data-next-option]:not(:disabled), [data-submit-choice]:not(:disabled), #cancel-draft",
+        );
       }
     }
   }
@@ -503,12 +539,18 @@ export function createMatchScreen(root, submit, requestChoices) {
   function chooseOption(value) {
     if (
       sending ||
+      draft?.loading ||
       !draft?.choices?.options.some((option) => option.value === value)
     )
       return;
-    draft.labels.push(
-      draft.choices.options.find((option) => option.value === value).label,
+    const option = draft.choices.options.find(
+      (choice) => choice.value === value,
     );
+    if (option.abend) {
+      void play(draft.command, [value]);
+      return;
+    }
+    draft.labels.push(option.label);
     draft.prefix.push(value);
     void queryDraft();
   }
@@ -545,6 +587,7 @@ export function createMatchScreen(root, submit, requestChoices) {
       view.players[view.active - 1].faction === "IBM";
     const localCompile =
       compileStep && view.seat === view.active && !view.response;
+    const abend = view.step === "operator" ? abendNotice(result) : null;
     const battle = view.battle;
     const response = view.response;
     const waiting = response && response.responder !== view.seat;
@@ -593,6 +636,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         localCompile && draft.command === "end"
           ? "Pass compile"
           : label(draft.command),
+        abend,
         description,
         job,
         draft.command === "end" && view.phase === "Run"
@@ -607,8 +651,13 @@ export function createMatchScreen(root, submit, requestChoices) {
                   : `Continue to Sync · ${Math.max(0, view.actionLimit - view.actionsSpent)} unused actions.`,
             )
           : null,
-        rules[label(draft.command)]
-          ? h("p", { class: "muted" }, rules[label(draft.command)])
+        actionDescription(draft.command, view, localCompile) &&
+          draft.command !== "end"
+          ? h(
+              "p",
+              { class: "muted" },
+              actionDescription(draft.command, view, localCompile),
+            )
           : null,
         draft.prefix.length
           ? h("p", {}, `Selected · ${draft.labels.join(" → ")}`)
@@ -622,6 +671,14 @@ export function createMatchScreen(root, submit, requestChoices) {
           : null,
         notice ? h("p", { role: "status" }, notice) : null,
         answer?.options.length ? h("h3", {}, answer.label) : null,
+        tab === "Board" &&
+          (answer?.options.some((option) => option.site) ?? false)
+          ? h(
+              "p",
+              { class: "muted" },
+              "Choose a highlighted clearing on the board or select it below.",
+            )
+          : null,
         draft.command === "setup-ibm" || draft.command === "operator"
           ? operatorCards(
               view,
@@ -640,44 +697,63 @@ export function createMatchScreen(root, submit, requestChoices) {
             ? []
             : (answer?.options.map((option) =>
                 button(option.label, () => chooseOption(option.value), {
-                  "data-next-option": option.value,
-                  class: option.suit ? suitClass(option.suit) : null,
-                  disabled: sending,
+                  "data-next-option": draft.loading ? null : option.value,
+                  class: option.abend
+                    ? "abend-option"
+                    : option.suit
+                      ? suitClass(option.suit)
+                      : null,
+                  disabled: sending || draft.loading,
                 }),
               ) ?? []),
         ),
-        answer?.complete
-          ? button(
-              localCompile && draft.command === "end"
-                ? "Start Run Jobs"
-                : "Confirm " + label(draft.command).toLowerCase(),
-              () => play(draft.command, draft.prefix),
-              {
-                class: "primary",
-                "data-submit-choice": true,
-                disabled: sending,
-              },
-            )
-          : null,
-        answer && !answer.complete && !answer.options.length
+        answer && !answer.complete && !answer.options.length && !draft.loading
           ? h("p", {}, "No legal choices in the current state.")
           : null,
-        draft.prefix.length
-          ? button("Back", () => {
-              draft.prefix.pop();
-              draft.labels.pop();
-              void queryDraft();
-            })
-          : null,
-        button("Cancel", () => {
-          draft = null;
-          ++epoch;
-          render();
-        }),
+        h(
+          "div",
+          { class: "action-footer" },
+          answer?.complete
+            ? button(
+                localCompile && draft.command === "end"
+                  ? "Start Run Jobs"
+                  : "Confirm " + label(draft.command).toLowerCase(),
+                () => play(draft.command, draft.prefix),
+                {
+                  class: "primary",
+                  "data-submit-choice": !draft.loading,
+                  disabled: sending || draft.loading,
+                },
+              )
+            : null,
+          draft.prefix.length
+            ? button(
+                "Back",
+                () => {
+                  draft.prefix.pop();
+                  draft.labels.pop();
+                  void queryDraft();
+                },
+                { id: "back-draft", disabled: sending || draft.loading },
+              )
+            : null,
+          button(
+            "Cancel",
+            () => {
+              const command = draft.command;
+              draft = null;
+              ++epoch;
+              render();
+              focus(`[data-open-action="${command}"]`);
+            },
+            { id: "cancel-draft", disabled: sending },
+          ),
+        ),
       );
     }
     return panel(
       title,
+      abend,
       description,
       job,
       localCompile
@@ -698,40 +774,53 @@ export function createMatchScreen(root, submit, requestChoices) {
         "div",
         { class: "action-list" },
         actions.map((command) =>
-          h(
-            "div",
-            { class: "labeled-action" },
-            button(
-              localCompile && command === "end"
-                ? "Pass compile"
-                : label(command),
-              () => {
-                if (
-                  simple.has(command) &&
-                  (command !== "end" || view.phase !== "Run")
-                ) {
-                  void requestChoices({
-                    revision: view.revision,
-                    command,
-                    prefix: [],
-                  })
-                    .then((result) => {
-                      if (result.revision === view.revision && result.complete)
-                        void play(command);
-                    })
-                    .catch((error) => {
-                      notice = error.message;
-                      render();
-                    });
-                } else void open(command);
-              },
-              {
-                "data-open-action": command,
-                disabled: sending,
-                title: null,
-              },
+          button(
+            h(
+              "span",
+              { class: "action-text" },
+              h(
+                "strong",
+                { id: "action-name-" + command },
+                localCompile && command === "end"
+                  ? "Pass compile"
+                  : label(command),
+              ),
+              actionDescription(command, view, localCompile)
+                ? h(
+                    "small",
+                    { id: "action-effect-" + command },
+                    actionDescription(command, view, localCompile),
+                  )
+                : null,
             ),
-            info(label(command), rules[label(command)]),
+            () => {
+              if (
+                simple.has(command) &&
+                (command !== "end" || view.phase !== "Run")
+              ) {
+                void requestChoices({
+                  revision: view.revision,
+                  command,
+                  prefix: [],
+                })
+                  .then((result) => {
+                    if (result.revision === view.revision && result.complete)
+                      void play(command);
+                  })
+                  .catch((error) => {
+                    notice = error.message;
+                    render();
+                  });
+              } else void open(command);
+            },
+            {
+              "data-open-action": command,
+              disabled: sending,
+              "aria-labelledby": "action-name-" + command,
+              "aria-describedby": actionDescription(command, view, localCompile)
+                ? "action-effect-" + command
+                : null,
+            },
           ),
         ),
       ),
@@ -768,6 +857,12 @@ export function createMatchScreen(root, submit, requestChoices) {
   function render() {
     if (!view) return;
     const activeControl = document.activeElement;
+    const actionScroll = main.querySelector(".action-scroll");
+    const actionKey = draft?.command + "/" + draft?.prefix.join(" ");
+    const actionTop =
+      actionScroll?.dataset.actionKey === actionKey
+        ? actionScroll.scrollTop
+        : 0;
     const openDisclosures = new Set(
       [...main.querySelectorAll("details[open] > summary")].map(
         (summary) => summary.getAttribute("aria-label") ?? summary.textContent,
@@ -810,58 +905,86 @@ export function createMatchScreen(root, submit, requestChoices) {
     let content;
     if (tab === "Board") {
       const legal =
-        draft?.choices?.options.flatMap((option) =>
-          option.site ? [option.site] : [],
-        ) ?? [];
-      const { board, inspector } = mapPanel(
-        view,
-        selected,
-        legal,
-        mode,
-        overlay,
-        {
-          pick: selectNode,
-          toggleList: () => {
-            mode = mode === "graph" ? "list" : "graph";
-            render();
-            focus("#board-mode");
-          },
-          toggleOverlay: () => {
-            overlay = overlay === "pieces" ? "control" : "pieces";
-            render();
-            focus("#board-overlay");
-          },
-          observe: (target, draw) => {
-            boardObserver = new ResizeObserver(draw);
-            boardObserver.observe(target);
-          },
+        (draft?.loading
+          ? null
+          : draft?.choices?.options.flatMap((option) =>
+              option.site ? [option.site] : [],
+            )) ?? [];
+      const { board, inspector } = mapPanel(view, selected, legal, mode, {
+        pick: selectNode,
+        toggleList: () => {
+          mode = mode === "graph" ? "list" : "graph";
+          render();
+          focus("#board-mode");
         },
-      );
+        observe: (target, draw) => {
+          boardObserver = new ResizeObserver(draw);
+          boardObserver.observe(target);
+        },
+      });
       content = h(
         "div",
-        { class: "match-workspace" },
-        h("div", {}, board, activeQueue ? queuePanel(view) : null, hand()),
+        { class: "board-workspace" },
+        board,
         h(
           "aside",
-          {},
-          decisions(),
-          resultPanel(
-            result,
-            (site) => {
-              selected = site;
-              render();
-              focus(`[data-node="${site}"]`);
-            },
-            () => {
-              logTarget = result.frame;
-              selectTab("Log");
-              focus("#result-log");
-            },
-            scoreChanges,
+          { class: "map-dock", "aria-label": "Play on the board" },
+          h(
+            "div",
+            { class: "action-scroll", "data-action-key": actionKey },
+            decisions(),
           ),
-          inspector,
-          turnSheet(view),
-          history(view, false),
+          h(
+            "section",
+            { class: "dock-detail" },
+            h(
+              "div",
+              { class: "dock-tabs" },
+              [
+                ["clearing", "Clearing"],
+                ["result", "Latest result"],
+                ["queue", "IBM queue"],
+              ]
+                .filter(([key]) => key !== "queue" || activeQueue)
+                .map(([key, name]) =>
+                  button(
+                    name,
+                    () => {
+                      detail = key;
+                      render();
+                      focus("#dock-" + key);
+                    },
+                    {
+                      id: "dock-" + key,
+                      "aria-pressed": String(detail === key),
+                    },
+                  ),
+                ),
+            ),
+            detail === "result"
+              ? (resultPanel(
+                  result,
+                  (site) => {
+                    selected = site;
+                    detail = "clearing";
+                    render();
+                    focus(`[data-node="${site}"]`);
+                  },
+                  () => {
+                    logTarget = result.frame;
+                    selectTab("Log");
+                    main.querySelector("#result-log")?.focus();
+                  },
+                  scoreChanges,
+                ) ??
+                  panel(
+                    "Latest result",
+                    h("p", {}, "Accepted actions will appear here."),
+                  ))
+              : detail === "queue" && activeQueue
+                ? queuePanel(view)
+                : inspector,
+          ),
         ),
       );
     } else {
@@ -888,7 +1011,7 @@ export function createMatchScreen(root, submit, requestChoices) {
           ];
           break;
         case "Log":
-          section = history(view, true, logTarget);
+          section = history(view, logTarget);
           break;
         case "Help":
           section = panel(
@@ -919,6 +1042,7 @@ export function createMatchScreen(root, submit, requestChoices) {
       );
     }
     main.dataset.revision = view.revision;
+    main.dataset.step = view.step ?? "setup";
     main.replaceChildren(
       h(
         "header",
@@ -977,6 +1101,12 @@ export function createMatchScreen(root, submit, requestChoices) {
         content,
       ),
     );
+    for (const player of view.players)
+      main.style.setProperty(
+        `--seat-${player.seat}`,
+        `var(--faction-${player.faction.toLowerCase()}, #ced8e4)`,
+      );
+    colorFactionText(main, view.players);
     for (const summary of main.querySelectorAll("details > summary")) {
       if (
         openDisclosures.has(
@@ -985,9 +1115,14 @@ export function createMatchScreen(root, submit, requestChoices) {
       )
         summary.parentElement.open = true;
     }
+    const nextScroll = main.querySelector(".action-scroll");
+    if (nextScroll) nextScroll.scrollTop = actionTop;
     if (restore) focus(restore);
-    if (tab === "Board" && result)
-      highlightResult(main, result, feedback.reduced() || !animateNext);
+    if (tab === "Board" && result) highlightResult(main, result);
+    if (animateNext && !feedback.reduced()) {
+      animateResult(main, effects, result, scoreChanges, changedPhase);
+      colorFactionText(effects, view.players);
+    }
     animateNext = false;
   }
 
@@ -1006,16 +1141,16 @@ export function createMatchScreen(root, submit, requestChoices) {
   }
 
   return {
-    update(next) {
+    update(next, liveUpdate = true) {
       if (next.revision === view?.revision) return;
       const previous = view;
       const latest = next.results?.at(-1);
       const fresh = latest && latest.frame !== result?.frame;
       if (fresh) {
         result = latest;
-        animateNext = Boolean(
-          previous && next.revision === previous.revision + 1,
-        );
+        if (previous && liveUpdate) detail = "result";
+        animateNext = Boolean(previous && liveUpdate);
+        changedPhase = previous?.phase !== next.phase ? next.phase : null;
         scoreChanges = animateNext
           ? next.players.flatMap((player, i) => {
               const delta = player.score - previous.players[i].score;
@@ -1031,11 +1166,7 @@ export function createMatchScreen(root, submit, requestChoices) {
             })
           : [];
       }
-      if (
-        previous &&
-        next.revision === previous.revision + 1 &&
-        feedback.values.audio
-      )
+      if (previous && liveUpdate && feedback.values.audio)
         mixer.play(
           resultCue(next, previous, fresh ? latest : null),
           feedback.values.volume,
@@ -1049,7 +1180,12 @@ export function createMatchScreen(root, submit, requestChoices) {
       rival ??=
         view.players.find((player) => player.seat !== view.seat)?.seat ??
         view.seat;
-      if (key !== promptKey) {
+      const abend =
+        fresh && latest.changes.find((change) => change.kind === "abend");
+      if (abend) {
+        live.textContent = `SYSTEM ABEND. IBM lost ${abend.pointsLost} VP. The queue was cleared. Choose a replacement operator.`;
+        promptKey = key;
+      } else if (key !== promptKey) {
         live.textContent = view.response
           ? `${view.response.step} at ${view.response.node}. Seat ${view.response.responder} responds.`
           : view.winner

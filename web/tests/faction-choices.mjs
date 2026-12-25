@@ -45,6 +45,16 @@ try {
             ),
         );
         const complete = query(args).complete;
+        if (command === "job" && args.length === 1) {
+          assert.equal(
+            query(args).options.length,
+            0,
+            "Blocked jobs offer no targets",
+          );
+          assert(
+            query([]).options.find((option) => option.value === args[0])?.abend,
+          );
+        }
         const actual = call("action", seat, view.revision, action);
         if (actual.error) {
           console.error(

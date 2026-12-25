@@ -68,7 +68,7 @@ async function attach(context, seat, debug = false, project = (view) => view) {
   const page = await context.newPage();
   page.setDefaultTimeout(12000);
   await page.goto(base + room + (debug ? "?debug=1" : ""));
-  await page.getByRole("heading", { name: "Your hand" }).waitFor();
+  await page.getByRole("tab", { name: "Board", exact: true }).waitFor();
   return page;
 }
 
@@ -115,11 +115,12 @@ async function guidedSamples(name, seed, roster, custom = null) {
       {},
     );
   reachCheckpoint(call, custom?.warmup);
+  const reduced = name !== "abend";
   const contexts = await Promise.all(
     roster.map(() =>
       browser.newContext({
         viewport: { width: 1440, height: 920 },
-        reducedMotion: "reduce",
+        reducedMotion: reduced ? "reduce" : "no-preference",
       }),
     ),
   );
@@ -161,11 +162,13 @@ async function guidedSamples(name, seed, roster, custom = null) {
         await page.locator(`[data-revision="${view.revision}"]`).waitFor();
         if (view.phase) {
           assert.equal(
-            await page.locator(".turn-sheet [aria-current=step]").count(),
-            1,
-            JSON.stringify(checkpoint),
+            await page.locator(".match-shell").getAttribute("data-step"),
+            view.step,
           );
-          assert.equal(await page.locator(".sheet-phase").count(), 3);
+          assert.equal(
+            await page.locator(".phase-track [aria-current=step]").count(),
+            1,
+          );
         }
         assert.equal(await page.locator("input[name=action]").count(), 0);
         const [command, ...args] = action.split(" ");
@@ -215,16 +218,31 @@ async function guidedSamples(name, seed, roster, custom = null) {
         if (!direct) {
           for (const arg of args)
             await page.locator(`[data-next-option="${arg}"]`).press("Enter");
-          await page.locator("[data-submit-choice]").press("Enter");
+          if (!(command === "job" && args.length === 1))
+            await page.locator("[data-submit-choice]").press("Enter");
         }
         const accepted = await response;
         assert(accepted.ok(), await accepted.text());
         await page.locator(`[data-revision="${view.revision + 1}"]`).waitFor();
-        assert.equal(
-          await page.evaluate(() => window.testAnimations),
-          0,
-          "Reduced motion should not animate a result",
-        );
+        if (command === "job" && args.length === 1) {
+          await page.locator(".action-scroll .abend-notice").waitFor();
+          assert.match(
+            await page.locator(".action-scroll .abend-notice").innerText(),
+            /SYSTEM ABEND[\s\S]+lost 1 VP[\s\S]+Queue cleared/,
+          );
+          await page.locator('[data-open-action="operator"]').waitFor();
+          await page.locator(".match-effects .abend-marker").waitFor();
+          assert.match(
+            await page.getByRole("status").first().textContent(),
+            /SYSTEM ABEND.*lost 1 VP/,
+          );
+        }
+        if (reduced)
+          assert.equal(
+            await page.evaluate(() => window.testAnimations),
+            0,
+            "Reduced motion should not animate a result",
+          );
         assert(
           await page
             .getByRole("heading", { name: "Latest result", exact: true })
@@ -343,7 +361,7 @@ async function reconnectBattle() {
       window.testMotion = [];
       const animate = Element.prototype.animate;
       Element.prototype.animate = function (...args) {
-        window.testMotion.push(this.className);
+        window.testMotion.push(...this.classList);
         return animate.apply(this, args);
       };
     });
@@ -366,8 +384,16 @@ async function reconnectBattle() {
     const ibm = await attach(ibmContext, 3);
     const virus = await attach(virusContext, 1);
     const observer = await attach(bystander, 4);
+    const boardGeometry = () =>
+      ibm.evaluate(() =>
+        [".network-map", ".map-dock"].map((selector) =>
+          document.querySelector(selector).getBoundingClientRect().toJSON(),
+        ),
+      );
+    const boardBefore = await boardGeometry();
     await open(ibm, "submit");
     await pick(ibm, "152");
+    assert.deepEqual(await boardGeometry(), boardBefore);
     assert(
       await ibm
         .getByRole("complementary")
@@ -434,6 +460,13 @@ async function reconnectBattle() {
       .locator("#result-log")
       .getByText(/D3.*D2/)
       .waitFor();
+    assert.equal(
+      await ibm
+        .locator("#result-log .faction-ibm")
+        .first()
+        .evaluate((node) => getComputedStyle(node).color),
+      "rgb(192, 204, 255)",
+    );
     await ibm.getByRole("tab", { name: "Board" }).press("Enter");
     await open(ibm, "job");
     await pick(ibm, "1");
@@ -455,6 +488,9 @@ async function reconnectBattle() {
       .getByRole("heading", { name: "Battle at D2 · Counter" })
       .waitFor();
     assert.deepEqual(await ibm.evaluate(() => window.testMotion), []);
+    await ibm
+      .getByRole("button", { name: "IBM queue", exact: true })
+      .press("Enter");
     assert(
       await ibm
         .getByText(/Battle job 1 → Battle at D2 → IBM responds/)
@@ -477,9 +513,15 @@ async function reconnectBattle() {
       .locator(`[data-revision="${call("view", 4).revision}"]`)
       .waitFor();
     await accept(ibm, () => open(ibm, "pass"));
+    await ibm
+      .getByRole("button", { name: "IBM queue", exact: true })
+      .press("Enter");
     await ibm.getByText("Next column · Battle", { exact: true }).waitFor();
+    await ibm
+      .getByRole("button", { name: "Latest result", exact: true })
+      .press("Enter");
     for (const page of [ibm, observer]) {
-      await page.locator(".result-dice").waitFor();
+      await page.locator(".dock-detail .result-dice").waitFor();
       await page.waitForFunction(() =>
         window.testMotion.includes("result-dice"),
       );
@@ -508,7 +550,7 @@ async function denseMaps() {
       {},
     );
     const context = await browser.newContext({
-      viewport: { width, height: 920 },
+      viewport: { width, height: width === 1280 ? 800 : 920 },
     });
     try {
       const page = await attach(context, 1, false, (view) => {
@@ -526,6 +568,15 @@ async function denseMaps() {
         return view;
       });
       assert.equal(await page.locator(".network-map .clearing").count(), 12);
+      const board = await page.locator(".board-workspace").boundingBox();
+      assert(
+        board.y + board.height <= page.viewportSize().height,
+        `${map} board fits at ${width}px`,
+      );
+      assert.equal(
+        await page.getByRole("button", { name: "Show control" }).count(),
+        0,
+      );
       assert(
         (await page
           .locator(".network-map canvas")

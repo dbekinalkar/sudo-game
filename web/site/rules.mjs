@@ -5,7 +5,7 @@ export const suitIcons = {
   Compute: "▣",
   Storage: "▤",
   Network: "⌁",
-  Root: "⚿",
+  Root: "◆",
   Orbital: "◉",
 };
 export const suitClass = (suit) => "suit-" + (suit ?? "").toLowerCase();
@@ -80,16 +80,32 @@ export const rules = {
   Train: "Spend an eligible card to train a Maintainer.",
   Organize: "Use a GNU Sync action to organize at an eligible clearing.",
   Hop: "Move the Worm at the start of its turn to a reachable clearing or off-grid region.",
-  Scan: "Scan from an eligible position to look for a module.",
-  Repair: "Choose an eligible damaged Worm module to repair.",
+  "Worm move":
+    "Exhaust a Network Interface to move. A hostile destination costs an extra interface.",
+  Scan: "Exhaust a Scanner to take an abandoned host’s module and score 1 VP.",
+  Aid: "Exhaust a module and give a matching card to a nearby rival. You may take one of their compiled modules.",
+  Steal:
+    "Exhaust a Scanner to take a random card from a rival at your clearing.",
+  Salvage:
+    "Exhaust a Scanner to recover a matching or Root card from the discard pile.",
+  Hideout: "Exhaust a Scanner to repair up to three modules and enter Sync.",
+  Refresh:
+    "Ready exhausted modules. Each ready CPU increases how many you can refresh.",
+  Repair: "Exhaust a Compiler to repair a damaged Worm module.",
+  "Trim inventory":
+    "Remove inventory modules until your inventory fits its capacity.",
+  "Trim repo": "Discard the excess source cards from the Repo.",
+  "GNU order": "Choose which simultaneous effect resolves first.",
   Subroutine:
     "Run an available subroutine and choose its scoring or draw reward.",
   Terminate:
     "Remove an eligible enemy process or piece with the Worm's Terminate action.",
-  Infect: "Pay an eligible card to infect a clearing.",
-  Replicate: "Reveal an eligible card to replicate at a clearing.",
-  "Virus score": "Select the card spent on the Virus scoring action.",
-  Store: "Choose an eligible card for the Virus storage action.",
+  Infect:
+    "Reveal a matching card to place an Infected Host at a clearing you rule.",
+  Replicate: "Reveal a matching card to place one Virus process at a clearing.",
+  "Virus score":
+    "Spend a card to score for your Infected Hosts of that suit. Once per suit each turn.",
+  Store: "Reveal a Root card to place a process in Samples.",
   Raid: "Choose a Virus raid target or route. A raid can include battle.",
   Convert: "Use Virus conversion at an eligible clearing.",
   Replace:

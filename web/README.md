@@ -39,7 +39,9 @@ Refresh or reopen the invite in the same browser profile to resume your seat. Se
 
 Three- and four-seat web matches currently use Campus. Two-seat matches offer all six maps. Advanced draft supports three and four seats. The game exposes only the combinations tracked by the [core roadmap](../game/TODO.md).
 
-Use the board or node list to inspect clearings and select highlighted targets. The server supplies legal choices at each step. The turn strip shows who is acting. The faction turn sheet previews Init, Run, and Sync, and the IBM queue identifies the job that opened a response. Open the info buttons for rules beside the current choice. **Latest result** links to affected clearings and the matching entry in your log. **Feedback settings** lets you change motion, enable sound, adjust volume, and preview each cue. Use **Hand** to read card effects, **Players** to inspect public boards, and **Log** for your seat's transcript. The [WASM setup check](http://127.0.0.1:8787/preview.html) still compares the public four-seat preview in the browser and Worker.
+Use the board or node list to inspect clearings and select highlighted targets. The action panel explains what each action does and follows the server's legal selections. **Turn sheet** previews Init, Run, and Sync. **IBM queue** identifies the current job. A job marked **Triggers SYSTEM ABEND** resolves the penalty and opens operator replacement when selected.
+
+**Latest result** links to affected clearings and the matching entry in **Log**. Use **Hand** for card effects and **Players** for public boards. Click **Sound muted** to enable cues. **Feedback settings** lets you change motion, adjust volume, and preview each cue. The [WASM setup check](http://127.0.0.1:8787/preview.html) compares the public four-seat preview in the browser and Worker.
 
 ## Verify
 

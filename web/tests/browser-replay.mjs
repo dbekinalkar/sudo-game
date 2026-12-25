@@ -244,6 +244,26 @@ async function guidedSamples(name, seed, roster, custom = null) {
             "Reduced motion should not animate a result",
           );
         const next = call("view", seat);
+        if (name === "copyleft" && command === "march") {
+          assert.equal(next.response.step, "Copyleft");
+          assert.deepEqual(
+            next.results
+              .at(-1)
+              .changes.filter((change) => change.kind === "move")
+              .map((change) => change.site),
+            ["A1"],
+          );
+        }
+        if (name === "copyleft" && action === "copyleft 47") {
+          assert.equal(next.response.step, "Copyleft");
+          assert(
+            next.results
+              .at(-1)
+              .changes.some(
+                (change) => change.kind === "move" && change.site === "B1",
+              ),
+          );
+        }
         if (next.results.at(-1)?.frame !== view.results.at(-1)?.frame)
           await page
             .getByRole("heading", { name: "Latest result", exact: true })
@@ -548,6 +568,130 @@ async function reconnectBattle() {
   }
 }
 
+async function boardMarch() {
+  const record = join(temporary, "board-march.sudo");
+  execFileSync(native, ["--record", record, "standard", "42"], {
+    input: "quit\n",
+  });
+  assert.deepEqual(call("restore", await readFile(record, "utf8")), {});
+  reachCheckpoint(
+    call,
+    `
+1 setup-microsoft A1 A2 A1 B1
+2 setup-ibm D3 compiler
+1 end
+`,
+  );
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 920 },
+  });
+  try {
+    const page = await attach(context, 1);
+    const revision = call("view", 1).revision;
+    const start = page.getByRole("button", { name: "March", exact: true });
+    const origin = page.locator('[data-next-option="A2"]');
+    const destination = page.locator('[data-next-option="A1"]');
+    const count = page.locator('[data-next-option="1"]');
+    const onMap = page.locator(".board-surface [data-next-option]");
+    const oneMove = page.getByRole("button", { name: "Confirm one move" });
+    await start.press("Enter");
+    await origin.waitFor();
+    assert.equal(
+      await page.locator(".action-scroll [data-next-option]").count(),
+      0,
+    );
+    assert.equal(
+      await origin.evaluate(
+        (node) => getComputedStyle(node, "::after").animationName,
+      ),
+      "legal-target-sweep",
+    );
+    assert(
+      await origin.evaluate((node) => node.closest(".board-surface") !== null),
+    );
+    await origin.press("Enter");
+    await destination.click();
+    await count.press("Enter");
+    await page.locator(".match-effects .move-spark").waitFor();
+    assert.equal(
+      await onMap.count(),
+      0,
+      "Second-leg choices wait for the preview",
+    );
+    await page.locator("[data-submit-choice]").waitFor();
+    assert.equal(call("view", 1).revision, revision, "Preview is seat-local");
+    const a1 = call("view", 1).nodes.find((node) => node.id === "A1");
+    assert(
+      await page
+        .locator('[data-node="A1"]')
+        .getByTitle(`Microsoft · ${a1.processes[0] + 1} processes`)
+        .isVisible(),
+    );
+
+    await page
+      .getByRole("button", { name: "Back", exact: true })
+      .press("Enter");
+    await count.waitFor();
+    assert.equal(await page.locator(".march-preview").count(), 0);
+    await page
+      .getByRole("button", { name: "Cancel", exact: true })
+      .press("Enter");
+    await start.waitFor();
+    assert.equal(await onMap.count(), 0);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await start.press("Enter");
+    await origin.waitFor();
+    assert.equal(
+      await origin.evaluate(
+        (node) => getComputedStyle(node, "::after").animationName,
+      ),
+      "none",
+    );
+    await origin.click();
+    await destination.press("Enter");
+    await count.press("Enter");
+    await page.locator("[data-submit-choice]").waitFor();
+    assert.equal(await page.locator(".match-effects .move-spark").count(), 0);
+    const response = page.waitForResponse(
+      (item) => item.url().endsWith("/action") && item.ok(),
+    );
+    await oneMove.press("Enter");
+    await response;
+    await page.locator(`[data-revision="${revision + 1}"]`).waitFor();
+    const result = call("view", 1).results.at(-1);
+    assert.equal(
+      result.changes.filter((change) => change.kind === "move").length,
+      1,
+    );
+    await start.press("Enter");
+    await destination.press("Enter");
+    await origin.press("Enter");
+    await count.press("Enter");
+    await page.locator("[data-submit-choice]").waitFor();
+    await origin.press("Enter");
+    await destination.press("Enter");
+    await count.press("Enter");
+    const paired = page.waitForResponse(
+      (item) => item.url().endsWith("/action") && item.ok(),
+    );
+    await page
+      .getByRole("button", { name: "Confirm both moves" })
+      .press("Enter");
+    await paired;
+    await page.locator(`[data-revision="${revision + 2}"]`).waitFor();
+    assert.deepEqual(
+      call("view", 1)
+        .results.at(-1)
+        .changes.filter((change) => change.kind === "move")
+        .map((change) => change.site),
+      ["A2", "A1"],
+    );
+  } finally {
+    await context.close();
+  }
+}
+
 async function denseMaps() {
   for (const [map, count, overlays, width = 1440] of [
     ["campus", 4, 0],
@@ -776,6 +920,7 @@ try {
       ]);
     }
     await denseMaps();
+    await boardMarch();
     await feedbackControls();
     await privateKeep();
     await reconnectBattle();

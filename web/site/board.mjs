@@ -132,18 +132,20 @@ function draw(canvas, view, layout) {
   }
   const origin = canvas.getBoundingClientRect();
   const boxes = new Map(
-    [...canvas.parentElement.querySelectorAll("[data-node]")].map((control) => {
-      const r = control.getBoundingClientRect();
-      return [
-        control.dataset.node,
-        {
-          left: r.left - origin.left,
-          right: r.right - origin.left,
-          top: r.top - origin.top,
-          bottom: r.bottom - origin.top,
-        },
-      ];
-    }),
+    [...canvas.parentElement.querySelectorAll(".clearing[data-node]")].map(
+      (control) => {
+        const r = control.getBoundingClientRect();
+        return [
+          control.dataset.node,
+          {
+            left: r.left - origin.left,
+            right: r.right - origin.left,
+            top: r.top - origin.top,
+            bottom: r.bottom - origin.top,
+          },
+        ];
+      },
+    ),
   );
   for (const edge of view.links) {
     const kind = linkKind(edge, layout);
@@ -199,8 +201,9 @@ function linkKind(edge, layout) {
     : (layout.special[[edge.from, edge.to].sort().join("-")] ?? edge.kind);
 }
 
-function clearing(view, node, selected, legal, pick, coords) {
+function clearing(view, node, selected, option, anchored, pick, coords) {
   const capture = view.response?.node === node.id;
+  const legal = Boolean(option || anchored);
   const slots = node.slots.filter(Boolean).length;
   const pieces = node.processes.flatMap((count, index) =>
     count
@@ -239,8 +242,9 @@ function clearing(view, node, selected, legal, pick, coords) {
       type: "button",
       class: `clearing ${suitClass(node.suit)}${capture ? " response-site" : ""}${legal ? " legal-site" : ""}`,
       "data-node": node.id,
+      "data-next-option": option?.value,
       "aria-pressed": selected === node.id ? "true" : "false",
-      "aria-label": `${node.id} ${node.suit}, ${node.ruler ? "ruled by seat " + node.ruler : "unruled"}`,
+      "aria-label": `${node.id} ${node.suit}, ${node.ruler ? "ruled by seat " + node.ruler : "unruled"}${legal ? ", legal target" : ""}`,
       style: coords ? `--x:${coords[0]}%;--y:${coords[1]}%` : null,
       onclick: () => pick(node.id),
     },
@@ -266,7 +270,7 @@ function clearing(view, node, selected, legal, pick, coords) {
   );
 }
 
-export function mapPanel(view, selected, legalSites, mode, callbacks) {
+export function mapPanel(view, selected, options, mode, callbacks) {
   const layout = landscapes[view.map.toLowerCase()];
   const isList = mode === "list";
   const canvas = h("canvas", { "aria-hidden": "true" });
@@ -275,6 +279,13 @@ export function mapPanel(view, selected, legalSites, mode, callbacks) {
     "aria-label": "Board clearings",
   });
   const node = view.nodes.find((site) => site.id === selected);
+  const selectedRegion = view.regions.find((region) => region.id === selected);
+  const legal = new Map(
+    options.filter((item) => item.site).map((item) => [item.site, item]),
+  );
+  const anchored = options.filter((item) => item.anchor);
+  const anchor = anchored[0]?.anchor;
+  const coordinates = { ...layout.points };
   if (!isList) {
     graph.append(canvas);
     if (view.map.toLowerCase() === "outage") {
@@ -299,11 +310,58 @@ export function mapPanel(view, selected, legalSites, mode, callbacks) {
         view,
         site,
         selected,
-        legalSites.includes(site.id),
+        legal.get(site.id),
+        anchor === site.id,
         callbacks.pick,
         isList ? null : layout.points[site.id],
       ),
     );
+  for (const region of view.regions.filter(
+    ({ id }) => id === selected || legal.has(id),
+  )) {
+    const option = legal.get(region.id);
+    const boundary =
+      layout.regions.find(([id]) => id === region.id)?.[1] ?? region.adjacent;
+    const nearby = boundary.map((id) => layout.points[id]).filter(Boolean);
+    const coords = nearby.length
+      ? [0, 1].map(
+          (axis) =>
+            nearby.reduce((sum, point) => sum + point[axis], 0) / nearby.length,
+        )
+      : [50, 50];
+    coordinates[region.id] = coords;
+    graph.append(
+      button(region.id, () => callbacks.pick(region.id), {
+        class: "region-target" + (option ? " legal-site" : ""),
+        "aria-label": `Off-grid region ${region.id}${option ? ", legal target" : ""}`,
+        "aria-pressed": String(region.id === selected),
+        "data-node": region.id,
+        "data-next-option": option?.value,
+        style: isList ? null : `--x:${coords[0]}%;--y:${coords[1]}%`,
+      }),
+    );
+  }
+  if (anchor && coordinates[anchor]) {
+    const [x, y] = coordinates[anchor];
+    graph.append(
+      h(
+        "section",
+        {
+          class: "map-target-prompt",
+          "aria-label": callbacks.choiceLabel + " at " + anchor,
+          style: isList
+            ? null
+            : `--x:${x}%;--y:${y}%;--anchor-side:${x >= 50 ? -1 : 1}`,
+        },
+        h("strong", {}, `${callbacks.choiceLabel} · ${anchor}`),
+        anchored.map((option) =>
+          button(option.label, () => callbacks.choose(option.value), {
+            "data-next-option": option.value,
+          }),
+        ),
+      ),
+    );
+  }
   graph.addEventListener("keydown", (event) => {
     const directions = {
       ArrowLeft: [-1, 0],
@@ -312,11 +370,11 @@ export function mapPanel(view, selected, legalSites, mode, callbacks) {
       ArrowDown: [0, 1],
     };
     const direction = directions[event.key];
-    const origin = layout.points[event.target.dataset.node];
+    const origin = coordinates[event.target.dataset.node];
     if (!direction || !origin) return;
-    const next = view.nodes
-      .map(({ id }) => {
-        const [x, y] = layout.points[id];
+    const next = [...graph.querySelectorAll("[data-node]")]
+      .map(({ dataset: { node: id } }) => {
+        const [x, y] = coordinates[id];
         const dx = x - origin[0],
           dy = y - origin[1];
         const forward = dx * direction[0] + dy * direction[1];
@@ -324,7 +382,7 @@ export function mapPanel(view, selected, legalSites, mode, callbacks) {
         return { id, cost: forward > 0 ? forward + across * 2 : Infinity };
       })
       .sort((a, b) => a.cost - b.cost)[0];
-    if (!Number.isFinite(next.cost)) return;
+    if (!Number.isFinite(next?.cost)) return;
     event.preventDefault();
     graph.querySelector(`[data-node="${next.id}"]`)?.focus();
   });
@@ -455,6 +513,15 @@ export function mapPanel(view, selected, legalSites, mode, callbacks) {
                 .join(", "),
           ),
         )
-      : null,
+      : selectedRegion
+        ? panel(
+            `Off-grid region ${selectedRegion.id}`,
+            h(
+              "p",
+              {},
+              "Adjacent clearings · " + selectedRegion.adjacent.join(", "),
+            ),
+          )
+        : null,
   };
 }

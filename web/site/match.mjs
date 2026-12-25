@@ -438,8 +438,13 @@ export function createMatchScreen(root, submit, requestChoices) {
               "select",
               {
                 "aria-label": "Motion",
-                onchange: (event) =>
-                  feedback.update({ motion: event.target.value }),
+                onchange: (event) => {
+                  feedback.update({ motion: event.target.value });
+                  main.classList.toggle(
+                    "reduce-map-motion",
+                    feedback.reduced(),
+                  );
+                },
               },
               [
                 ["system", "System preference"],
@@ -466,6 +471,7 @@ export function createMatchScreen(root, submit, requestChoices) {
     promptKey = "";
   const focus = (selector) =>
     main.querySelector(selector)?.focus({ preventScroll: true });
+  const mapOption = (option) => Boolean(option.site || option.anchor);
 
   function selectTab(name) {
     tab = name;
@@ -507,6 +513,26 @@ export function createMatchScreen(root, submit, requestChoices) {
       activeDraft.prefix = prefix;
       activeDraft.labels.length = prefix.length;
       activeDraft.choices = reply;
+      if (reply.options.some(mapOption)) tab = "Board";
+      const march = activeDraft.command === "march" && prefix.length >= 3;
+      if (!march) activeDraft.firstMove = null;
+      if (
+        march &&
+        (!activeDraft.firstMove || activeDraft.firstMove.revision !== revision)
+      ) {
+        const [from, site, count] = prefix;
+        const change = { kind: "move", from, site, count: Number(count) };
+        const inMotion = tab === "Board" && !feedback.reduced();
+        const firstMove = { ...change, revision, inMotion };
+        activeDraft.firstMove = firstMove;
+        if (inMotion) {
+          render();
+          await animateResult(main, effects, { changes: [change] }, [], null, {
+            preview: true,
+          });
+          firstMove.inMotion = false;
+        }
+      }
     } catch (error) {
       if (id !== epoch) return;
       activeDraft.choices = null;
@@ -515,9 +541,13 @@ export function createMatchScreen(root, submit, requestChoices) {
       if (id === epoch && draft === activeDraft) {
         activeDraft.loading = false;
         render();
-        focus(
-          "[data-next-option]:not(:disabled), [data-submit-choice]:not(:disabled), #cancel-draft",
-        );
+        if (draft.choices?.options.some(mapOption)) {
+          focus(".board-surface [data-next-option]");
+        } else {
+          focus(
+            "[data-next-option]:not(:disabled), [data-submit-choice]:not(:disabled), #cancel-draft",
+          );
+        }
       }
     }
   }
@@ -671,12 +701,23 @@ export function createMatchScreen(root, submit, requestChoices) {
           : null,
         notice ? h("p", { role: "status" }, notice) : null,
         answer?.options.length ? h("h3", {}, answer.label) : null,
-        tab === "Board" &&
-          (answer?.options.some((option) => option.site) ?? false)
+        answer?.options.some(mapOption) && !draft.loading
           ? h(
               "p",
               { class: "muted" },
-              "Choose a highlighted clearing on the board or select it below.",
+              tab === "Board"
+                ? "Choose a highlighted target on the board."
+                : button("Return to board", () => {
+                    selectTab("Board");
+                    focus(".board-surface [data-next-option]");
+                  }),
+            )
+          : null,
+        draft.firstMove && draft.firstMove.revision === view.revision
+          ? h(
+              "p",
+              { class: "march-preview" },
+              `First move preview · ${draft.firstMove.from} → ${draft.firstMove.site} · ${draft.firstMove.count}`,
             )
           : null,
         draft.command === "setup-ibm" || draft.command === "operator"
@@ -695,17 +736,19 @@ export function createMatchScreen(root, submit, requestChoices) {
           (draft.command === "operator" && !draft.prefix.length) ||
             (draft.command === "setup-ibm" && draft.prefix.length === 1)
             ? []
-            : (answer?.options.map((option) =>
-                button(option.label, () => chooseOption(option.value), {
-                  "data-next-option": draft.loading ? null : option.value,
-                  class: option.abend
-                    ? "abend-option"
-                    : option.suit
-                      ? suitClass(option.suit)
-                      : null,
-                  disabled: sending || draft.loading,
-                }),
-              ) ?? []),
+            : (answer?.options
+                .filter((option) => !mapOption(option))
+                .map((option) =>
+                  button(option.label, () => chooseOption(option.value), {
+                    "data-next-option": draft.loading ? null : option.value,
+                    class: option.abend
+                      ? "abend-option"
+                      : option.suit
+                        ? suitClass(option.suit)
+                        : null,
+                    disabled: sending || draft.loading,
+                  }),
+                ) ?? []),
         ),
         answer && !answer.complete && !answer.options.length && !draft.loading
           ? h("p", {}, "No legal choices in the current state.")
@@ -717,7 +760,11 @@ export function createMatchScreen(root, submit, requestChoices) {
             ? button(
                 localCompile && draft.command === "end"
                   ? "Start Run Jobs"
-                  : "Confirm " + label(draft.command).toLowerCase(),
+                  : draft.command === "march"
+                    ? draft.prefix.length === 3
+                      ? "Confirm one move"
+                      : "Confirm both moves"
+                    : "Confirm " + label(draft.command).toLowerCase(),
                 () => play(draft.command, draft.prefix),
                 {
                   class: "primary",
@@ -903,25 +950,52 @@ export function createMatchScreen(root, submit, requestChoices) {
       view.players[view.active - 1].faction === "IBM" &&
       view.phase === "Run";
     let content;
+    main.classList.toggle("reduce-map-motion", feedback.reduced());
     if (tab === "Board") {
-      const legal =
-        (draft?.loading
-          ? null
-          : draft?.choices?.options.flatMap((option) =>
-              option.site ? [option.site] : [],
-            )) ?? [];
-      const { board, inspector } = mapPanel(view, selected, legal, mode, {
-        pick: selectNode,
-        toggleList: () => {
-          mode = mode === "graph" ? "list" : "graph";
-          render();
-          focus("#board-mode");
+      const options =
+        draft?.loading || sending ? [] : (draft?.choices?.options ?? []);
+      const first = draft?.firstMove;
+      const preview =
+        first?.revision === view.revision &&
+        !first.inMotion &&
+        draft.prefix.length >= 3;
+      const boardView = preview
+        ? {
+            ...view,
+            nodes: view.nodes.map((node) => {
+              const delta =
+                node.id === first.site
+                  ? first.count
+                  : node.id === first.from
+                    ? -first.count
+                    : 0;
+              if (!delta) return node;
+              const processes = [...node.processes];
+              processes[view.seat - 1] += delta;
+              return { ...node, processes };
+            }),
+          }
+        : view;
+      const { board, inspector } = mapPanel(
+        boardView,
+        selected,
+        options,
+        mode,
+        {
+          pick: selectNode,
+          choose: chooseOption,
+          choiceLabel: draft?.choices?.label,
+          toggleList: () => {
+            mode = mode === "graph" ? "list" : "graph";
+            render();
+            focus("#board-mode");
+          },
+          observe: (target, draw) => {
+            boardObserver = new ResizeObserver(draw);
+            boardObserver.observe(target);
+          },
         },
-        observe: (target, draw) => {
-          boardObserver = new ResizeObserver(draw);
-          boardObserver.observe(target);
-        },
-      });
+      );
       content = h(
         "div",
         { class: "board-workspace" },

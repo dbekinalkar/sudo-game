@@ -30,6 +30,8 @@ This writes `build/compile_commands.json`. Use the Conan preset above to provide
 
 ## Play in the terminal
 
+See the [terminal interface specification](TUI-DESIGN.html) for Grove-style SUDO mockups and captures of the current TUI.
+
 Run `sudo_game setup` to configure a local match in the TUI. Enter `players 2`, `players 3`, or `players 4` to use the default factions, or assign factions in seat order with a command such as `factions gnu microsoft ibm virus`. The screen shows Reach and the recommendation for that player count. Use `deck base`, `deck extensions`, or `deck automation` before entering `start` to shuffle and deal. Enter `seat N` to switch views locally.
 
 Use `sudo_game serve-setup PORT` to configure a hosted match. Each connected player enters `ready` in the lobby. With `--record PATH`, the server restores the stored configuration and each player can reconnect using the same seat code.

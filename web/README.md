@@ -39,7 +39,9 @@ Refresh or reopen the invite in the same browser profile to resume your seat. Se
 
 Three- and four-seat web matches currently use Campus. Two-seat matches offer all six maps. Advanced draft supports three and four seats. The game exposes only the combinations tracked by the [core roadmap](../game/TODO.md).
 
-Use the board or node list to inspect clearings and select highlighted targets. The action panel explains what each action does and follows the server's legal selections. **Turn sheet** previews Init, Run, and Sync. **IBM queue** identifies the current job. A job marked **Triggers SYSTEM ABEND** resolves the penalty and opens operator replacement when selected.
+Choose clearings, off-grid regions, and defenders directly on the board or in its keyboard-accessible node list. A yellow border marks legal targets. The action panel explains each step and offers card, quantity, and confirmation controls. During Microsoft’s March, the first move plays on the board before you choose a second move or confirm. The preview is visible only to you and Back or Cancel can undo it before submission.
+
+**Turn sheet** previews Init, Run, and Sync. **IBM queue** identifies the current job. A job marked **Triggers SYSTEM ABEND** resolves the penalty and opens operator replacement when selected.
 
 **Latest result** links to affected clearings and the matching entry in **Log**. Use **Hand** for card effects and **Players** for public boards. Click **Sound muted** to enable cues. **Feedback settings** lets you change motion, adjust volume, and preview each cue. The [WASM setup check](http://127.0.0.1:8787/preview.html) compares the public four-seat preview in the browser and Worker.
 

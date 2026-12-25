@@ -90,6 +90,32 @@ Object.assign(steps, {
   "network-hub": ["Card payment"],
   "peering-hub": ["Card payment", "Destination"],
   "black-market": ["Card payment", "Card payment"],
+  raid: ["Clearing or origin", "Destination", "Processes", "Raid battle"],
+  infect: ["Card payment", "Clearing"],
+  replicate: ["Card payment", "Clearing"],
+  distribute: ["Clearing", "Source card", "Source card", "Source card"],
+  "clean-install": ["Clearing", "Source card", "Source card"],
+  orchestrate: ["Card payment", "Clearing", "Defender"],
+  hijack: ["Effect card", "Card payment", "Clearing"],
+  batch: ["Origin", "Destination", "Processes"],
+  pipeline: ["Effect card", "Origin", "Destination", "Processes"],
+  worker: [
+    "Effect card",
+    "Card payment",
+    "Action",
+    "Clearing or origin",
+    "Destination",
+    "Processes",
+  ],
+  "link-module": [
+    "Effect card",
+    "Module payment",
+    "Action",
+    "Clearing or origin",
+    "Destination",
+    "Processes",
+  ],
+  terminate: ["Piece to remove"],
 });
 const one = (values) => values.map((value) => [String(value)]);
 const product = (...sources) =>
@@ -563,7 +589,26 @@ export function actionNames(view) {
   return [...names];
 }
 
-function label(view, command, index, value) {
+function choiceField(view, command, prefix) {
+  const index = prefix.length;
+  if (
+    command === "job" &&
+    view.ibm?.next?.toLowerCase() === "battle" &&
+    index === 2
+  )
+    return "Defender";
+  if (command === "compile" && index > 0) {
+    const trade = prefix.indexOf("trade");
+    if (trade !== -1)
+      return index === trade + 1 ? "Card payment" : "Effect card";
+    return index === 1 || prefix.at(-1) === "at"
+      ? "Clearing"
+      : "Payment clearing";
+  }
+  return steps[command]?.[index] ?? "Next choice";
+}
+
+function label(view, command, prefix, value) {
   const cards = [
     ...view.hand,
     ...(view.sources ?? []),
@@ -571,12 +616,7 @@ function label(view, command, index, value) {
     ...view.discard,
     ...view.players.flatMap((player) => player.effects),
   ];
-  const field =
-    command === "job" &&
-    view.ibm?.next?.toLowerCase() === "battle" &&
-    index === 2
-      ? "Defender"
-      : (steps[command]?.[index] ?? "Choice");
+  const field = choiceField(view, command, prefix);
   const card =
     field.toLowerCase().includes("card") ||
     ["effect-cards", "use", "effects"].includes(command)
@@ -590,7 +630,25 @@ function label(view, command, index, value) {
       card: card.id,
     };
   if (field === "Defender")
-    return { value, label: view.players[Number(value) - 1]?.faction ?? value };
+    return {
+      value,
+      label: view.players[Number(value) - 1]?.faction ?? value,
+      anchor: prefix.at(-1),
+    };
+  if (command === "replace" && field === "Service slot")
+    return { value, label: "Slot " + value, anchor: prefix[0] };
+  const pieceSite =
+    command === "casualties"
+      ? view.response?.node
+      : command === "terminate"
+        ? view.players[view.seat - 1]?.pawn
+        : null;
+  if (pieceSite)
+    return {
+      value,
+      label: value.replace(/^slot(\d+)$/, "Slot $1"),
+      anchor: pieceSite,
+    };
   if (field === "Job") {
     const job = view.ibm?.jobs.find(
       (j) => j.index === Number(value) && j.column === view.ibm.next,
@@ -601,12 +659,23 @@ function label(view, command, index, value) {
     };
   }
   const node =
-    /clearing|origin|destination|license from/i.test(field) &&
+    (command === "setup-microsoft" ||
+      /clearing|origin|destination|license from|corner/i.test(field)) &&
     view.nodes.find((n) => n.id === value);
+  const region =
+    /region/i.test(field) && view.regions.find((r) => r.id === value);
   return {
     value,
-    label: node ? `${value} · ${node.suit}` : value,
-    ...(node ? { site: value, suit: node.suit } : {}),
+    label: node
+      ? `${value} · ${node.suit}`
+      : region
+        ? `${value} · Off-grid`
+        : value,
+    ...(node
+      ? { site: value, suit: node.suit }
+      : region
+        ? { site: value }
+        : {}),
   };
 }
 
@@ -654,7 +723,7 @@ export function legalChoices(view, command, prefix, probe) {
       if (!probe(batch).includes("1")) continue;
       if (value === undefined) complete = true;
       else {
-        const option = label(view, command, prefix.length, value);
+        const option = label(view, command, prefix, value);
         if (!prefix.length && blocked.has(value)) {
           option.label += " · Triggers SYSTEM ABEND";
           option.abend = true;
@@ -668,7 +737,7 @@ export function legalChoices(view, command, prefix, probe) {
     revision: view.revision,
     complete,
     options: [...options.values()],
-    label: steps[command]?.[prefix.length] ?? "Next choice",
+    label: choiceField(view, command, prefix),
   };
 }
 

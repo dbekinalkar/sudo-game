@@ -114,7 +114,15 @@ function center(element) {
   return [rect.left + rect.width / 2, rect.top + rect.height / 2];
 }
 
-export function animateResult(root, layer, result, scores, phase) {
+export function animateResult(
+  root,
+  layer,
+  result,
+  scores,
+  phase,
+  { preview = false } = {},
+) {
+  const animations = [];
   function marker(name, text, at, source, duration, delay = 0) {
     if (!at) return;
     const [x, y] = at;
@@ -140,9 +148,11 @@ export function animateResult(root, layer, result, scores, phase) {
       ],
       { duration, delay, fill: "both", easing: "ease-out" },
     );
-    movement.finished.then(
-      () => badge.remove(),
-      () => badge.remove(),
+    animations.push(
+      movement.finished.then(
+        () => badge.remove(),
+        () => badge.remove(),
+      ),
     );
   }
 
@@ -151,16 +161,22 @@ export function animateResult(root, layer, result, scores, phase) {
   const area = board ?? strip;
   const changes = result?.changes ?? [];
   const marked = new Set();
+  let moves = 0;
   for (const change of changes) {
     const destination = change.site && center(clearing(root, change.site));
     if (change.kind === "move" && destination) {
       const from = change.from && center(clearing(root, change.from));
       marker(
         "move-spark",
-        change.count ? `${change.count} moved` : "Worm moved",
+        preview
+          ? `First move · ${change.count}`
+          : change.count
+            ? `${change.count} moved`
+            : "Worm moved",
         destination,
         from,
-        1350,
+        preview ? 650 : 1350,
+        moves++ * 700,
       );
     } else if (change.kind === "roll" && change.dice) {
       marker(
@@ -205,6 +221,7 @@ export function animateResult(root, layer, result, scores, phase) {
   else if (changes.some((change) => change.kind === "turn"))
     marker("turn-marker", "Next turn", strip, null, 1100);
   else if (phase) marker("turn-marker", phase + " begins", strip, null, 1060);
+  return Promise.all(animations);
 }
 
 export function resultCue(view, previous, result) {

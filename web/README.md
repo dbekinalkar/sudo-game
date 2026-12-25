@@ -39,7 +39,7 @@ Refresh or reopen the invite in the same browser profile to resume your seat. Se
 
 Three- and four-seat web matches currently use Campus. Two-seat matches offer all six maps. Advanced draft supports three and four seats. The game exposes only the combinations tracked by the [core roadmap](../game/TODO.md).
 
-Use the board or node list to inspect clearings and select highlighted targets. The server supplies legal choices at each step. The turn strip shows who is acting, and the IBM queue identifies the job that opened a response. Use **Hand** to read card effects, **Players** to inspect public boards, and **Log** for your seat's transcript. The [WASM setup check](http://127.0.0.1:8787/preview.html) still compares the public four-seat preview in the browser and Worker.
+Use the board or node list to inspect clearings and select highlighted targets. The server supplies legal choices at each step. The turn strip shows who is acting. The faction turn sheet previews Init, Run, and Sync, and the IBM queue identifies the job that opened a response. Open the info buttons for rules beside the current choice. **Latest result** links to affected clearings and the matching entry in your log. **Feedback settings** lets you change motion, enable sound, adjust volume, and preview each cue. Use **Hand** to read card effects, **Players** to inspect public boards, and **Log** for your seat's transcript. The [WASM setup check](http://127.0.0.1:8787/preview.html) still compares the public four-seat preview in the browser and Worker.
 
 ## Verify
 
@@ -49,6 +49,8 @@ With Wrangler running, run these commands from `web/`. Generated assets go in `w
 node tests/smoke.mjs
 node tests/rooms.mjs
 node tests/choices.mjs
+node tests/feedback.mjs
+node tests/faction-choices.mjs ../game/build/native/build/Debug/sudo_game
 node tests/replay.mjs ../game/build/native/build/Debug/sudo_game
 ```
 
@@ -62,5 +64,14 @@ node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/D
 ```
 
 The first browser check uses the local Worker with four guest sessions. The second pins fixture seeds through a test WASM instance. It covers crowded and variant maps, an IBM turn through battle reconnect, private keep-three, and victories. Set `SUDO_GUIDED_ONLY=1` to run the desktop design checks without the victory replays.
+
+Run the desktop faction samples and their conditional branches with the same Worker and Chromium setup.
+
+```sh
+SUDO_FACTION_SAMPLES=1 SUDO_GUIDED_ONLY=1 node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
+SUDO_TRIAL=all node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
+```
+
+Set `SUDO_TRIAL` to one fixture name, such as `wormTrim`, for a targeted rerun. See the [playtest ledger](PLAYTEST.md) for the coverage matrix, defect reruns, and audio measurements.
 
 To verify durable storage, run `tests/rooms.mjs` with the Worker URL, `save`, and a temporary path outside the repository. Restart Wrangler with the same persistence directory, then run the same command with `restore`. Remove the temporary file after the check because it contains test session cookies.

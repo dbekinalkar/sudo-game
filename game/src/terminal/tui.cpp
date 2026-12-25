@@ -74,7 +74,7 @@ std::string command_panel(const PlayerView &view) {
   }
   if (view.starting_hands_ready) {
     return (*view.starting_hands_ready)[seat_index(view.viewer)]
-               ? "Waiting for the other seat to select a starting hand."
+               ? "Waiting for the remaining seats to select starting hands."
                : "keep CARD_ID CARD_ID CARD_ID";
   }
   if (view.exchange_giver)
@@ -428,8 +428,14 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
   std::ostringstream out;
   out << "SUDO  |  Seat " << seat_number(view.viewer) << "  |  Turn "
       << seat_number(view.active) << "  |  Score ";
-  for (std::size_t seat = 0; seat < view.turn_order.count; ++seat)
-    out << (seat ? "/" : "") << view.scores[seat];
+  for (std::size_t seat = 0; seat < view.turn_order.count; ++seat) {
+    const auto &monopoly = view.active_monopolies[seat];
+    out << (seat ? "/" : "");
+    if (monopoly && !monopoly->score_retained)
+      out << '-';
+    else
+      out << view.scores[seat];
+  }
   out << "  |  Rev " << view.revision;
   if (view.winner)
     out << "  |  Seat " << seat_number(*view.winner) << " won.";

@@ -160,12 +160,19 @@ std::string render_view(const PlayerView &view) {
     if (!(*view.starting_hands_ready)[seat_index(view.viewer)])
       out << "Keep three cards with keep CARD_ID CARD_ID CARD_ID.\n";
     else
-      out << "Starting hand selected. Waiting for the other seat.\n";
+      out << "Starting hand selected. Waiting for the remaining seats.\n";
   }
   out << "Score (";
   write_seat_labels(out, view.turn_order.count);
   out << "): ";
-  write_counts(out, view.scores, view.turn_order.count);
+  for (std::size_t index = 0; index < view.turn_order.count; ++index) {
+    const auto &monopoly = view.active_monopolies[index];
+    out << (index ? " / " : "");
+    if (monopoly && !monopoly->score_retained)
+      out << '-';
+    else
+      out << view.scores[index];
+  }
   out << '\n';
   if (view.winner) {
     out << "Seat " << seat_number(*view.winner) << " won.\n";
@@ -394,7 +401,8 @@ std::string render_view(const PlayerView &view) {
           << hub.counts[seat_index(*hub.responder)]
           << " process(es) with storage-hub, or pass.\n";
     } else {
-      out << "| The active seat enters storage-order 1 or storage-order 2.\n";
+      out << "| The active seat chooses who responds first with storage-order "
+             "SEAT.\n";
     }
   }
   if (view.restore) {
@@ -442,8 +450,8 @@ std::string render_view(const PlayerView &view) {
           out << "Enter effects CARD_ID [CARD_ID ...] or pass.\n";
       }
     } else {
-      out << "The active seat chooses response order with effect-order 1 or "
-             "effect-order 2.\n";
+      out << "The active seat chooses who responds first with effect-order "
+             "SEAT.\n";
     }
   }
   if (!view.restore && !view.restore_order.empty()) {
@@ -1091,7 +1099,7 @@ std::string render_log(const std::vector<LogEntry> &log, const BoardMap &map) {
       break;
     case EventKind::package_gifted:
       out << "Seat " << seat_number(*entry.actor) << " gave a card to seat "
-          << seat_number(opponent(*entry.actor)) << " with Package Theft";
+          << seat_number(*entry.affected_seat) << " with Package Theft";
       break;
     case EventKind::process_hijacked:
       out << "Seat " << seat_number(*entry.actor)
@@ -1268,7 +1276,7 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::storage_hub_required:
     return "Resolve the Storage Hub prompt before continuing.";
   case CommandStatus::starting_hand_required:
-    return "Both seats must keep three starting cards before play.";
+    return "Each seat must keep three starting cards before play.";
   case CommandStatus::invalid_starting_hand:
     return "Choose three distinct cards from your starting hand.";
   case CommandStatus::invalid_open_link:

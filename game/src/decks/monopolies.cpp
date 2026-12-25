@@ -1,4 +1,5 @@
 #include "match/match.hpp"
+#include "match/scoring.hpp"
 
 #include <algorithm>
 
@@ -37,20 +38,20 @@ CommandStatus MatchSession::Frame::activate_monopoly(
     return CommandStatus::invalid_monopoly;
 
   if (state.faction_for(actor) == Faction::worm) {
-    if (claim || state.turn_order.count < 4 || !command.partner ||
-        *command.partner == actor ||
-        seat_index(*command.partner) >= state.turn_order.count)
+    if (claim || !command.partner)
       return CommandStatus::invalid_monopoly;
     const auto partner = *command.partner;
-    const auto partner_score = state.scores[seat_index(partner)];
+    SeatArray<bool> has_marker{};
     for (const auto seat : state.turn_order.participating()) {
       const auto index = seat_index(seat);
       const auto &other = state.active_monopolies[index];
       if (other && other->coalition_partner == partner)
         return CommandStatus::invalid_monopoly;
-      if (seat != actor && state.scores[index] < partner_score)
-        return CommandStatus::invalid_monopoly;
+      has_marker[index] = !other || other->score_retained;
     }
+    if (!eligible_coalition_partner(state.turn_order, actor, partner,
+                                    state.scores, has_marker))
+      return CommandStatus::invalid_monopoly;
     auto &relationship = state.worm->view.relationships[seat_index(partner)];
     if (relationship == WormTrust::hostile)
       relationship = WormTrust::neutral;

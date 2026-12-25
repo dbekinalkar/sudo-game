@@ -82,19 +82,19 @@ The current target is a native TUI for two to four human players using the exist
     - [x] Create seeded three- and four-seat Standard matches in the engine. Verify private starting hands and replay the configured roster and placement order from a saved record.
   - [x] Implement the Advanced draft for three and four seats with the supported roster. Verify eligibility, the guaranteed militant card, a pool of one more card than players, the locked last insurgent, reverse-order selection with immediate setup, homeland distance fallback, Worm profile assignment, and the keep-three step after all picks. The two-seat draft depends on the first eligible expansion militant in section 7. [Draft rules](../design/ADVANCED_SETUP.md#law-119)
     - [x] Implement and test seeded pool creation, locked picks, Worm profiles, the reverse-order placement gate, and homeland distance fallback in the setup module.
-- [ ] Expand the shared rules and existing faction matchups.
-  - [ ] Separate seat identity, faction identity, and turn order. Track inventories, control strength, action limits, and response ownership for every seat. Verify Microsoft, IBM, GNU, Worm, and Virus when assigned to different seats.
+- [x] Expand the shared rules and existing faction matchups.
+  - [x] Separate seat identity, faction identity, and turn order. Track inventories, control strength, action limits, and response ownership for every seat. Verify Microsoft, IBM, GNU, Worm, and Virus when assigned to different seats.
   - [x] Carry an explicit defender through battle and its response windows. Preserve the existing two-player battle command.
-  - [ ] Make battles choose a defender explicitly. Keep bystanders out of the exchange and give each mandatory Interrupt, counter, and casualty prompt to the correct seat. Verify timing for GNU Copyleft, Microsoft System Restore, Virus Samples, and Worm Trust with multiple opponents. [Battle rules](../design/LAW.md#law-64)
+  - [x] Make battles choose a defender explicitly. Keep bystanders out of the exchange and give each mandatory Interrupt, counter, and casualty prompt to the correct seat. Verify timing for GNU Copyleft, Microsoft System Restore, Virus Samples, and Worm Trust with multiple opponents. [Battle rules](../design/LAW.md#law-64)
     - [x] Verify that a targeted IBM battle at a node shared by three factions excludes the bystander and reproduces the same result after undo and resubmission.
     - [x] Verify independent Worm relationships and private Aid cards for two different recipients.
-  - [ ] Keep the 50-card two-player pools and use the complete 54-card pools at three and four seats. Implement available Monopoly cards, activation, alternate victory, Privilege Claim, Virus discard routing, and the four-player Worm coalition rule. Verify clockwise tiebreaks when multiple players reach 30 together. [Decks](../design/DECKS.md) · [Victory](../design/LAW.md#law-93) · [Worm coalitions](../design/LAW.md#law-229)
+  - [x] Keep the 50-card two-player pools and use the complete 54-card pools at three and four seats. Implement available Monopoly cards, activation, alternate victory, Privilege Claim, Virus discard routing, and the four-player Worm coalition rule. Verify clockwise tiebreaks when multiple players reach 30 together. [Decks](../design/DECKS.md) · [Victory](../design/LAW.md#law-93) · [Worm coalitions](../design/LAW.md#law-229)
     - [x] Define and verify the 54-card pools while preserving two-seat card IDs and shuffle inputs.
     - [x] Verify that a spent Monopoly can be taken with a matching payment, routes through the Virus Log when present, and yields the same result after undo and resubmission.
-- [ ] Extend the native clients and authority to three and four seats.
+- [x] Extend the native clients and authority to three and four seats.
   - [x] Show every seat's score, turn, and readiness. Keep the board, current seat's log, and eligible commands visible in the TUI. Keep the CLI usable for scripted checks.
-  - [ ] Claim and reconnect each seat independently. Verify that hands, private choices, and log entries stay scoped to their viewers in local and connected play, including after a restart during a pending response.
-    - [x] Verify four reconnectable lobby seats from a configured Standard record, including readiness, private logs, and restart during faction placement.
+  - [x] Claim and reconnect each seat independently. Verify that hands, private choices, and log entries stay scoped to their viewers in local and connected play, including after a restart during a pending response.
+    - [x] Verify four reconnectable lobby seats from a configured Standard record. Restart during faction placement, a private keep-three choice, and a battle counter window.
   - [x] Verify seeded three- and four-player games through victory in local and connected TUIs. Include a points win and a Monopoly win, preserve the connected undo policy, and verify undo plus resubmission gives the same result in local play. Keep existing two-seat records readable and their regression tests passing.
 
 ## 6. Maps and landmarks at three and four seats

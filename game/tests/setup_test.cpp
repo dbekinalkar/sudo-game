@@ -1,4 +1,5 @@
 #include "factions/advanced_setup.hpp"
+#include "match/scoring.hpp"
 #include "persistence/record.hpp"
 
 #include <algorithm>
@@ -361,6 +362,8 @@ TEST_CASE("Advanced matches draft in reverse order and keep hands privately") {
 }
 
 TEST_CASE("An IBM battle job targets one opponent at a shared node") {
+  const auto defender = GENERATE(Seat::one, Seat::two);
+  const auto bystander = defender == Seat::one ? Seat::two : Seat::one;
   const FactionRoster factions{Faction::virus, Faction::microsoft,
                                Faction::ibm};
   const MatchConfiguration configuration{.mode = MatchMode::standard,
@@ -387,33 +390,46 @@ TEST_CASE("An IBM battle job targets one opponent at a shared node") {
     REQUIRE(match.submit(seat, match.revision(), command) ==
             CommandStatus::accepted);
   };
-  play(Seat::three, SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}});
+  play(Seat::three, SetupCommand{IbmSetup{NodeId::d3, IbmOperator::strike}});
   play(Seat::two, SetupCommand{MicrosoftSetup{
                       NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
   play(Seat::one, SetupCommand{VirusSetup{NodeId::d1, VirusSuit::compute}});
   play(Seat::three, SubmitIbmJob{job, JobColumn::battle});
   play(Seat::three, EndTurn{});
   play(Seat::three, EndTurn{});
-  play(Seat::three, RunIbmJob{0, NodeId::d3, {}});
   play(Seat::three, RunIbmJob{0, {}, MoveProcesses{NodeId::d3, NodeId::d2, 3}});
   const auto command = RunIbmJob{0, NodeId::d2, {}};
   CHECK(match.submit(Seat::three, match.revision(), command) ==
         CommandStatus::invalid_job);
-  play(Seat::three, TargetedAction{Seat::one, command});
-  REQUIRE(match.view_for(Seat::two).battle);
-  CHECK(match.view_for(Seat::two).battle->responder() == Seat::one);
-  CHECK(match.submit(Seat::two, match.revision(), BattleResponse{}) ==
+  play(Seat::three, TargetedAction{defender, command});
+  REQUIRE(match.view_for(bystander).battle);
+  CHECK(match.view_for(bystander).battle->responder() == defender);
+  CHECK(match.submit(bystander, match.revision(), BattleResponse{}) ==
         CommandStatus::battle_response_required);
 
-  play(Seat::one, BattleResponse{});
+  play(defender, BattleResponse{});
   const auto result = match.view_for(Seat::two);
-  CHECK(result.board[node_index(NodeId::d2)].processes[1] == 1);
+  CHECK(result.board[node_index(NodeId::d2)].processes[seat_index(bystander)] ==
+        1);
+  if (defender == Seat::one) {
+    CHECK(result.virus->samples == 1);
+    CHECK_FALSE(result.restore);
+  } else {
+    REQUIRE(result.restore);
+    CHECK(result.restore->count == 1);
+    CHECK(result.virus->samples == 0);
+  }
   const auto log = match.log_for(Seat::two);
   REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
-  CHECK(match.view_for(Seat::two).battle->responder() == Seat::one);
-  play(Seat::one, BattleResponse{});
+  CHECK(match.view_for(bystander).battle->responder() == defender);
+  play(defender, BattleResponse{});
   CHECK(match.log_for(Seat::two) == log);
   CHECK(match.view_for(Seat::two).board == result.board);
+  if (defender == Seat::two) {
+    CHECK(match.submit(bystander, match.revision(), RestoreResponse{}) ==
+          CommandStatus::restore_response_required);
+    play(defender, RestoreResponse{});
+  }
   const auto replayed = MatchSession::replay(match.record());
   REQUIRE(replayed);
   CHECK(replayed->view_for(Seat::two) == match.view_for(Seat::two));
@@ -483,4 +499,162 @@ TEST_CASE("Worm Trust and Aid visibility follow each recipient") {
   const auto replayed = MatchSession::replay(match.record());
   REQUIRE(replayed);
   CHECK(replayed->log_for(Seat::three) == match.log_for(Seat::three));
+}
+
+TEST_CASE("Simultaneous scores resolve clockwise from the active seat") {
+  const SeatOrder order{{Seat::two, Seat::four, Seat::one, Seat::three}, 4};
+  std::optional<Seat> winner;
+  SeatCounts scores{29, 28, 29, 29};
+  const SeatArray<bool> markers{true, true, false, true};
+  award_points(order, Seat::three, {1, 0, 5, 1}, markers, scores, winner);
+  CHECK(winner == Seat::four);
+  CHECK(scores == SeatCounts{30, 28, 29, 30});
+}
+
+TEST_CASE(
+    "A four-seat Worm can choose either lowest-scoring coalition partner") {
+  const SeatOrder order{{Seat::four, Seat::three, Seat::one, Seat::two}, 4};
+  const SeatCounts scores{4, 10, 4, 8};
+  SeatArray<bool> markers{true, true, true, true};
+  CHECK(
+      eligible_coalition_partner(order, Seat::two, Seat::one, scores, markers));
+  CHECK(eligible_coalition_partner(order, Seat::two, Seat::three, scores,
+                                   markers));
+  CHECK_FALSE(eligible_coalition_partner(order, Seat::two, Seat::four, scores,
+                                         markers));
+  CHECK_FALSE(
+      eligible_coalition_partner(order, Seat::two, Seat::two, scores, markers));
+  markers[0] = false;
+  CHECK_FALSE(
+      eligible_coalition_partner(order, Seat::two, Seat::one, scores, markers));
+  CHECK_FALSE(eligible_coalition_partner(SeatOrder{}, Seat::two, Seat::one,
+                                         scores, markers));
+}
+
+TEST_CASE("IBM resolves Copyleft when its processes enter a GNU node") {
+  const FactionRoster factions{Faction::gnu, Faction::microsoft, Faction::ibm};
+  const MatchConfiguration configuration{.mode = MatchMode::standard,
+                                         .factions = factions};
+  std::optional<MatchSession> chosen;
+  CardId source = 0;
+  NodeId adopted = NodeId::d2;
+  for (std::uint32_t seed = 1; seed < 200 && !chosen; ++seed) {
+    MatchSession candidate(seed, configuration);
+    const auto view = candidate.view_for(Seat::one);
+    if (view.active != Seat::one ||
+        view.turn_order.next(Seat::one) != Seat::three)
+      continue;
+    REQUIRE(candidate.submit(Seat::one, 0, SetupCommand{GnuSetup{}}) ==
+            CommandStatus::accepted);
+    const auto gnu = candidate.view_for(Seat::one);
+    REQUIRE(gnu.gnu->sources.size() == 3);
+    for (const auto &card : gnu.gnu->sources) {
+      if (card.face.suit != "Root" && card.face.suit != "Compute" &&
+          card.face.suit != "Storage")
+        continue;
+      adopted = card.face.suit == "Storage" ? NodeId::c2 : NodeId::d2;
+      source = card.id;
+      chosen = std::move(candidate);
+      break;
+    }
+  }
+  REQUIRE(chosen);
+  auto &match = *chosen;
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::three, SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}});
+  play(Seat::two, SetupCommand{MicrosoftSetup{
+                      NodeId::a1, {NodeId::a2, NodeId::a1, NodeId::b1}}});
+  play(Seat::one, Distribute{adopted, {source}});
+  for (int phase = 0; phase < 4; ++phase)
+    play(Seat::one, EndTurn{});
+  const auto hand = match.view_for(Seat::three).hand;
+  play(Seat::three, SubmitIbmJob{hand.front().id, JobColumn::move});
+  play(Seat::three, EndTurn{});
+  play(Seat::three, EndTurn{});
+  play(Seat::three, RunIbmJob{0, NodeId::d3, {}});
+  play(Seat::three, RunIbmJob{0, {}, MoveProcesses{NodeId::d3, adopted, 1}});
+  REQUIRE(match.view_for(Seat::two).gnu->copyleft_actor == Seat::three);
+  CHECK(match.submit(Seat::two, match.revision(), CopyleftResponse{}) ==
+        CommandStatus::copyleft_required);
+  const auto remaining = match.view_for(Seat::three).hand;
+  const auto payment = std::ranges::find_if(remaining, [&](const Card &card) {
+    return card.face.suit == "Root" ||
+           match.board_map().matches(adopted, card.face.suit);
+  });
+  play(Seat::three,
+       CopyleftResponse{payment != remaining.end() ? std::optional{payment->id}
+                                                   : std::nullopt});
+  CHECK_FALSE(match.view_for(Seat::two).gnu->copyleft);
+  CHECK(match.view_for(Seat::two).gnu->sources.empty());
+  CHECK(match.view_for(Seat::one).gnu->sources.size() == 3);
+}
+
+TEST_CASE(
+    "Privilege Claim activates a Monopoly while retaining the score marker") {
+  const FactionRoster factions{Faction::microsoft, Faction::gnu, Faction::ibm};
+  const MatchConfiguration configuration{.mode = MatchMode::standard,
+                                         .deck = DeckKind::automation,
+                                         .factions = factions};
+  std::optional<MatchSession> chosen;
+  CardId claim = 0;
+  Card monopoly{};
+  for (std::uint32_t seed = 1; seed < 2000 && !chosen; ++seed) {
+    MatchSession candidate(seed, configuration);
+    const auto view = candidate.view_for(Seat::one);
+    if (view.active != Seat::one)
+      continue;
+    const auto effect = std::ranges::find_if(view.hand, [](const Card &card) {
+      return card.effect && card.effect->effect == Effect::privilege_claim;
+    });
+    const auto goal = std::ranges::find_if(view.hand, [](const Card &card) {
+      return card.monopoly && card.face.suit != "Storage";
+    });
+    if (effect != view.hand.end() && goal != view.hand.end()) {
+      claim = effect->id;
+      monopoly = *goal;
+      chosen = std::move(candidate);
+    }
+  }
+  REQUIRE(chosen);
+  auto &match = *chosen;
+  const auto initial = match.view_for(Seat::one);
+  const auto license =
+      monopoly.face.suit == "Network" ? NodeId::b1 : NodeId::a1;
+  const auto update = license == NodeId::a1 ? NodeId::b1 : NodeId::a1;
+  const auto play = [&](Seat seat, Command command) {
+    REQUIRE(match.submit(seat, match.revision(), command) ==
+            CommandStatus::accepted);
+  };
+  play(Seat::one,
+       SetupCommand{MicrosoftSetup{NodeId::a1, {license, NodeId::a2, update}}});
+  for (const auto seat : initial.turn_order.participating().subspan(1)) {
+    if (seat == Seat::two)
+      play(seat, SetupCommand{GnuSetup{}});
+    else
+      play(seat, SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}});
+  }
+  play(Seat::one, EndTurn{});
+  play(Seat::one, CompileModule{claim, {NodeId::a2}});
+  play(Seat::one, IssueLicense{monopoly.id, license});
+  CHECK(match.submit(Seat::one, match.revision(),
+                     ClaimMonopoly{monopoly.id, true}) ==
+        CommandStatus::invalid_monopoly);
+  play(Seat::one, EndTurn{});
+  play(Seat::one, EndTurn{});
+  REQUIRE(match.view_for(Seat::three).turn->phase_offer ==
+          Effect::privilege_claim);
+  play(Seat::one, ClaimMonopoly{monopoly.id, true});
+  const auto after = match.view_for(Seat::three);
+  REQUIRE(after.active_monopolies[0]);
+  CHECK(after.active_monopolies[0]->score_retained);
+  CHECK(after.active_monopolies[0]->card == monopoly.id);
+  CHECK(after.scores[0] == 0);
+  CHECK(after.available_monopolies.empty());
+  CHECK(after.active == initial.turn_order.next(Seat::one));
+  const auto replayed = MatchSession::replay(match.record());
+  REQUIRE(replayed);
+  CHECK(replayed->view_for(Seat::three) == after);
 }

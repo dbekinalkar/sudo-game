@@ -1,6 +1,7 @@
 #include "match.hpp"
 
 #include "random.hpp"
+#include "scoring.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -62,7 +63,6 @@ constexpr std::uint32_t deck_target_record_version = 50;
 constexpr std::uint32_t record_version = deck_target_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
-constexpr std::size_t victory_score = 30;
 
 std::size_t roster_size(const FactionRoster &roster) {
   std::array<bool, 5> used{};
@@ -487,18 +487,14 @@ MatchSession::Frame::respond_to_battle(Seat actor,
 }
 
 void MatchSession::Frame::score(SeatCounts points) {
-  auto seat = state.active;
-  for (std::size_t index = 0; index < state.turn_order.count;
-       ++index, seat = state.turn_order.next(seat)) {
+  SeatArray<bool> has_marker{};
+  for (const auto seat : state.turn_order.participating()) {
     const auto player = seat_index(seat);
     const auto &monopoly = state.active_monopolies[player];
-    if (!monopoly || monopoly->score_retained) {
-      auto &total = state.scores[player];
-      total += points[player];
-      if (total >= victory_score && !state.winner)
-        state.winner = seat;
-    }
+    has_marker[player] = !monopoly || monopoly->score_retained;
   }
+  award_points(state.turn_order, state.active, points, has_marker, state.scores,
+               state.winner);
 }
 
 void MatchSession::Frame::refresh_services(Seat actor) {

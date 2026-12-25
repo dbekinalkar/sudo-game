@@ -359,10 +359,20 @@ async function reconnectBattle() {
   for (const context of [ibmContext, bystander])
     await context.addInitScript(() => {
       window.testMotion = [];
+      window.testSounds = 0;
+      window.endedSounds = 0;
       const animate = Element.prototype.animate;
       Element.prototype.animate = function (...args) {
         window.testMotion.push(...this.classList);
         return animate.apply(this, args);
+      };
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        window.testSounds++;
+        this.addEventListener("ended", () => window.endedSounds++, {
+          once: true,
+        });
+        return start.apply(this, args);
       };
     });
   const activation = (page, selector) => page.locator(selector).press("Enter");
@@ -442,10 +452,14 @@ async function reconnectBattle() {
     );
     await destination.click();
     await pick(ibm, "3");
+    await ibm.getByRole("button", { name: "Enable game sounds" }).click();
+    await ibm.waitForFunction(() => window.endedSounds === 1);
     await observer
       .locator(`[data-revision="${call("view", 4).revision}"]`)
       .waitFor();
     await confirm(ibm);
+    await ibm.waitForFunction(() => window.testSounds === 2);
+    assert.equal(await observer.evaluate(() => window.testSounds), 0);
     for (const page of [ibm, observer]) {
       await page
         .locator(`[data-revision="${call("view", 4).revision}"]`)
@@ -488,6 +502,7 @@ async function reconnectBattle() {
       .getByRole("heading", { name: "Battle at D2 · Counter" })
       .waitFor();
     assert.deepEqual(await ibm.evaluate(() => window.testMotion), []);
+    assert.equal(await ibm.evaluate(() => window.testSounds), 0);
     await ibm
       .getByRole("button", { name: "IBM queue", exact: true })
       .press("Enter");

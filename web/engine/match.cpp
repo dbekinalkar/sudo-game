@@ -77,6 +77,88 @@ void write_cards(std::ostream &out, const std::vector<Card> &cards) {
   out << ']';
 }
 
+void write_results(std::ostream &out, std::span<const LogEntry> events,
+                   const BoardMap &map) {
+  out << ",\"results\":[";
+  bool first = true;
+  const auto newest = events.empty() ? 0 : events.back().frame;
+  const auto recent = std::max<std::size_t>(newest, 12) - 12;
+  while (!events.empty()) {
+    const auto frame = events.front().frame;
+    const auto end = std::ranges::find_if(
+        events, [frame](const auto &event) { return event.frame != frame; });
+    const auto size = static_cast<std::size_t>(end - events.begin());
+    const auto group = events.first(size);
+    events = events.subspan(size);
+    if (frame < recent)
+      continue;
+    out << (first ? "" : ",") << "{\"frame\":" << frame;
+    first = false;
+    json_text(out << ",\"text\":", format_log(group, map));
+    out << ",\"changes\":[";
+    bool first_change = true;
+    for (const auto &event : group) {
+      std::string_view kind;
+      switch (event.kind) {
+      case EventKind::moved:
+        kind = "move";
+        break;
+      case EventKind::service_built:
+      case EventKind::processes_recruited:
+      case EventKind::processes_restored:
+      case EventKind::landmark_placed:
+        kind = "place";
+        break;
+      case EventKind::battle_started:
+        kind = "battle";
+        break;
+      case EventKind::battle_result:
+        kind = "roll";
+        break;
+      case EventKind::pieces_removed:
+        kind = "loss";
+        break;
+      case EventKind::effect_compiled:
+      case EventKind::module_compiled:
+        kind = "compile";
+        break;
+      case EventKind::turn_started:
+        kind = "turn";
+        break;
+      default:
+        continue;
+      }
+      json_text(out << (first_change ? "" : ",") << "{\"kind\":", kind);
+      first_change = false;
+      if (event.actor)
+        out << ",\"seat\":" << number(*event.actor);
+      if (event.move) {
+        json_text(out << ",\"from\":", map.node(event.move->from).name);
+        json_text(out << ",\"site\":", map.node(event.move->to).name);
+        out << ",\"count\":" << event.move->count;
+      } else if (event.battle_node) {
+        json_text(out << ",\"site\":", map.node(*event.battle_node).name);
+      } else if (event.battle_result) {
+        json_text(out << ",\"site\":",
+                  map.node(event.battle_result->node).name);
+      }
+      if (!event.payment_sites.empty()) {
+        out << ",\"payment\":[";
+        for (std::size_t i = 0; i < event.payment_sites.size(); ++i)
+          json_text(out << (i ? "," : ""),
+                    map.node(event.payment_sites[i]).name);
+        out << ']';
+      }
+      if (event.battle_result && event.battle_result->rolls)
+        out << ",\"dice\":[" << (*event.battle_result->rolls)[0] << ','
+            << (*event.battle_result->rolls)[1] << ']';
+      out << '}';
+    }
+    out << "]}";
+  }
+  out << ']';
+}
+
 void write_board(std::ostream &out, const PlayerView &view) {
   const auto &map = view.map;
   out << ",\"nodes\":[";
@@ -322,12 +404,18 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
   const auto events = match->log_for(*actor);
   std::size_t turn = 0;
   const LogEntry *last_job = nullptr;
+  bool compiled_this_turn = false;
   for (const auto &event : events) {
     if (event.kind == EventKind::turn_started) {
       ++turn;
       last_job = nullptr;
+      compiled_this_turn = false;
     } else if (event.kind == EventKind::job_ran) {
       last_job = &event;
+    } else if ((event.kind == EventKind::module_compiled ||
+                event.kind == EventKind::effect_compiled) &&
+               event.actor == view.active) {
+      compiled_this_turn = true;
     }
   }
   std::ostringstream out;
@@ -399,6 +487,56 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
                                             : "Choose a hop";
     if (!progress.empty())
       json_text(out << ",\"progress\":", progress);
+    std::string_view step;
+    if (phase == Phase::init) {
+      switch (faction.value_or(Faction::microsoft)) {
+      case Faction::microsoft:
+        step = "licenses";
+        break;
+      case Faction::ibm:
+        step = view.ibm_queue && !view.ibm_queue->cold_start_nodes.empty()
+                   ? "cold-start"
+                   : "submit";
+        break;
+      case Faction::gnu:
+        step = "install";
+        break;
+      case Faction::worm:
+        step = view.worm && view.worm->refresh_pending ? "refresh" : "hop";
+        break;
+      case Faction::virus:
+        step = "raid";
+        break;
+      }
+    } else if (phase == Phase::run) {
+      if (faction == Faction::ibm && view.ibm_queue) {
+        step = view.ibm_queue->choosing_operator ? "operator"
+               : view.ibm_queue->running         ? "jobs"
+                                                 : "compile";
+      } else if (faction == Faction::microsoft &&
+                 view.turn->actions_spent == 0 &&
+                 view.turn->action_limit == 3) {
+        step = "compile";
+      } else {
+        step = "run";
+      }
+    } else if (faction == Faction::gnu && view.gnu && !view.gnu->sync_drew) {
+      step = "maintainers";
+    } else if (faction == Faction::virus && view.virus &&
+               !view.virus->sync_drew) {
+      step = "compile";
+    } else if (view.hand_sizes[seat_index(view.active)] > 5) {
+      step = "discard";
+    } else if (faction == Faction::worm && view.worm &&
+               view.worm->trim_required) {
+      step = "trim";
+    } else {
+      step = "draw";
+    }
+    json_text(out << ",\"step\":", step);
+    if (faction == Faction::ibm && !compiled_this_turn &&
+        ((phase == Phase::run && step != "compile") || phase == Phase::sync))
+      out << ",\"skippedSteps\":[\"compile\"]";
   }
   if (view.battle) {
     const auto &battle = *view.battle;
@@ -456,6 +594,13 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
         view.restore->from,
         view.standard->seat_for(Faction::microsoft).value_or(view.active),
         "System Restore");
+  else if (view.gnu && view.gnu->copyleft && view.gnu->copyleft_actor)
+    response_at(*view.gnu->copyleft, *view.gnu->copyleft_actor, "Copyleft");
+  else if (view.movement_effect) {
+    if (const auto *site =
+            std::get_if<NodeId>(&view.movement_effect->destination))
+      response_at(*site, view.movement_effect->actor, "Movement follow-up");
+  }
   if (view.draft) {
     out << ",\"draft\":[";
     bool first = true;
@@ -486,6 +631,9 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
   if (view.ibm_queue) {
     const auto &queue = *view.ibm_queue;
     out << ",\"ibm\":{\"running\":" << (queue.running ? "true" : "false");
+    if (view.standard && view.standard->ibm)
+      json_text(out << ",\"operator\":",
+                operator_name(view.standard->ibm->system_operator));
     if (queue.next_column)
       json_text(out << ",\"next\":", job_name(*queue.next_column));
     if (last_job && last_job->job_column) {
@@ -537,6 +685,19 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
   out << ']';
   if (view.worm) {
     out << ",\"wormModules\":" << view.worm->modules.size();
+    out << ",\"wormTakeModules\":[";
+    bool first = true;
+    for (std::size_t index = 0; index < module_index(Module::count); ++index) {
+      for (std::size_t player = 0; player < match->player_count(); ++player) {
+        if (player == seat_index(*actor) ||
+            !view.compiled_modules[player][index])
+          continue;
+        json_text(out << (first ? "" : ","), std::to_string(index + 1));
+        first = false;
+        break;
+      }
+    }
+    out << ']';
     if (view.worm->setup)
       json_text(out << ",\"wormProfile\":",
                 worm_profile_name(view.worm->setup->profile));
@@ -561,6 +722,7 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
   write_cards(out, view.public_discards);
   out << ",\"monopolies\":";
   write_cards(out, view.available_monopolies);
+  write_results(out, events, view.map);
   write_board(out, view);
   write_placement(out, view);
   const auto commands = available_commands(view);

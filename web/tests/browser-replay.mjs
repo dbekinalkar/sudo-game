@@ -1,3 +1,4 @@
+import { reachCheckpoint, trials } from "./faction-scenarios.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -65,6 +66,7 @@ async function attach(context, seat, debug = false, project = (view) => view) {
     await route.abort();
   });
   const page = await context.newPage();
+  page.setDefaultTimeout(12000);
   await page.goto(base + room + (debug ? "?debug=1" : ""));
   await page.getByRole("heading", { name: "Your hand" }).waitFor();
   return page;
@@ -87,6 +89,167 @@ async function command(page, seat, action) {
   const posted = await response;
   assert(posted.ok(), `${seat} · ${action} · ${await posted.text()}`);
   await page.locator(`[data-revision="${before + 1}"]`).waitFor();
+}
+
+async function guidedSamples(name, seed, roster, custom = null) {
+  if (name === "ROUNDS" || custom) {
+    const record = join(temporary, name + ".sudo");
+    execFileSync(
+      native,
+      ["--record", record, custom?.mode ?? "standard", String(seed)],
+      { input: "quit\n" },
+    );
+    assert.deepEqual(call("restore", await readFile(record, "utf8")), {});
+  } else
+    assert.deepEqual(
+      call(
+        "create",
+        seed,
+        "campus",
+        "base",
+        roster.length,
+        "standard",
+        roster.join(" "),
+        0,
+      ),
+      {},
+    );
+  reachCheckpoint(call, custom?.warmup);
+  const contexts = await Promise.all(
+    roster.map(() =>
+      browser.newContext({
+        viewport: { width: 1440, height: 920 },
+        reducedMotion: "reduce",
+      }),
+    ),
+  );
+  for (const context of contexts)
+    await context.addInitScript(() => {
+      window.testAnimations = 0;
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (...args) {
+        window.testAnimations++;
+        return animate.apply(this, args);
+      };
+    });
+  const coverage = new Map();
+  let checkpoint = { name, seed };
+  try {
+    const pages = await Promise.all(
+      contexts.map((context, index) => attach(context, index + 1)),
+    );
+    const rounds =
+      custom?.rounds ??
+      fixtures.match(new RegExp(`^${name} = """([\\s\\S]*?)"""`, "m"))[1];
+    const limit = custom ? Infinity : roster.length * 2;
+    for (const line of rounds.trim().split("\n").slice(0, limit)) {
+      const [, seatText, actions] = line.match(/^(\d+) (.+)$/);
+      const seat = Number(seatText);
+      const page = pages[seat - 1];
+      for (const action of actions.split("|")) {
+        const view = call("view", seat);
+        const faction = view.players[seat - 1].faction;
+        checkpoint = {
+          name,
+          seed,
+          faction,
+          phase: view.phase ?? "Setup",
+          step: view.step ?? "placement",
+          revision: view.revision,
+          action,
+        };
+        await page.locator(`[data-revision="${view.revision}"]`).waitFor();
+        if (view.phase) {
+          assert.equal(
+            await page.locator(".turn-sheet [aria-current=step]").count(),
+            1,
+            JSON.stringify(checkpoint),
+          );
+          assert.equal(await page.locator(".sheet-phase").count(), 3);
+        }
+        assert.equal(await page.locator("input[name=action]").count(), 0);
+        const [command, ...args] = action.split(" ");
+        const control = page.locator(`[data-open-action="${command}"]`);
+        await control.waitFor();
+        if (
+          faction === "IBM" &&
+          view.phase === "Run" &&
+          view.step === "compile"
+        ) {
+          assert(
+            await page
+              .getByRole("heading", { name: "Run · Compile" })
+              .isVisible(),
+          );
+          assert(
+            await page
+              .getByRole("button", { name: "Pass compile", exact: true })
+              .isVisible(),
+          );
+        }
+
+        const direct =
+          [
+            "setup-gnu",
+            "end",
+            "pass",
+            "draw",
+            "scan",
+            "steal",
+            "retry-attack",
+            "storage-hub",
+          ].includes(command) && !(command === "end" && view.phase === "Run");
+        const response = page.waitForResponse((r) =>
+          r.url().endsWith("/action"),
+        );
+        await control.press("Enter");
+        if (command === "setup-ibm" || command === "operator") {
+          await page.locator(".operator-card").last().waitFor();
+          assert.equal(await page.locator(".operator-card").count(), 4);
+          assert(
+            await page
+              .getByText("Deal one extra hit when attacking.", { exact: true })
+              .isVisible(),
+          );
+        }
+        if (!direct) {
+          for (const arg of args)
+            await page.locator(`[data-next-option="${arg}"]`).press("Enter");
+          await page.locator("[data-submit-choice]").press("Enter");
+        }
+        const accepted = await response;
+        assert(accepted.ok(), await accepted.text());
+        await page.locator(`[data-revision="${view.revision + 1}"]`).waitFor();
+        assert.equal(
+          await page.evaluate(() => window.testAnimations),
+          0,
+          "Reduced motion should not animate a result",
+        );
+        assert(
+          await page
+            .getByRole("heading", { name: "Latest result", exact: true })
+            .isVisible(),
+        );
+        const labels = coverage.get(faction) ?? new Set();
+        labels.add((view.phase ?? "Setup") + "/" + (view.step ?? "placement"));
+        coverage.set(faction, labels);
+      }
+    }
+    console.log(
+      JSON.stringify({
+        name,
+        seed,
+        coverage: Object.fromEntries(
+          [...coverage].map(([faction, steps]) => [faction, [...steps]]),
+        ),
+      }),
+    );
+  } catch (error) {
+    console.error("PLAYTEST FAILURE", JSON.stringify(checkpoint));
+    throw error;
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
 }
 
 async function play(name, seed, roster, victory) {
@@ -175,6 +338,15 @@ async function reconnectBattle() {
     viewport: { width: 1440, height: 920 },
   });
   const bystander = await browser.newContext();
+  for (const context of [ibmContext, bystander])
+    await context.addInitScript(() => {
+      window.testMotion = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (...args) {
+        window.testMotion.push(this.className);
+        return animate.apply(this, args);
+      };
+    });
   const activation = (page, selector) => page.locator(selector).press("Enter");
   const pick = (page, value) =>
     activation(page, `[data-next-option="${value}"]`);
@@ -210,6 +382,15 @@ async function reconnectBattle() {
     await open(ibm, "job");
     await pick(ibm, "1");
     await pick(ibm, "D3");
+    await ibm.getByRole("tab", { name: "Turn sheet" }).press("Enter");
+    await ibm.getByRole("heading", { name: "IBM turn sheet" }).waitFor();
+    const help = ibm.getByLabel("Info: Run Jobs", { exact: true });
+    await help.press("Enter");
+    assert(
+      await ibm.getByText(/work left to right through recruit/i).isVisible(),
+    );
+    await help.press("Enter");
+    assert(await help.evaluate((node) => node === document.activeElement));
     await ibm.getByRole("tab", { name: "Players" }).click();
     await ibm
       .getByRole("button", { name: /Virus/, exact: false })
@@ -235,7 +416,25 @@ async function reconnectBattle() {
     );
     await destination.click();
     await pick(ibm, "3");
+    await observer
+      .locator(`[data-revision="${call("view", 4).revision}"]`)
+      .waitFor();
     await confirm(ibm);
+    for (const page of [ibm, observer]) {
+      await page
+        .locator(`[data-revision="${call("view", 4).revision}"]`)
+        .waitFor();
+      assert(
+        (await page.evaluate(() => window.testMotion)).includes("move-spark"),
+        JSON.stringify(call("view", 4).results.at(-1)),
+      );
+    }
+    await ibm.getByRole("button", { name: "View event in log" }).press("Enter");
+    await ibm
+      .locator("#result-log")
+      .getByText(/D3.*D2/)
+      .waitFor();
+    await ibm.getByRole("tab", { name: "Board" }).press("Enter");
     await open(ibm, "job");
     await pick(ibm, "1");
     await pick(ibm, "D2");
@@ -255,6 +454,7 @@ async function reconnectBattle() {
     await ibm
       .getByRole("heading", { name: "Battle at D2 · Counter" })
       .waitFor();
+    assert.deepEqual(await ibm.evaluate(() => window.testMotion), []);
     assert(
       await ibm
         .getByText(/Battle job 1 → Battle at D2 → IBM responds/)
@@ -273,8 +473,17 @@ async function reconnectBattle() {
       ),
       false,
     );
+    await observer
+      .locator(`[data-revision="${call("view", 4).revision}"]`)
+      .waitFor();
     await accept(ibm, () => open(ibm, "pass"));
     await ibm.getByText("Next column · Battle", { exact: true }).waitFor();
+    for (const page of [ibm, observer]) {
+      await page.locator(".result-dice").waitFor();
+      await page.waitForFunction(() =>
+        window.testMotion.includes("result-dice"),
+      );
+    }
   } finally {
     await ibmContext.close();
     await virusContext.close();
@@ -283,10 +492,15 @@ async function reconnectBattle() {
 }
 
 async function denseMaps() {
-  for (const [map, count, overlays] of [
+  for (const [map, count, overlays, width = 1440] of [
     ["campus", 4, 0],
+    ["backbone", 2, 0],
+    ["switchboard", 2, 0],
+    ["firewall", 2, 0],
     ["partition", 2, 0],
     ["outage", 2, 7],
+    ["campus", 4, 0, 1280],
+    ["outage", 2, 7, 1280],
   ]) {
     const roster = count === 4 ? "microsoft ibm gnu virus" : "microsoft ibm";
     assert.deepEqual(
@@ -294,7 +508,7 @@ async function denseMaps() {
       {},
     );
     const context = await browser.newContext({
-      viewport: { width: 1440, height: 920 },
+      viewport: { width, height: 920 },
     });
     try {
       const page = await attach(context, 1, false, (view) => {
@@ -307,6 +521,7 @@ async function denseMaps() {
               { name: "License Server", owner: 1 },
               null,
             ],
+            landmarks: ["Compute Hub"],
           });
         return view;
       });
@@ -316,10 +531,35 @@ async function denseMaps() {
           .locator(".network-map canvas")
           .evaluate((canvas) => canvas.width)) > 500,
       );
+      const routes = call("view", 1).links;
+      const crossing = await page.evaluate(async (links) => {
+        const { routeBetween, crossesBox } = await import("/routes.mjs");
+        const boxes = new Map(
+          [...document.querySelectorAll(".network-map [data-node]")].map(
+            (node) => [node.dataset.node, node.getBoundingClientRect()],
+          ),
+        );
+        return links.filter(({ from, to }) => {
+          const obstacles = [...boxes]
+            .filter(([id]) => id !== from && id !== to)
+            .map(([, box]) => box);
+          const path = routeBetween(boxes.get(from), boxes.get(to), obstacles);
+          return (
+            !path.length ||
+            path.some(
+              (point, i) =>
+                i &&
+                obstacles.some((box) => crossesBox(path[i - 1], point, box)),
+            )
+          );
+        });
+      }, routes);
+      assert.deepEqual(crossing, [], `${map} route clearance`);
       if (map === "campus") {
         const crowded = page.locator('[data-node="A1"]');
         assert.equal(await crowded.locator(".piece-mark").count(), 4);
         assert.equal(await crowded.locator(".service-mark").count(), 2);
+        assert(await crowded.getByTitle("Compute Hub").isVisible());
       }
       if (map === "outage")
         assert.equal(await page.locator(".covered-site").count(), 3);
@@ -342,6 +582,47 @@ async function denseMaps() {
     } finally {
       await context.close();
     }
+  }
+}
+
+async function feedbackControls() {
+  assert.deepEqual(
+    call("create", 42, "campus", "base", 2, "standard", "microsoft ibm", 0, 0),
+    {},
+  );
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 920 },
+    reducedMotion: "reduce",
+  });
+  await context.addInitScript(() => {
+    window.testPlaybackCount = 0;
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      window.testPlaybackCount++;
+      return start.apply(this, args);
+    };
+  });
+  try {
+    const page = await attach(context, 1);
+    assert.equal(await page.evaluate(() => window.testPlaybackCount), 0);
+    await page.getByText("Feedback settings", { exact: true }).click();
+    await page.getByRole("button", { name: "Enable game sounds" }).click();
+    await page.getByRole("button", { name: "Mute game sounds" }).waitFor();
+    assert.equal(await page.evaluate(() => window.testPlaybackCount), 1);
+    await page.getByLabel("Effects volume").fill("14");
+    await page.getByLabel("Motion", { exact: true }).selectOption("reduced");
+    await page.reload();
+    await page.getByText("Feedback settings", { exact: true }).click();
+    assert.equal(await page.evaluate(() => window.testPlaybackCount), 0);
+    assert.equal(await page.getByLabel("Effects volume").inputValue(), "14");
+    assert.equal(
+      await page.getByLabel("Motion", { exact: true }).inputValue(),
+      "reduced",
+    );
+    await page.getByRole("button", { name: "Mute game sounds" }).click();
+    await page.getByRole("button", { name: "Enable game sounds" }).waitFor();
+  } finally {
+    await context.close();
   }
 }
 
@@ -400,22 +681,57 @@ async function privateKeep() {
 }
 
 try {
-  await denseMaps();
-  await privateKeep();
-  await reconnectBattle();
-  console.log(
-    "Desktop IBM queue, legal choices, private keep-three, and battle reconnect passed.",
-  );
-  if (!process.env.SUDO_GUIDED_ONLY) {
-    await play("ROUNDS", 42, ["microsoft", "ibm"], "Points");
-    await play("THREE_SEAT_POINTS", 53, ["microsoft", "gnu", "worm"], "Points");
-    await play(
-      "FOUR_SEAT_MONOPOLY",
-      56,
-      ["microsoft", "gnu", "worm", "virus"],
-      "Monopoly",
+  if (process.env.SUDO_TRIAL) {
+    const names =
+      process.env.SUDO_TRIAL === "all"
+        ? Object.keys(trials)
+        : [process.env.SUDO_TRIAL];
+    for (const name of names) {
+      const [mode, roster, rounds, options] = trials[name];
+      await guidedSamples(
+        name,
+        options?.seed ?? (name === "compile" ? 703 : 42),
+        roster,
+        {
+          warmup: options?.warmup,
+          mode,
+          rounds,
+        },
+      );
+    }
+  } else {
+    if (process.env.SUDO_FACTION_SAMPLES) {
+      await guidedSamples("ROUNDS", 42, ["microsoft", "ibm"]);
+      await guidedSamples("FOUR_SEAT_MONOPOLY", 56, [
+        "microsoft",
+        "gnu",
+        "worm",
+        "virus",
+      ]);
+    }
+    await denseMaps();
+    await feedbackControls();
+    await privateKeep();
+    await reconnectBattle();
+    console.log(
+      "Desktop IBM queue, legal choices, private keep-three, and battle reconnect passed.",
     );
-    console.log("Seeded browser victories passed.");
+    if (!process.env.SUDO_GUIDED_ONLY) {
+      await play("ROUNDS", 42, ["microsoft", "ibm"], "Points");
+      await play(
+        "THREE_SEAT_POINTS",
+        53,
+        ["microsoft", "gnu", "worm"],
+        "Points",
+      );
+      await play(
+        "FOUR_SEAT_MONOPOLY",
+        56,
+        ["microsoft", "gnu", "worm", "virus"],
+        "Monopoly",
+      );
+      console.log("Seeded browser victories passed.");
+    }
   }
 } finally {
   await browser.close();

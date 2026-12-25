@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import create from "../dist/engine/sudo_core.mjs";
+import { engineCall } from "../engine/bridge.mjs";
+import { legalChoices } from "../engine/choices.mjs";
+import { reachCheckpoint, trials } from "./faction-scenarios.mjs";
+
+assert(process.argv[2], "Supply the native sudo_game executable.");
+const native = resolve(process.argv[2]);
+const engine = await create({
+  wasmBinary: await readFile(
+    new URL("../dist/engine/sudo_core.wasm", import.meta.url),
+  ),
+});
+const call = (name, ...args) => JSON.parse(engineCall(engine, name, ...args));
+const directory = await mkdtemp(join(tmpdir(), "sudo-faction-options-"));
+let failures = 0;
+try {
+  for (const [name, [mode, , rounds, options]] of Object.entries(trials)) {
+    if (process.argv[3] && process.argv[3] !== name) continue;
+    const seed = options?.seed ?? (name === "compile" ? 703 : 42);
+    const record = join(directory, name + ".sudo");
+    execFileSync(native, ["--record", record, mode, String(seed)], {
+      input: "quit\n",
+    });
+    assert.deepEqual(call("restore", await readFile(record, "utf8")), {});
+    reachCheckpoint(call, options?.warmup);
+    for (const line of rounds.trim().split("\n")) {
+      const [, who, joined] = line.match(/^(\d+) (.+)$/);
+      const seat = Number(who);
+      for (const action of joined.split("|")) {
+        const view = call("view", seat);
+        const [command, ...args] = action.split(" ");
+        const query = (prefix) =>
+          legalChoices(view, command, prefix, (batch) =>
+            engineCall(engine, "probe", seat, view.revision, batch.join("\n")),
+          );
+        const missing = args.findIndex(
+          (value, i) =>
+            !query(args.slice(0, i)).options.some(
+              (option) => option.value === value,
+            ),
+        );
+        const complete = query(args).complete;
+        const actual = call("action", seat, view.revision, action);
+        if (actual.error) {
+          console.error(
+            JSON.stringify({
+              name,
+              seed,
+              revision: view.revision,
+              seat,
+              action,
+              error: actual.error,
+            }),
+          );
+          failures++;
+          break;
+        }
+        // Build query answers before submitting when checking a zero-argument action.
+        if (missing !== -1 || !complete) {
+          console.error(
+            JSON.stringify({
+              name,
+              seed,
+              revision: view.revision,
+              seat,
+              action,
+              missing: args[missing] ?? "confirmation",
+            }),
+          );
+          failures++;
+        }
+      }
+    }
+  }
+} finally {
+  await rm(directory, { recursive: true, force: true });
+}
+assert.equal(failures, 0);
+console.log("Faction choice prefixes match the seeded rule fixtures.");

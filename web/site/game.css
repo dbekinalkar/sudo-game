@@ -578,3 +578,126 @@ body:has(.match-app) .status {
     background: #0d1522;
   }
 }
+.sheet-phase {
+  border-left: 2px solid #456080;
+  padding: 0.25rem 0.5rem;
+  margin: 0.3rem 0;
+}
+.sheet-phase h3 {
+  margin: 0.15rem 0;
+}
+.sheet-phase ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.sheet-row,
+.labeled-action {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.sheet-row small {
+  color: #becee1;
+  margin-left: auto;
+}
+.sheet-current {
+  background: #2b4665;
+  border-radius: 0.3rem;
+  padding: 0.25rem;
+}
+.sheet-past {
+  color: #aab9cb;
+}
+.inline-help summary {
+  cursor: pointer;
+  color: #a9d4ff;
+  list-style: none;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  width: 1.15rem;
+  line-height: 1rem;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: bold;
+}
+.inline-help[open] {
+  flex: 1;
+}
+.inline-help p {
+  padding: 0.4rem;
+  background: #233850;
+  border-radius: 0.25rem;
+  font-size: 0.85rem;
+}
+.operator-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+.operator-card {
+  border: 1px solid #4b6480;
+  border-radius: 0.45rem;
+  padding: 0.5rem;
+  font-size: 0.85rem;
+}
+@media (min-width: 761px) {
+  .network-map {
+    height: clamp(35rem, 62vh, 46rem);
+  }
+  .match-app .clearing {
+    min-width: 6.8rem;
+    min-height: 4.55rem;
+    padding: 0.42rem 0.5rem;
+    font-size: 0.87rem;
+  }
+}
+.match-app .clearing[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 3px #c5e4ff,
+    0 0 0 6px #405d80;
+  border-color: #d7eeff;
+  z-index: 2;
+}
+.match-app .clearing[aria-pressed="true"].response-site {
+  border-color: #ffd288;
+}
+.inspector-selection {
+  color: var(--suit, #c5e4ff);
+  border-left: 3px solid currentColor;
+  padding-left: 0.45rem;
+  font-size: 0.82rem;
+}
+.result-lines {
+  margin: 0.35rem 0;
+  padding-left: 1.1rem;
+}
+.result-score {
+  color: #f9da86;
+}
+.match-app .clearing.result-site {
+  outline: 2px dashed #8cedc8;
+  outline-offset: 3px;
+}
+.move-spark {
+  position: fixed;
+  z-index: 20;
+  pointer-events: none;
+  background: #16694f;
+  color: white;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid #8cedc8;
+  border-radius: 1rem;
+}
+.feedback-settings {
+  margin: 0.25rem 0;
+}
+.feedback-settings summary {
+  color: #becfe3;
+  font-size: 0.8rem;
+}
+.legend-suits {
+  display: inline-flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}

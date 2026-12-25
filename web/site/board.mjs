@@ -119,15 +119,15 @@ function draw(canvas, view, layout) {
       else ctx.lineTo(x, y);
     }
     ctx.closePath();
-    ctx.fillStyle = "#253b5030";
-    ctx.strokeStyle = "#5974912a";
+    ctx.fillStyle = "#a2b2a112";
+    ctx.strokeStyle = "#a2b2a124";
     ctx.fill();
     ctx.stroke();
     const points = boundary.map(point);
     const average = (axis) =>
       points.reduce((sum, xy) => sum + xy[axis], 0) / points.length;
-    ctx.fillStyle = "#95a8bf";
-    ctx.font = "11px system-ui";
+    ctx.fillStyle = "#a8b5a8";
+    ctx.font = "11px monospace";
     ctx.fillText(id, average(0), average(1));
   }
   const origin = canvas.getBoundingClientRect();
@@ -161,7 +161,7 @@ function draw(canvas, view, layout) {
     );
     if (!path.length) continue;
     const styles = {
-      open: ["#728aa7", 2, []],
+      open: ["#829084", 2, []],
       closed: ["#ff9898", 2, [7, 5]],
       backbone: ["#c4afff", 2, [2, 5]],
       bridge: ["#72d9d5", 4, []],
@@ -214,7 +214,12 @@ function clearing(view, node, selected, option, anchored, pick, coords) {
               class: "piece-mark " + seatClass(index + 1),
               title: `${view.players[index].faction} · ${count} processes`,
             },
-            `${mark(index + 1, view.players[index].faction)}${count}`,
+            h(
+              "span",
+              { "aria-hidden": "true" },
+              mark(index + 1, view.players[index].faction),
+            ),
+            h("b", {}, count),
           ),
         ]
       : [],
@@ -248,7 +253,19 @@ function clearing(view, node, selected, option, anchored, pick, coords) {
       style: coords ? `--x:${coords[0]}%;--y:${coords[1]}%` : null,
       onclick: () => pick(node.id),
     },
-    h("strong", {}, `${node.id} · ${suitIcons[node.suit] ?? "◇"}`),
+    h(
+      "span",
+      { class: "clearing-head" },
+      h("strong", {}, node.id),
+      h(
+        "span",
+        { class: "clearing-suit", title: node.suit },
+        suitIcons[node.suit] ?? "◇",
+      ),
+      node.headquarters
+        ? h("span", { class: "hq-mark", title: "Microsoft HQ" }, "HQ")
+        : null,
+    ),
     h("span", { class: "piece-row" }, pieces),
     h(
       "small",
@@ -260,11 +277,14 @@ function clearing(view, node, selected, option, anchored, pick, coords) {
             mark(node.ruler, view.players[node.ruler - 1].faction),
           )
         : null,
-      ` ▣ ${slots}/${node.slots.length}`,
+      h(
+        "span",
+        { class: "slot-count", title: "Service slots" },
+        `${slots}/${node.slots.length}`,
+      ),
       node.landmarks.length
         ? h("span", { title: node.landmarks.join(", ") }, " · ✦")
         : null,
-      node.headquarters ? " · HQ" : "",
     ),
     h("span", { class: "service-row" }, services),
   );
@@ -278,6 +298,7 @@ export function mapPanel(view, selected, options, mode, callbacks) {
     class: isList ? "clearing-list" : "network-map",
     "aria-label": "Board clearings",
   });
+  if (!isList) graph.routeLinks = view.links;
   const node = view.nodes.find((site) => site.id === selected);
   const selectedRegion = view.regions.find((region) => region.id === selected);
   const legal = new Map(

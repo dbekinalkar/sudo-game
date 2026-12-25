@@ -1,4 +1,5 @@
 import { button, element as h, panel } from "./ui.mjs";
+import { routeBetween } from "./routes.mjs";
 
 export function resultPanel(result, inspect, openLog, scores) {
   if (!result) return null;
@@ -123,7 +124,7 @@ export function animateResult(
   { preview = false } = {},
 ) {
   const animations = [];
-  function marker(name, text, at, source, duration, delay = 0) {
+  function marker(name, text, at, source, duration, delay = 0, path = []) {
     if (!at) return;
     const [x, y] = at;
     const [dx, dy] = source ? [source[0] - x, source[1] - y] : [0, 14];
@@ -136,13 +137,22 @@ export function animateResult(
       text,
     );
     layer.append(badge);
+    const travel = path.length
+      ? path.map(([left, top], i) => ({
+          transform: `translate(-50%, -50%) translate(${left - x}px, ${top - y}px)`,
+          opacity: 1,
+          offset: (i / (path.length - 1)) * 0.55,
+        }))
+      : [
+          {
+            transform: `translate(-50%, -50%) translate(${dx}px, ${dy}px)`,
+            opacity: 0.8,
+          },
+          { transform: "translate(-50%, -50%)", opacity: 1, offset: 0.38 },
+        ];
     const movement = badge.animate(
       [
-        {
-          transform: `translate(-50%, -50%) translate(${dx}px, ${dy}px)`,
-          opacity: 0.8,
-        },
-        { transform: "translate(-50%, -50%)", opacity: 1, offset: 0.38 },
+        ...travel,
         { transform: "translate(-50%, -50%)", opacity: 1, offset: 0.83 },
         { transform: "translate(-50%, -65%)", opacity: 0 },
       ],
@@ -166,6 +176,54 @@ export function animateResult(
     const destination = change.site && center(clearing(root, change.site));
     if (change.kind === "move" && destination) {
       const from = change.from && center(clearing(root, change.from));
+      const map = root.querySelector(".network-map");
+      const linked = map?.routeLinks?.some(
+        ({ from, to }) =>
+          (from === change.from && to === change.site) ||
+          (to === change.from && from === change.site),
+      );
+      let ports = [];
+      const duration = preview ? 650 : 1350;
+      const delay = moves++ * 700;
+      if (linked && from) {
+        const boxes = [...map.querySelectorAll(".clearing")]
+          .filter(
+            (node) =>
+              node.dataset.node !== change.from &&
+              node.dataset.node !== change.site,
+          )
+          .map((node) => node.getBoundingClientRect());
+        ports = routeBetween(
+          clearing(root, change.from).getBoundingClientRect(),
+          clearing(root, change.site).getBoundingClientRect(),
+          boxes,
+        );
+        for (let i = 1; i < ports.length; i++) {
+          const [x, y] = ports[i - 1];
+          const dx = ports[i][0] - x;
+          const dy = ports[i][1] - y;
+          const segment = h("span", {
+            class: "route-trace",
+            style: `left:${x}px;top:${y}px;width:${Math.hypot(dx, dy)}px;transform:rotate(${Math.atan2(dy, dx)}rad)`,
+          });
+          layer.append(segment);
+          const trace = segment.animate(
+            [{ opacity: 0 }, { opacity: 1, offset: 0.18 }, { opacity: 0 }],
+            {
+              delay,
+              duration,
+              fill: "both",
+              easing: "ease-out",
+            },
+          );
+          animations.push(
+            trace.finished.then(
+              () => segment.remove(),
+              () => segment.remove(),
+            ),
+          );
+        }
+      }
       marker(
         "move-spark",
         preview
@@ -175,8 +233,9 @@ export function animateResult(
             : "Worm moved",
         destination,
         from,
-        preview ? 650 : 1350,
-        moves++ * 700,
+        duration,
+        delay,
+        ports.length ? [from, ...ports, destination] : [],
       );
     } else if (change.kind === "roll" && change.dice) {
       marker(

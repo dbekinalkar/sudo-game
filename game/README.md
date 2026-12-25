@@ -8,6 +8,8 @@ Use a C++20 compiler, CMake 3.23 or newer, Ninja, and Conan 2 (verified with 2.3
 
 ## Build and test locally
 
+If you use direnv and uv, run `direnv allow` at the repository root. The environment creates a local Python 3.12 virtual environment in `.venv/` and sources the native Conan build environment once Conan generates it.
+
 ```sh
 conan install . -of build/native -pr:b default -pr:h default -s:h build_type=Debug -s:h compiler.cppstd=20 --build=missing
 cmake --preset native-debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON

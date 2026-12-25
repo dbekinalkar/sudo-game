@@ -8,9 +8,17 @@ See the [web development TODO](TODO.md) for milestones and release checks.
 
 ## Run locally
 
-Use CMake, Ninja, an activated Emscripten SDK, and Node.js 22.19 or newer. The repository's [WASM Conan profile](../game/profiles/wasm) supplies Emscripten. If using that profile, source its generated `game/build/wasm/build/Release/generators/conanbuild.sh` in your build shell. If the SDK cannot find Python on NixOS, set `EMSDK_PYTHON` to an installed Python 3 executable.
+Use CMake, Ninja, an activated Emscripten SDK, and Node.js 22.19 or newer. Install the repository's [WASM Conan profile](../game/README.md#build-for-the-browser) to generate the SDK activation script.
 
 From the repository root, build the core and stage the SPA assets.
+
+```sh
+direnv allow
+SUDO_CONAN_PROFILE=wasm direnv exec . emcmake cmake -S web -B web/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+SUDO_CONAN_PROFILE=wasm direnv exec . cmake --build web/build
+```
+
+Direnv sources the WASM Conan script for these commands and sets `EMSDK_PYTHON` to the local uv environment. To build without direnv, source `game/build/wasm/build/Release/generators/conanbuild.sh` in the build shell, then run the commands below. Set `EMSDK_PYTHON` to a Python 3 executable if the SDK cannot locate Python.
 
 ```sh
 emcmake cmake -S web -B web/build -G Ninja -DCMAKE_BUILD_TYPE=Release

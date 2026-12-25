@@ -11,11 +11,11 @@ Work through the milestones in order. Check off each task after its relevant che
 
 ## 1. Complete the visual and interaction spec
 
-- [ ] Storyboard one four-seat Campus match from guest invite and setup through a normal turn, a battle, reconnect during a response, and victory. Show desktop and narrow layouts.
-- [ ] Mock home, join and resume, host configuration, readiness, Standard placement, and Advanced draft, placement, and private keep-three. Show host, acting seat, and waiting-seat views.
-- [ ] Mock the normal match, overlays and node inspector, faction boards, hand and log, action selection and payment, and phase completion. Include an example with a variant map and a special link or landmark.
-- [ ] Show the same battle from attacker, defender, and bystander seats. Include a pass-only Interrupt prompt, counter, dice, casualties, and follow-ups. Mock pending submissions, stale choices, reconnect, expired invites, and points and alternate victory results.
-- [ ] Record each screen's visible fields, permitted actions, empty and error states, and focus behavior. Check that a reader can follow setup and a complete turn without guessing what to do next.
+- [x] Storyboard one four-seat Campus match from guest invite and setup through a normal turn, a battle, reconnect during a response, and victory. Show desktop and narrow layouts.
+- [x] Mock home, join and resume, host configuration, readiness, Standard placement, and Advanced draft, placement, and private keep-three. Show host, acting seat, and waiting-seat views.
+- [x] Mock the normal match, overlays and node inspector, faction boards, hand and log, action selection and payment, and phase completion. Include an example with a variant map and a special link or landmark.
+- [x] Show the same battle from attacker, defender, and bystander seats. Include a pass-only Interrupt prompt, counter, dice, casualties, and follow-ups. Mock pending submissions, stale choices, reconnect, expired invites, and points and alternate victory results.
+- [x] Record each screen's visible fields, permitted actions, empty and error states, and focus behavior. Check that a reader can follow setup and a complete turn without guessing what to do next.
 
 ## 2. Build the authoritative match service
 

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUDO Web · Match storyboard</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; background: #eef2f6; color: #16263a; }
+  body { max-width: 74rem; margin: auto; padding: 1rem; }
+  a { color: #12498a; } nav a { display: inline-block; padding: .25rem .5rem; }
+  section { margin: 2rem 0; } h3, p { margin: .3rem 0 .65rem; }
+  .frames { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+  .frame { background: white; border: 1px solid #a9b7cb; border-radius: .5rem; overflow: hidden; }
+  .bar { background: #172c45; color: white; padding: .65rem; font-weight: 650; }
+  .content { padding: .75rem; } .control { display: inline-block; background: #dce9fb; color: #152e50; border: 1px solid #6f8bb1; border-radius: .3rem; padding: .25rem .5rem; margin: .15rem; }
+  .primary { background: #24558d; color: white; } .blocked { background: #eceef2; color: #48576a; border-style: dashed; }
+  .board { display: grid; grid-template-columns: 2fr 1fr; gap: .5rem; }
+  .nodes { display: grid; grid-template-columns: repeat(3, 1fr); gap: .25rem; }
+  .nodes span { border: 1px solid #adbdd1; padding: .25rem; text-align: center; }
+  .selected { background: #d3edec; outline: 2px solid #237a79; }
+  .phase { background: #e8edf6; padding: .4rem; } .compact { max-width: 22rem; }
+  .notice { border-left: .25rem solid #956139; background: #fff5df; padding: .4rem; }
+  dt { font-weight: 700; } dd { margin: 0 0 .5rem 0; }
+  @media (max-width: 600px) { .board { grid-template-columns: 1fr; } }
+</style>
+<header>
+  <h1>SUDO Web match storyboard</h1>
+  <p>Four guests play Campus with the Base deck. Open the <a href="DESIGN.html">web layout spec</a> for the full board and <a href="../game/README.md">game rules</a> for setup and actions.</p>
+  <nav aria-label="Storyboard">
+    <a href="#room">Room</a><a href="#setup">Setup</a><a href="#turn">Turn</a><a href="#battle">Battle</a><a href="#recovery">Recovery</a><a href="#result">Result</a>
+  </nav>
+</header>
+<main>
+<section id="room">
+  <h2>Join the room</h2>
+  <div class="frames">
+    <article class="frame"><header class="bar">SUDO · Home</header><div class="content">
+      <h3>Play as a guest</h3><span class="control primary">Create room</span>
+      <p>Invite link <span class="control">Paste link</span><span class="control">Join</span></p>
+      <p>Active room <span class="control">Resume as seat 2</span></p>
+      <p class="notice">Invite expired. Ask the host for a current link.</p>
+    </div></article>
+    <article class="frame"><header class="bar">Campus room · Host</header><div class="content">
+      <h3>Match settings</h3><p><span class="control">4 players</span><span class="control">Campus</span><span class="control">Base deck</span><span class="control">Standard setup</span><span class="control">No landmarks</span></p>
+      <p>Seats · Microsoft / IBM / GNU / Virus<br>Reach guidance appears beside the lineup.</p>
+      <span class="control">Copy invite</span><span class="control blocked">Start · waiting for seat 4</span>
+    </div></article>
+    <article class="frame"><header class="bar">Campus room · Guest</header><div class="content">
+      <h3>Claim a seat</h3><p>1 Microsoft · Ready<br>2 IBM · You<br>3 GNU · Ready<br>4 Virus · Open</p>
+      <span class="control primary">Ready</span><p>Settings changes clear readiness. The host starts once all seats are ready.</p>
+    </div></article>
+  </div>
+</section>
+<section id="setup">
+  <h2>Set up the board and starting hands</h2>
+  <div class="frames">
+    <article class="frame"><header class="bar">Standard · Seat 1 places</header><div class="content">
+      <h3>Microsoft starting pieces</h3><p>Open corner <span class="control">A1</span></p>
+      <p>License, Build, and Update each show their eligible slots on the board and in the node list.</p><span class="control primary">Confirm placement</span>
+      <p>Seat 2 sees “Waiting for seat 1 to place.”</p>
+    </div></article>
+    <article class="frame"><header class="bar">Alternate setup · Seat 4 drafts</header><div class="content">
+      <h3>Public draft pool</h3><span class="control primary">Choose IBM</span><span class="control">Worm · Ranger</span><span class="control blocked">Virus · locked</span>
+      <p>After choosing, finish faction placement before the next seat drafts. Show the chosen faction and any assigned Worm profile in the placement header.</p>
+    </div></article>
+    <article class="frame"><header class="bar">Advanced · Your starting hand</header><div class="content">
+      <h3>Keep three · 2 selected</h3><p><span class="control selected">Firewall</span><span class="control selected">SSH</span><span class="control">Interrupt</span><span class="control">Data Corruption</span><span class="control">Snapshot</span></p>
+      <span class="control blocked">Confirm · select one more</span><p>Other seats see your readiness. Card faces and selection stay with you.</p>
+    </div></article>
+  </div>
+</section>
+<section id="turn">
+  <h2>Play a normal turn</h2>
+  <div class="frames">
+    <article class="frame"><header class="bar">Seat 1 Microsoft · Init → Run → Sync</header><div class="content">
+      <div class="board"><div><p><span class="control">Pieces</span><span class="control">Control</span><span class="control">Node list</span></p>
+      <div class="nodes"><span>A1 C</span><span>A2 S</span><span>A3 N</span><span>B1 N</span><span>B2 N</span><span>B3 C</span><span>B4 C</span><span>C1 S</span><span>C2 S</span><span>D1 S</span><span>D2 C</span><span class="selected">D3 N</span></div></div>
+      <div><h3>D3 Inspector</h3><p>Network · IBM rules<br>1 Microsoft / 6 IBM<br>Mainframe · one open slot</p><span class="control">Battle IBM</span></div></div>
+      <p class="phase">Run choices · March · Build · Roll Out · Compile · Finish Run</p>
+      <p>Your faction · Licenses and reserves · Your hand (3) · Your log</p>
+    </div></article>
+    <article class="frame"><header class="bar">Run · Build and compile</header><div class="content">
+      <h3>Build Server at an eligible node</h3><p>Choose service → choose slot → select connected License payments → review and submit.</p>
+      <h3>Compile</h3><p>Select a card. Show matching slots, required modules, and any additional target or trade. Payments are shown to the acting seat.</p>
+      <span class="control">Back</span><span class="control primary">Submit</span>
+      <p class="notice">Board changed. Review the refreshed options. Valid selections stay in the draft.</p>
+      <p>Finish Run with unused actions opens a confirmation naming Sync and the unused actions.</p>
+    </div></article>
+    <article class="frame"><header class="bar">Firewall · Control overlay</header><div class="content">
+      <h3>Closed link</h3><p><span class="control">Node A</span> ┄ closed ┄ <span class="control">Node B</span></p>
+      <p>Closed status uses a dashed line and text. An eligible player can pay a card to open the link. The node list exposes the same action.</p>
+      <p>At a Relay Tower, the inspector shows the current ruler and end-of-Sync scoring condition.</p>
+    </div></article>
+  </div>
+</section>
+<section id="battle">
+  <h2>Battle at D3 · Microsoft attacks IBM</h2>
+  <div class="frames">
+    <article class="frame"><header class="bar">Seat 1 · Attacker</header><div class="content"><h3>Waiting for seat 2</h3><p>Defender Interrupt window · D3</p><p>After an Interrupt, an eligible counter or Pass appears for seat 1.</p></div></article>
+    <article class="frame compact"><header class="bar">Seat 2 IBM · Your response</header><div class="content"><h3>Battle at D3</h3><p>Choose a matching Interrupt or pass. With zero eligible cards:</p><p class="notice">No eligible Interrupts in your hand.</p><span class="control primary">Pass</span><p>Board / Node list<br>Your hand (3)<br>Your log</p></div></article>
+    <article class="frame"><header class="bar">Seat 3 · Bystander</header><div class="content"><h3>Waiting for seat 2</h3><p>Defender Interrupt window · D3</p><p>Board, your own hand, and your log stay available.</p></div></article>
+  </div>
+  <p>After both response windows finish, show accepted dice and losses, then prompt the appropriate seat for casualties and follow-up effects as the authority calls for them. Viewers see the same waiting state whether the responder can play a card or only pass.</p>
+</section>
+<section id="recovery">
+  <h2>Return to a pending response</h2>
+  <div class="frames">
+    <article class="frame compact"><header class="bar">Seat 2 · Reconnecting</header><div class="content"><h3>Connection lost during battle</h3><p>Keep the last consistent board and log visible.</p><span class="control blocked">Pass · waiting for resync</span><p>After resync, restore D3 and the unresolved response. If the action was already accepted, show the next prompt.</p></div></article>
+    <article class="frame"><header class="bar">Seat 2 · Submitting</header><div class="content"><h3>Pass at D3</h3><span class="control blocked">Sending…</span><p>Disable repeat submits while pending. On a stale response, fetch the current revision and explain what changed before another submit.</p></div></article>
+  </div>
+</section>
+<section id="result">
+  <h2>Finish the match and review your log</h2>
+  <div class="frames">
+    <article class="frame"><header class="bar">Match complete · Points victory</header><div class="content"><h3>Microsoft wins at 30 points</h3><p>1 Microsoft 30 · 2 IBM 22 · 3 GNU 19 · 4 Virus 17</p><span class="control primary">Review your log</span><span class="control">Return to lobby</span></div></article>
+    <article class="frame"><header class="bar">Alternate result · Monopoly victory</header><div class="content"><h3>Microsoft wins by Network Monopoly</h3><p>Microsoft's score marker is removed. If a Worm coalition applies, list its co-winner alongside the victory method.</p><span class="control primary">Review your log</span></div></article>
+  </div>
+</section>
+<section>
+  <h2>Interaction rules across screens</h2>
+  <dl>
+    <dt>Room and setup</dt><dd>Only the host edits settings and starts. Only the prompted seat acts during placement and draft. Place focus on the first labeled field after opening a form. For an invalid selection, focus the first affected field and keep its explanation nearby.</dd>
+    <dt>Board and action draft</dt><dd>Keep board selection stable through ordinary updates. Show only the viewer's authorized cards and choices. Escape closes a local draft and restores focus. Disabled actions explain why they are unavailable.</dd>
+    <dt>New responses and reconnect</dt><dd>Announce the active responder and window in a live status. Give a mandatory response a heading and the next useful control. Keep other seats' focus stable. Disable submissions while stale and restore the current prompt after resync.</dd>
+    <dt>Empty views and result</dt><dd>Label an empty hand or log directly. Keep help available while waiting. Announce match completion and preserve the viewer's log when switching to the result summary.</dd>
+  </dl>
+</section>
+</main>
+</html>

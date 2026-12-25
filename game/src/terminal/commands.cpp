@@ -1,0 +1,333 @@
+#include "commands.hpp"
+
+#include <algorithm>
+#include <sstream>
+
+namespace sudo_game {
+namespace {
+
+std::size_t seat_number(Seat seat) {
+  return seat_index(seat) + 1;
+}
+
+std::string waiting_for(Seat seat) {
+  return "Waiting for seat " + std::to_string(seat_number(seat)) + ".";
+}
+
+}  // namespace
+
+std::string available_commands(const PlayerView &view) {
+  const auto only = [&](Seat seat, std::string commands) {
+    return view.viewer == seat ? commands : waiting_for(seat);
+  };
+  const auto faction =
+      view.standard ? view.standard->faction_for(view.viewer) : std::nullopt;
+  if (view.winner)
+    return "Match complete.";
+  if (view.landmark_setup) {
+    const auto [placer, kind] = *view.landmark_setup;
+    return only(placer, "Place " + std::string(landmark_name(kind)) +
+                            " with place-landmark NODE");
+  }
+  if (view.draft && !view.draft->pending_placement) {
+    std::string choices = "draft FACTION";
+    for (const auto &card : view.draft->pool) {
+      choices += "  |  " + std::string(faction_name(card.faction));
+      if (card.worm_profile)
+        choices +=
+            " (" + std::string(worm_profile_name(*card.worm_profile)) + ")";
+      if (card.locked)
+        choices += " locked";
+    }
+    return only(view.draft->seat, choices);
+  }
+  if (view.standard && view.standard->waiting) {
+    const auto seat = *view.standard->waiting;
+    switch (view.standard->faction_for(seat).value()) {
+    case Faction::microsoft:
+      return only(seat, "setup-microsoft HQ LICENSE BUILD UPDATE");
+    case Faction::ibm:
+      return only(seat, "setup-ibm NODE compiler|provisioning|strike|salvage");
+    case Faction::gnu:
+      return only(seat, "setup-gnu");
+    case Faction::worm:
+      return only(seat,
+                  "setup-worm " +
+                      (view.draft
+                           ? std::string(worm_profile_name(
+                                 *view.draft->pending_placement->worm_profile))
+                           : "thief|recycler|ranger") +
+                      " REGION");
+    case Faction::virus:
+      return only(seat, "setup-virus NODE Compute|Storage|Network");
+    }
+  }
+  if (view.starting_hands_ready) {
+    return (*view.starting_hands_ready)[seat_index(view.viewer)]
+               ? "Waiting for the remaining seats to select starting hands."
+               : "keep CARD_ID CARD_ID CARD_ID";
+  }
+  if (view.exchange_giver)
+    return only(*view.exchange_giver, "Peer-to-Peer Exchange | gift CARD_ID");
+  if (view.storage_hub) {
+    const auto &hub = *view.storage_hub;
+    if (!hub.responder)
+      return only(view.active, "Storage Hub | storage-order SEAT");
+    return only(*hub.responder, "storage-hub  |  pass");
+  }
+  if (view.gnu && !view.gnu->response_choices.empty()) {
+    if (view.gnu->response_choices.size() > 1)
+      return only(view.active,
+                  "gnu-order restore|copyleft|repo (choices in view)");
+    if (view.gnu->response_choices.front() == GnuResponse::repo)
+      return only(view.standard->seat_for(Faction::gnu).value(),
+                  "trim-repo CARD_ID ... (number in view)");
+    if (view.gnu->response_choices.front() == GnuResponse::copyleft)
+      return only(view.gnu->copyleft_actor.value(),
+                  "Copyleft at " +
+                      std::string(view.map.node(*view.gnu->copyleft).name) +
+                      "  |  copyleft CARD_ID  |  copyleft reveal");
+  }
+  if (view.worm && view.worm->damage_required)
+    return only(view.standard->seat_for(Faction::worm).value(),
+                "worm-damage INDEX ... (module indices in view)");
+  if (view.before_roll) {
+    const auto &prompt = *view.before_roll;
+    if (prompt.selected) {
+      const auto [card, owner] = *prompt.selected;
+      const auto effect = card_by_id(card).effect->effect;
+      return only(owner,
+                  effect == Effect::watchdog
+                      ? "Watchdog | watchdog return|PAYMENT_ID"
+                      : "Rapid Deployment | deploy FROM TO COUNT | pass");
+    }
+    std::string commands = "pre-roll CARD_ID";
+    for (const auto &option : prompt.pending)
+      commands += "  |  " + std::to_string(option.card) + " " +
+                  std::string(card_by_id(option.card).face.name);
+    return only(view.active, commands);
+  }
+  if (view.battle_effects) {
+    const auto &prompt = *view.battle_effects;
+    std::ostringstream choices;
+    choices << view.map.node(prompt.node).name << " rolled " << prompt.rolls[0]
+            << '/' << prompt.rolls[1] << "  |  ";
+    if (!prompt.responder)
+      return only(view.active, choices.str() + "effect-order SEAT");
+    choices << (prompt.aggressive == prompt.responder
+                    ? "aggressive return|PAYMENT_ID [OTHER_EFFECT_ID ...] ("
+                    : "pass  |  effects CARD_ID ... (");
+    for (const auto id : prompt.available[seat_index(*prompt.responder)])
+      choices << ' ' << id;
+    choices << " )";
+    return only(*prompt.responder, choices.str());
+  }
+  if (view.casualties)
+    return only(view.casualties->victim,
+                "casualties PIECE ... (labels in view)");
+  if (view.restore)
+    return only(view.standard->seat_for(Faction::microsoft).value(),
+                "Restore from " +
+                    std::string(view.map.node(view.restore->from).name) +
+                    "  |  pass  |  restore CARD_ID");
+  if (!view.restore_order.empty())
+    return only(view.active, "restore-next NODE (choices in view)");
+  if (view.battle)
+    return only(view.battle->responder(),
+                "Battle at " +
+                    std::string(view.map.node(view.battle->node).name) +
+                    "  |  pass  |  interrupt CARD_ID" +
+                    (view.battle->exception_handler_available
+                         ? "  |  exception spend|PAYMENT_ID"
+                         : ""));
+  if (view.retry_attack)
+    return only(view.retry_attack->attacker,
+                "Retry Attack | retry-attack | pass");
+  if (view.movement_effect) {
+    const auto &prompt = *view.movement_effect;
+    std::string commands;
+    for (const auto card : prompt.cards) {
+      if (card_by_id(card).effect->effect == Effect::follow_up_execution)
+        commands += "follow-up " + std::to_string(card) + "  |  ";
+      else
+        commands += "pipeline " + std::to_string(card) +
+                    (faction == Faction::worm ? " worm NODE  |  "
+                                              : " FROM TO COUNT  |  ");
+    }
+    return only(prompt.actor, commands + "pass");
+  }
+  if (view.viewer != view.active)
+    return waiting_for(view.active);
+  if (!view.turn)
+    return "move FROM TO COUNT  |  battle NODE [DEFENDER_SEAT]  |  compile "
+           "CARD_ID NODE ...\n"
+           "draw  |  discard CARD_ID  |  end";
+  if (view.turn->phase_offer) {
+    switch (*view.turn->phase_offer) {
+    case Effect::privilege_claim:
+      return "Privilege Claim | claim-monopoly CARD_ID [activate]";
+    case Effect::build_automation:
+      return "Build Automation | compile CARD_ID [at NODE | trade GIFT_ID "
+             "TAKE_ID]\n"
+             "end to reveal if you cannot compile";
+    case Effect::remote_orchestration:
+      return "Remote Orchestration | orchestrate PAYMENT_ID NODE "
+             "ATTACKER_SEAT\n"
+             "end if no battle is possible";
+    case Effect::batch_processing:
+      return faction == Faction::worm
+                 ? "Batch Processing | batch worm NODE"
+                 : "Batch Processing | batch FROM TO COUNT";
+    case Effect::data_synchronization:
+    case Effect::free_trial:
+      return "use CARD_ID  |  end to pass";
+    case Effect::zero_day:
+    case Effect::data_broker:
+      return "effect-cards EFFECT_ID CARD_ID ...  |  end to pass";
+    case Effect::interrupt_handler:
+      return "discard-pile  |  effect-cards EFFECT_ID INTERRUPT_ID  |  end";
+    case Effect::cron_job:
+      return "use CARD_ID NODE  |  end to pass";
+    default:
+      return "use CARD_ID FROM TO COUNT  |  end to pass";
+    }
+  }
+  if (!view.turn->init_effects.empty()) {
+    std::string commands = "init-order CARD_ID";
+    for (const auto card : view.turn->init_effects)
+      commands += "  |  " + std::to_string(card) + " " +
+                  std::string(card_by_id(card).face.name);
+    return commands;
+  }
+  if (view.turn->awaiting_licenses)
+    return "licenses NODE ...";
+  std::string compile = "compile CARD_ID NODE ...";
+  for (const auto &card : view.hand) {
+    if (!card.effect)
+      continue;
+    if (card.effect->effect == Effect::process_fork)
+      compile +=
+          "\ncompile " + std::to_string(card.id) + " NODE NODE at DESTINATION";
+    if (card.effect->effect == Effect::package_theft)
+      compile += "\ncompile " + std::to_string(card.id) +
+                 " NODE trade GIFT_ID TAKE_ID";
+  }
+  std::string run_effects;
+  if (view.turn->phase == Phase::run) {
+    if (!view.available_monopolies.empty())
+      run_effects += "take-monopoly CARD_ID PAYMENT_ID\n";
+    const auto seat = seat_index(view.viewer);
+    if (view.scores[seat] >= 10 && !view.active_monopolies[seat] &&
+        std::ranges::any_of(view.hand, [](const Card &card) {
+          return card.monopoly.has_value();
+        })) {
+      if (faction != Faction::worm)
+        run_effects += "activate-monopoly CARD_ID\n";
+      else if (view.turn_order.count == 4)
+        run_effects += "activate-monopoly CARD_ID COALITION_SEAT\n";
+    }
+    for (const auto &card : view.play_areas[seat_index(view.viewer)]) {
+      if (card.effect->effect == Effect::process_hijacking)
+        run_effects +=
+            "hijack " + std::to_string(card.id) + " PAYMENT_ID NODE\n";
+      if (card.effect->effect == Effect::worker)
+        run_effects += "worker " + std::to_string(card.id) +
+                       " PAYMENT_ID move FROM TO COUNT | battle NODE\n";
+      if (card.effect->effect == Effect::dynamic_linking &&
+          faction != Faction::worm)
+        run_effects += "link-module " + std::to_string(card.id) +
+                       " MODULE_INDEX move FROM TO COUNT | battle NODE\n";
+    }
+  }
+  if (faction == Faction::gnu) {
+    switch (view.turn->phase) {
+    case Phase::init:
+      return "clean-install NODE SOURCE_ID SOURCE_ID  |  use CARD_ID\n"
+             "distribute NODE SOURCE_ID ...  |  end";
+    case Phase::run:
+      return run_effects + compile +
+             "  |  commit CARD_ID  |  train CARD_ID\n"
+             "use CARD_ID [NODE]  |  end";
+    case Phase::sync:
+      if (!view.gnu->sync_drew) {
+        if (view.turn->actions_spent >= view.gnu->maintainers)
+          return "end to draw";
+        return "move FROM TO COUNT  |  battle NODE [DEFENDER_SEAT]\n"
+               "recruit NODE  |  organize NODE  |  end to draw";
+      }
+      break;
+    }
+  }
+  if (faction == Faction::worm) {
+    if (view.turn->phase == Phase::init) {
+      if (view.worm->refresh_pending)
+        return "refresh INDEX ... (module indices in view)";
+      return view.worm->hopped ? "end" : "hop NODE|REGION  |  end";
+    }
+    if (view.turn->phase == Phase::run) {
+      const auto special = view.worm->setup->profile == WormProfile::thief
+                               ? "steal"
+                           : view.worm->setup->profile == WormProfile::recycler
+                               ? "salvage CARD_ID"
+                               : "hideout [INDEX ...]";
+      return run_effects +
+             "worm-move NODE  |  scan  |  battle NODE [DEFENDER_SEAT]  |  "
+             "terminate [PIECE]\n"
+             "subroutine INDEX score|draw  |  aid INDEX CARD_ID "
+             "[MODULE_ID]\n" +
+             compile + "  |  repair INDEX  |  " + special + "  |  end";
+    }
+    if (view.worm->trim_required && view.hand.size() <= 5)
+      return "trim-worm INDEX ... (module indices in view)";
+  }
+  if (faction == Faction::virus) {
+    switch (view.turn->phase) {
+    case Phase::init:
+      return "raid NODE  |  raid FROM TO COUNT [battle]  |  convert NODE\n"
+             "replace NODE SLOT  |  end";
+    case Phase::run:
+      return run_effects + "infect CARD_ID NODE  |  replicate CARD_ID NODE\n"
+                           "virus-score CARD_ID  |  store CARD_ID  |  end";
+    case Phase::sync:
+      if (!view.virus->sync_drew)
+        return compile + "  |  end to draw";
+      break;
+    }
+  }
+  if (view.turn->phase == Phase::sync)
+    return view.hand.size() > 5 ? "discard CARD_ID (down to five)" : "end";
+  if (faction == Faction::ibm && view.ibm_queue) {
+    const auto &queue = *view.ibm_queue;
+    if (queue.choosing_operator)
+      return "operator NAME (choices in view)";
+    if (view.turn->phase == Phase::init) {
+      if (!queue.cold_start_nodes.empty() &&
+          (queue.submitted || view.hand.empty()))
+        return "cold-start NODE (choices in view)";
+      return "submit CARD_ID recruit|move|battle|build  |  use CARD_ID  |  end";
+    }
+    if (queue.running)
+      return run_effects +
+             (queue.next_column
+                  ? "job INDEX [NODE | FROM TO COUNT] (current column in jobs)"
+                  : "end");
+    return run_effects + compile +
+           "  |  use CARD_ID [NODE]  |  end to start "
+           "jobs";
+  }
+  if (view.turn->phase == Phase::init)
+    return "use CARD_ID  |  end";
+  if (view.turn->actions_spent >= view.turn->action_limit)
+    return run_effects + "admin CARD_ID  |  use CARD_ID [NODE]  |  end";
+  const auto start =
+      view.turn->actions_spent == 0 && view.turn->action_limit == 3
+          ? compile + "  |  "
+          : std::string{};
+  return run_effects + start +
+         "use CARD_ID [NODE]  |  admin CARD_ID\n"
+         "march FROM TO COUNT [FROM TO COUNT]  |  battle NODE [DEFENDER_SEAT]\n"
+         "build TYPE NODE [PAYMENT ...]  |  issue CARD_ID NODE  |  roll-out  | "
+         " end";
+}
+
+}  // namespace sudo_game

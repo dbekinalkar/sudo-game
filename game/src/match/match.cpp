@@ -1694,6 +1694,40 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
   return log;
 }
 
+bool MatchSession::valid_move_route(Seat actor,
+                                    const MoveProcesses &move) const {
+  const auto &frame = frames_[cursor_];
+  return seat_index(actor) < player_count() &&
+         frame.validate_move(actor, move) == CommandStatus::accepted;
+}
+
+bool MatchSession::valid_battle_target(Seat actor, NodeId node,
+                                       Seat defender) const {
+  return seat_index(actor) < player_count() &&
+         seat_index(defender) < player_count() &&
+         frames_[cursor_].can_start_battle(actor, node, defender);
+}
+
+bool MatchSession::valid_setup(Seat actor, const SetupCommand &command) const {
+  const auto &state = frames_[cursor_].state;
+  if (!state.standard || state.standard->waiting != actor)
+    return false;
+  auto setup = *state.standard;
+  auto board = state.board;
+  if (state.draft) {
+    const auto pending = state.draft->pending_placement();
+    if (!pending)
+      return false;
+    if (const auto *worm = std::get_if<WormSetup>(&command);
+        worm && pending->worm_profile != worm->profile)
+      return false;
+    return setup.apply_advanced(actor, command, board, state.map,
+                                state.turn_order);
+  }
+  return setup.apply(actor, command, board, state.map, state.turn_order,
+                     !configuration_.factions);
+}
+
 CommandStatus MatchSession::submit(Seat actor, Revision expected,
                                    Command command, ActionModifiers modifiers) {
   const auto &current = frames_[cursor_];

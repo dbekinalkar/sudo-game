@@ -81,7 +81,7 @@ Use the supplied `design/tui/Grove-TUI-Mockup.html` for interaction and informat
 
 ## 5.2. Make the whole turn understandable
 
-Use the [interface guidelines](../design/web/INTERFACE-GUIDELINES.md). Keep this and the next two milestones desktop-first. Start with IBM, then verify the approach against the other supported factions.
+Use the [interface guidelines](../design/web/INTERFACE-GUIDELINES.md). Keep milestones 5.2–5.6 desktop-first. Start with IBM, then verify the approach against the other supported factions.
 
 - [ ] Prototype a faction reference sheet that stays available during play. Show the complete ordered Init, Run, and Sync sequence, including mandatory steps, optional actions, and conditional branches. Mark completed, current, upcoming, skipped, and waiting steps. Keep future branches visible as rules or conditions without claiming which branch will occur.
 - [ ] Give the authority's turn state enough detail to highlight the exact faction step, including the current IBM job and a nested response. Keep the same step and highlights after reconnect. Verify that the sheet explains what comes next even when the player has no legal choice at the current step.
@@ -99,8 +99,20 @@ Use the [interface guidelines](../design/web/INTERFACE-GUIDELINES.md). Keep this
 ## 5.4. Make action results visible
 
 - [ ] Add a seat-specific result summary to the match view. Group the changes from an accepted action into one readable result. Show source and destination for moves, placement or payment for builds and compiles, and dice, losses, and points for battles when visible to the seat. Link each result to the affected clearing and its log entry.
-- [ ] Prototype brief motion that traces those changes, such as a moving piece, a resolving dice result, or a score increment. Keep the settled result readable until the next decision. Provide an equivalent reduced-motion view, preserve input focus, and avoid replaying old animations after reconnect or duplicate delivery.
-- [ ] Verify the desktop sequence in live play. A player unfamiliar with IBM can compare operators, anticipate the turn, explain why Compile is blocked, pass into the queue, distinguish the Campus backbone from B4's routes, and identify what changed after a move and a battle. Check acting and observing seats, keyboard use, reduced motion, and reconnect. Keep private outcomes out of public prompts, motion, and summaries.
+- [ ] Verify the desktop sequence in live play. A player unfamiliar with IBM can compare operators, anticipate the turn, explain why Compile is blocked, pass into the queue, distinguish the Campus backbone from B4's routes, and identify what changed after a move and a battle. Check acting and observing seats, keyboard use, and reconnect. Keep private outcomes out of public prompts and summaries.
+
+## 5.5. Animate action results
+
+- [ ] Prototype brief motion for moves, placement and removal of pieces, dice results, score changes, and turn handoffs. Show the source, destination, or affected clearing. Animate the accepted outcome and keep the settled result readable after the motion ends.
+- [ ] Drive animations from fresh seat-visible events. Group effects from one action, preserve keyboard focus and the active prompt, and keep input responsive. Skip old events on load or reconnect. Avoid replaying an animation when an update is delivered twice.
+- [ ] Honor the system reduced-motion preference and offer an in-game override. Show equivalent static highlights and result text. Verify a move, a multi-step battle, and successive actions with motion enabled and reduced, including bystander views and reconnect.
+
+## 5.6. Add and mix game sounds
+
+- [ ] Create short, distinct cues for a response due, a move or placement, a battle result, and match completion. Map them to fresh seat-visible events. Keep a visual equivalent for each cue, and ensure a public waiting state sounds the same regardless of the responder's private options.
+- [ ] Start with a conservative effects volume. Offer persistent mute and volume controls, with sound enabled only after a player gesture. Combine cues from a single action where possible, and suppress repeats on refresh, reconnect, or duplicate delivery.
+- [ ] Choose a comfortable reference cue at the default volume and level-match every cue to it for comparable perceived loudness. Measure each cue's active portion with a consistent meter, keep a gain table, and use a ±1 dB tolerance around the measured reference as a review target. Listen back at a fixed player volume and trim cues that still jump out, especially sharp impacts. Record the gains and listening checks.
+- [ ] Measure the post-mix output at maximum in-game volume, including the busiest permitted cue overlap. Leave at least 3 dB of digital peak headroom and prevent clipping or abrupt level jumps. Verify the default mix on headphones and speakers, and test mute, volume changes, overlapping events, and reconnect.
 
 ## 6. Release hosted guest play
 

@@ -26,6 +26,8 @@ Use the authoritative, revisioned view to supply the next choices in a draft. Le
 
 An accepted action should leave a visible result where it happened. Tie movement to its route, a build to its clearing, hits to the pieces removed, and points to the player who scored. Use motion briefly to direct attention. Pair it with a readable settled result and a log entry so players can recover the outcome after looking away. Offer the same information with reduced motion. On reconnect, restore current state and the unresolved step without animating old changes.
 
+Sound is another way to notice the same result. Use short, distinct cues with comparable perceived loudness, a restrained default volume, and persistent mute and volume controls. Level-match the cues to a reference and listen to them together at a fixed volume. Check peak headroom separately, including when cues overlap. Keep every cue's meaning visible on screen.
+
 ## Keep public and private information distinct
 
 Give public player boards their own view, including deployed pieces, visible abilities, public tracks, and hand counts. Keep the player's hand, private choices, and filtered log seat-scoped. Waiting states and visual effects must preserve the ambiguity of mandatory responses. Bystanders see who must act and where, with the same presentation whether the responder has an eligible Interrupt or only Pass.

@@ -248,6 +248,103 @@ def check_advanced_draft(executable, directory):
     assert "Hands: 5, 5, 5" in setup.stdout
 
 
+def check_combat_reconnect(executable, directory):
+    record = directory / "combat.sudo"
+    subprocess.run(
+        [executable, "--record", str(record), "setup", "278"],
+        input="factions virus microsoft ibm worm\nstart\nquit\n",
+        text=True,
+        capture_output=True,
+        timeout=3,
+        check=True,
+    )
+    with ExitStack() as stack:
+        port, codes = start_server(stack, executable, record, 4)
+        clients = {
+            seat: connect(stack, executable, port, seat, codes[seat])
+            for seat in range(1, 5)
+        }
+        for seat, command in (
+            (3, "setup-ibm D3 strike"),
+            (4, "setup-worm ranger F1"),
+            (2, "setup-microsoft A1 A2 A1 B1"),
+            (1, "setup-virus D1 Compute"),
+            (3, "submit 152 battle"),
+            (3, "end"),
+            (3, "end"),
+            (3, "job 1 D3 D2 3"),
+            (3, "target 1 job 1 D2"),
+            (1, "interrupt 2"),
+        ):
+            clients[seat].command("view")
+            assert clients[seat].command(command).startswith("OK."), (seat, command)
+        pending = clients[3].command("view")
+        assert "Battle at D2 | Waiting for seat 3" in pending
+        assert "Seat 3 drew a card" in clients[4].command("log")
+
+    with ExitStack() as stack:
+        port, restored = start_server(stack, executable, record, 4)
+        assert restored == codes
+        ibm = connect(stack, executable, port, 3, restored[3], tui=True)
+        view = ibm.command("view")
+        ibm.command("")
+        assert pending in view
+        bystander = connect(stack, executable, port, 4, restored[4])
+        assert "designated seat" in bystander.command("pass")
+        assert "Seat 3 drew a card" in bystander.command("log")
+        assert "History controls" in ibm.command("undo")
+        assert "\nOK.\n" in ibm.command("pass")
+        assert "Battle at D2 | Waiting for seat" not in bystander.command("view")
+
+
+def check_private_keeps(executable, directory):
+    record = directory / "starting-hands.sudo"
+    subprocess.run(
+        [executable, "--record", str(record), "setup", "56"],
+        input="factions microsoft gnu worm virus\nrules advanced\nstart\nquit\n",
+        text=True,
+        capture_output=True,
+        timeout=3,
+        check=True,
+    )
+
+    def hand(view):
+        section = view.split("Your hand:\n", 1)[1]
+        return re.findall(r"^  (\d+)  ", section, re.MULTILINE)
+
+    with ExitStack() as stack:
+        port, codes = start_server(stack, executable, record, 4)
+        clients = {
+            seat: connect(stack, executable, port, seat, codes[seat])
+            for seat in range(1, 5)
+        }
+        for seat, command in (
+            (1, "setup-microsoft A1 A2 A1 B1"),
+            (3, "setup-worm ranger F1"),
+            (4, "setup-virus D3 Compute"),
+            (2, "setup-gnu"),
+        ):
+            clients[seat].command("view")
+            assert clients[seat].command(command).startswith("OK.")
+        virus_hand = hand(clients[4].command("view"))
+        observer_hand = hand(clients[2].command("view"))
+        assert len(virus_hand) == len(observer_hand) == 5
+        assert not set(virus_hand) & set(observer_hand)
+        keep = virus_hand[:3]
+        assert clients[4].command("keep " + " ".join(keep)).startswith("OK.")
+
+    with ExitStack() as stack:
+        port, restored = start_server(stack, executable, record, 4)
+        assert restored == codes
+        virus = connect(stack, executable, port, 4, restored[4])
+        observer = connect(stack, executable, port, 2, restored[2])
+        assert hand(virus.command("view")) == keep
+        assert hand(observer.command("view")) == observer_hand
+        log = observer.command("log")
+        assert "Seat 4 drew a card" in log
+        assert "Seat 4 selected a starting hand" in log
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
@@ -259,4 +356,6 @@ if __name__ == "__main__":
         check_setup(executable, directory)
         check_four_seats(executable, directory)
         check_advanced_draft(executable, directory)
+        check_combat_reconnect(executable, directory)
+        check_private_keeps(executable, directory)
     print("Setup matched launch flags. Local history and private seats survived a restart.")

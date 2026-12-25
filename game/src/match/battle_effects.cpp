@@ -134,7 +134,8 @@ MatchSession::Frame::respond_watchdog(Seat actor,
   const auto card = prompt.selected->card;
   if (card_by_id(card).effect->effect != Effect::watchdog)
     return CommandStatus::before_roll_required;
-  if ((actor == Seat::one || can_place_outside_hq(prompt.node)) &&
+  if ((state.faction_for(actor) == Faction::microsoft ||
+       can_place_outside_hq(prompt.node)) &&
       available_processes(actor) != 0) {
     ++state.board[node_index(prompt.node)].processes[seat_index(actor)];
     events.push_back({.kind = EventKind::processes_recruited,

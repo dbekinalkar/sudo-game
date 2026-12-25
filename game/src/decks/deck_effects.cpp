@@ -130,8 +130,10 @@ MatchSession::Frame::compile_immediate_choice(Seat actor, const Card &card,
       {.kind = EventKind::package_taken, .actor = actor, .card = trade->take});
   for (const auto viewer : {actor, *rival})
     events.push_back({EventKind::private_card, actor, trade->gift, viewer});
-  events.push_back(
-      {.kind = EventKind::package_gifted, .actor = actor, .card = {}});
+  events.push_back({.kind = EventKind::package_gifted,
+                    .actor = actor,
+                    .card = {},
+                    .affected_seat = rival});
   state.deck.push_back(card.id);
   shuffle(state.deck, random);
   return CommandStatus::accepted;

@@ -34,6 +34,8 @@ Run `sudo_game setup` to configure a local match in the TUI. Enter `players 2`, 
 
 Use `sudo_game serve-setup PORT` to configure a hosted match. Each connected player enters `ready` in the lobby. With `--record PATH`, the server restores the stored configuration and each player can reconnect using the same seat code.
 
+Use `battle NODE DEFENDER_SEAT` when multiple opponents share a node. Use `target SEAT COMMAND` for actions such as IBM battle jobs, Virus Raid, Worm Aid, and targeted card effects. For example, `target 4 job 1 D2` sends IBM's battle job against seat 4.
+
 Run `./build/native/build/Debug/sudo_game tui 42` for a standalone Standard match. The screen shows the Campus board, the current seat's recent log, hand, and available commands. Use `seat 1` and `seat 2` to change seats. Enter a command at the prompt or press Enter on an empty line to refresh. Use `view`, `log`, or `jobs` for the full details and press Enter again to return to the board.
 
 For two players, start `sudo_game serve-standard 7777 42` on the same machine. In two other terminals, run `sudo_game connect-tui 7777`. Each terminal receives its own seat's view.
@@ -128,7 +130,7 @@ As defender with Exception Handler compiled, enter `exception spend` to spend th
 
 Use `link-module EFFECT_ID MODULE_INDEX move FROM TO COUNT` or `link-module EFFECT_ID MODULE_INDEX battle NODE` once per Run. Find module indices and exhausted copies in `market`. Exhaustion persists at the end of the turn.
 
-With three or four seats, use `take-monopoly CARD_ID PAYMENT_ID` during Run to take an available card, and `activate-monopoly CARD_ID` when eligible. Use `claim-monopoly CARD_ID [activate]` when Privilege Claim prompts at the end of Sync. Two-seat setup removes the four Monopoly cards.
+With three or four seats, use `take-monopoly CARD_ID PAYMENT_ID` during Run to take an available card, and `activate-monopoly CARD_ID` when eligible. In a four-seat match, Worm uses `activate-monopoly CARD_ID COALITION_SEAT` to share a victory with an eligible lowest-scoring seat. Use `claim-monopoly CARD_ID [activate]` when Privilege Claim prompts at the end of Sync. Two-seat setup removes the four Monopoly cards.
 
 Crash Dumps holds removed processes from either seat that would otherwise return to supply. At the start of the card owner's Init, it scores one point per five held processes and releases all held processes.
 

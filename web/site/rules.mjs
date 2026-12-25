@@ -2,11 +2,11 @@ import { catalog } from "./cards.mjs";
 import { element as h, panel } from "./ui.mjs";
 
 export const suitIcons = {
-  Compute: "C",
-  Storage: "S",
-  Network: "N",
-  Root: "R",
-  Orbital: "O",
+  Compute: "▣",
+  Storage: "▤",
+  Network: "⌁",
+  Root: "⚿",
+  Orbital: "◉",
 };
 export const suitClass = (suit) => "suit-" + (suit ?? "").toLowerCase();
 

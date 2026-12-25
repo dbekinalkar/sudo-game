@@ -1,3 +1,4 @@
+import { routeBetween } from "./routes.mjs";
 import { button, element as h, panel } from "./ui.mjs";
 import { landscapes } from "./positions.mjs";
 import { rules, suitBadge, suitClass, suitIcons } from "./rules.mjs";
@@ -11,8 +12,16 @@ const serviceMark = {
   "Infected Host": "IH",
   "Abandoned host": "AH",
 };
-const seatCode = ["◆", "●", "▲", "■"];
-export const mark = (seat) => seatCode[seat - 1] ?? "◇";
+const seatCode = ["✦", "☷", "⟐", "✿"];
+const factionCode = {
+  Microsoft: "▦",
+  IBM: "⛁",
+  GNU: "⚙",
+  Worm: "∿",
+  Virus: "✹",
+};
+export const mark = (seat, faction) =>
+  factionCode[faction] ?? seatCode[seat - 1] ?? "◇";
 export const seatClass = (seat) => "seat-" + seat;
 
 function draw(canvas, view, layout) {
@@ -37,7 +46,7 @@ function draw(canvas, view, layout) {
     }
     ctx.closePath();
     ctx.fillStyle = "#253b5030";
-    ctx.strokeStyle = "#59749155";
+    ctx.strokeStyle = "#5974912a";
     ctx.fill();
     ctx.stroke();
     const points = boundary.map(point);
@@ -47,10 +56,34 @@ function draw(canvas, view, layout) {
     ctx.font = "11px system-ui";
     ctx.fillText(id, average(0), average(1));
   }
+  const origin = canvas.getBoundingClientRect();
+  const boxes = new Map(
+    [...canvas.parentElement.querySelectorAll("[data-node]")].map((control) => {
+      const r = control.getBoundingClientRect();
+      return [
+        control.dataset.node,
+        {
+          left: r.left - origin.left,
+          right: r.right - origin.left,
+          top: r.top - origin.top,
+          bottom: r.bottom - origin.top,
+        },
+      ];
+    }),
+  );
   for (const edge of view.links) {
     const kind = linkKind(edge, layout);
-    const [x, y] = point(edge.from),
-      [a, b] = point(edge.to);
+    const from = boxes.get(edge.from),
+      to = boxes.get(edge.to);
+    if (!from || !to) continue;
+    const path = routeBetween(
+      from,
+      to,
+      [...boxes]
+        .filter(([id]) => id !== edge.from && id !== edge.to)
+        .map(([, box]) => box),
+    );
+    if (!path.length) continue;
     const styles = {
       open: ["#728aa7", 2, []],
       closed: ["#ff9898", 2, [7, 5]],
@@ -63,15 +96,24 @@ function draw(canvas, view, layout) {
     ctx.strokeStyle = color;
     ctx.lineWidth = line;
     ctx.setLineDash(dash);
-    ctx.moveTo(x, y);
-    // A shallow bend separates routes that share a clearing.
-    const bend = kind === "bridge" || kind === "barrier" ? 0 : 0.045;
-    ctx.quadraticCurveTo(
-      (x + a) / 2 + (b - y) * bend,
-      (y + b) / 2 - (a - x) * bend,
-      a,
-      b,
-    );
+    ctx.moveTo(...path[0]);
+    for (let i = 1; i < path.length - 1; i++) {
+      const [x, y] = path[i];
+      const back = path[i - 1],
+        next = path[i + 1];
+      const round = (point) => {
+        const fraction = Math.min(
+          0.06,
+          4 / Math.hypot(point[0] - x, point[1] - y),
+        );
+        return [x + (point[0] - x) * fraction, y + (point[1] - y) * fraction];
+      };
+      const begin = round(back),
+        end = round(next);
+      ctx.lineTo(...begin);
+      ctx.quadraticCurveTo(x, y, ...end);
+    }
+    ctx.lineTo(...path.at(-1));
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -95,7 +137,7 @@ function clearing(view, node, selected, legal, overlay, pick, coords) {
               class: "piece-mark " + seatClass(index + 1),
               title: `${view.players[index].faction} · ${count} processes`,
             },
-            `${mark(index + 1)}${count}`,
+            `${mark(index + 1, view.players[index].faction)}${count}`,
           ),
         ]
       : [],
@@ -114,7 +156,7 @@ function clearing(view, node, selected, legal, overlay, pick, coords) {
       h(
         "span",
         { class: "piece-mark " + seatClass(player.seat), title: "Worm pawn" },
-        `${mark(player.seat)}W`,
+        `${mark(player.seat, player.faction)}W`,
       ),
     );
   const state =
@@ -123,7 +165,7 @@ function clearing(view, node, selected, legal, overlay, pick, coords) {
           "span",
           { class: seatClass(node.ruler) },
           node.ruler
-            ? `${mark(node.ruler)} ${view.players[node.ruler - 1].faction}`
+            ? `${mark(node.ruler, view.players[node.ruler - 1].faction)} ${view.players[node.ruler - 1].faction}`
             : "Unruled",
         )
       : h("span", { class: "piece-row" }, pieces);
@@ -147,7 +189,7 @@ function clearing(view, node, selected, legal, overlay, pick, coords) {
         ? h(
             "span",
             { class: seatClass(node.ruler), title: "Ruler" },
-            mark(node.ruler),
+            mark(node.ruler, view.players[node.ruler - 1].faction),
           )
         : null,
       ` ▣ ${slots}/${node.slots.length}`,
@@ -230,8 +272,13 @@ export function mapPanel(view, selected, legalSites, mode, overlay, callbacks) {
       h(
         "span",
         { class: seatClass(player.seat) },
-        `${mark(player.seat)} ${player.faction}`,
+        `${mark(player.seat, player.faction)} ${player.faction}`,
       ),
+    ),
+    h(
+      "span",
+      { class: "legend-suits" },
+      ["Compute", "Storage", "Network", "Root"].map(suitBadge),
     ),
     "Solid route · dashed closed · dotted backbone · teal bridge · banded barrier",
   );
@@ -268,6 +315,11 @@ export function mapPanel(view, selected, legalSites, mode, overlay, callbacks) {
     inspector: node
       ? panel(
           `Clearing ${node.id}`,
+          h(
+            "p",
+            { class: "inspector-selection " + suitClass(node.suit) },
+            "Selected on board · " + node.id,
+          ),
           suitBadge(node.suit),
           h(
             "p",
@@ -285,7 +337,7 @@ export function mapPanel(view, selected, legalSites, mode, overlay, callbacks) {
                     h(
                       "li",
                       { class: seatClass(index + 1) },
-                      `${mark(index + 1)} ${view.players[index].faction} · ${count} processes`,
+                      `${mark(index + 1, view.players[index].faction)} ${view.players[index].faction} · ${count} processes`,
                     ),
                   ]
                 : [],

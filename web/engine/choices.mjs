@@ -328,7 +328,8 @@ function candidates(command, view, prefix) {
       const owned = view.nodes.filter(
         (node) =>
           node.slots.some((s) => s?.owner === view.seat) ||
-          node.ruler === view.seat,
+          node.ruler === view.seat ||
+          view.players[view.seat - 1].pawn === node.id,
       );
       const sites = [
         ...new Set([
@@ -481,10 +482,14 @@ function candidates(command, view, prefix) {
     case "refresh":
     case "worm-damage":
     case "trim-worm":
-    case "hideout":
       return sizes(modules, 1, modules.length);
+    case "hideout":
+      return sizes(modules, 0, modules.length);
     case "aid":
-      return [...product(seats, hand), ...product(seats, hand, modules)];
+      return [
+        ...product(modules, hand),
+        ...product(modules, hand, view.wormTakeModules ?? []),
+      ];
     case "trim-repo":
       return sizes(repo, 1, repo.length);
     case "clean-install":

@@ -123,6 +123,13 @@ Use the [interface guidelines](../design/web/INTERFACE-GUIDELINES.md). Keep thes
 - [x] Log breakage with reproduction steps and expected behavior. Fix each reproducible issue and rerun the failing step before expanding the matrix. Finish with a clean desktop demo run and retain the evidence and regression checks.
 - [ ] Have a player unfamiliar with IBM review a complete desktop turn, a nested response, and a reconnect. Ask them to explain what comes next and what changed after their action.
 
+## 5.8. Select targets on the board
+
+- [ ] Move clearing, region, and map target selection out of the action panel and onto the board. Present choices within a clearing at that clearing. Keep the panel for instructions, non-map choices, and confirmation.
+- [ ] Highlight legal clearings at each step with a moving yellow border. Keep a steady yellow outline with reduced motion and support keyboard selection.
+- [ ] In Microsoft’s March, animate the first move and show the resulting piece counts before offering legal targets for the optional second move. Keep the draft reversible until confirmation and submit both moves as one March.
+- [ ] Verify one- and two-move Marches, Back and Cancel, and an interrupted March in the desktop browser. Check pointer, keyboard, reduced motion, and that clearing choices appear only on the board.
+
 ## 6. Release hosted guest play
 
 - [ ] Set up a staging deployment, smoke and browser checks in CI, and a deploy and rollback procedure that preserves saved rooms. Document configuration, retention, and recovery.

@@ -27,9 +27,12 @@ function record(kind, seat, action, revision) {
 }
 
 async function check(action, selected = pages) {
-  for (const page of selected) {
+  const observations = await Promise.all(
+    selected.map((page) => page.evaluate(() => window.auditDrain?.() ?? [])),
+  );
+  for (const [index, page] of selected.entries()) {
     const seat = pages.indexOf(page) + 1;
-    const frames = await page.evaluate(() => window.auditDrain?.() ?? []);
+    const frames = observations[index];
     for (const frame of frames) {
       checks++;
       for (const issue of frame.issues)

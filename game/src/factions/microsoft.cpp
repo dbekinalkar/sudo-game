@@ -213,7 +213,7 @@ bool MatchSession::Frame::queue_restore(
                              : std::nullopt;
   if (!state.faction_actions || state.winner || count == 0 ||
       !state.standard->microsoft || state.standard->headquarters_destroyed ||
-      botnet_lockout(*microsoft, state.standard->microsoft->headquarters)) {
+      !can_place_at(*microsoft, state.standard->microsoft->headquarters)) {
     if (!was_replaced && microsoft)
       collect_crash_dump(*microsoft, count);
     return false;

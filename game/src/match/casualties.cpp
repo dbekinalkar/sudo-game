@@ -18,6 +18,7 @@ struct DamageLosses {
   bool payload = false;
   bool overload = false;
   bool station = false;
+  bool endpoint = false;
   std::vector<std::size_t> scale_samples;
 };
 
@@ -48,6 +49,10 @@ DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
       break;
     case Casualty::adoption:
       losses.adoption = true;
+      ++losses.tokens;
+      break;
+    case Casualty::endpoint:
+      losses.endpoint = true;
       ++losses.tokens;
       break;
     case Casualty::station:
@@ -140,6 +145,10 @@ MatchSession::Frame::casualty_targets(NodeId node, Seat victim,
           options.push_back(static_cast<Casualty>(
               static_cast<std::size_t>(Casualty::first_sample) + id));
       break;
+    case Faction::crowdstrike:
+      if (state.crowdstrike->endpoints[index] != EndpointMode::none)
+        return Casualty::endpoint;
+      break;
     case Faction::spacex:
       if (state.map.stations[index] != GroundStation::none)
         return Casualty::station;
@@ -159,7 +168,7 @@ CommandStatus MatchSession::Frame::terminate_worm(const WormTerminate &command,
   const auto worm = state.standard->seat_for(Faction::worm).value();
   const auto *id = std::get_if<NodeId>(&*state.worm->view.pawn);
   const auto victim = id ? nearby_opponent(worm, *id, chosen) : std::nullopt;
-  if (!victim || !exhaust_worm(Module::debugger))
+  if (!victim || tamper_protected(worm, *id) || !exhaust_worm(Module::debugger))
     return CommandStatus::invalid_worm_action;
   const auto index = node_index(*id);
   auto &node = state.board[index];
@@ -190,6 +199,8 @@ CommandStatus MatchSession::Frame::terminate_worm(const WormTerminate &command,
     state.swarm->overloads[node_index(*id)] = false;
   if (loss.station)
     remove_ground_station(*id, worm, false);
+  if (loss.endpoint)
+    remove_endpoint(*id, true);
   if (!loss.scale_samples.empty())
     queue_scale_bounties(worm, loss.scale_samples);
   if (loss.adoption) {
@@ -297,6 +308,8 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
       state.swarm->overloads[index] = false;
     if (losses.station)
       remove_ground_station(command.node, gnu, false);
+    if (losses.endpoint)
+      remove_endpoint(command.node, true);
     if (!losses.scale_samples.empty())
       queue_scale_bounties(gnu, losses.scale_samples);
     const auto total = losses.processes + losses.services + losses.tokens;
@@ -363,6 +376,8 @@ void MatchSession::Frame::remove_enemy_node_pieces(
   bool aws_service = false;
   std::vector<NodeId> botnet_losses;
   for (const auto id : nodes) {
+    if (tamper_protected(actor, id))
+      continue;
     const auto &printed = state.map.node(id);
     const auto index = node_index(printed.id);
     auto &node = state.board[index];
@@ -385,6 +400,8 @@ void MatchSession::Frame::remove_enemy_node_pieces(
         state.swarm->overloads[index] = false;
       if (losses.station)
         remove_ground_station(printed.id, actor, false);
+      if (losses.endpoint)
+        remove_endpoint(printed.id, true);
       if (!losses.scale_samples.empty())
         queue_scale_bounties(actor, losses.scale_samples);
       if (losses.exchange)
@@ -501,6 +518,36 @@ void MatchSession::Frame::advance_damage() {
   auto &damage = *state.damage;
   const auto id = damage.battle.node;
   auto &node = state.board[node_index(id)];
+  const auto crowd = crowd_intervention(damage.battle);
+  const auto orbital = orbital_defense(damage.battle);
+  const auto allied = crowd_worm_support(damage.battle);
+  const auto defender = damage.battle.defender;
+  const auto attacker = damage.battle.attacker;
+  const auto crowd_count =
+      crowd && crowd != orbital ? node.processes[seat_index(*crowd)] : 0;
+  const auto orbital_count = orbital ? node.processes[seat_index(*orbital)] : 0;
+  const auto front = damage.battle.evict_to
+                         ? node.processes[seat_index(defender)]
+                         : battle_processes(defender, attacker, id);
+  const auto defender_hits = damage.hits[seat_index(defender)];
+  const auto unassigned = defender_hits - std::min(defender_hits, front);
+  const auto support_hits = std::min(unassigned, crowd_count + orbital_count);
+  if (!damage.support_losses) {
+    const auto least_crowd =
+        support_hits - std::min(orbital_count, support_hits);
+    const auto most_crowd = std::min(crowd_count, support_hits);
+    if (least_crowd != most_crowd) {
+      damage.defense_support = {defender, id, support_hits, crowd_count,
+                                orbital_count};
+      return;
+    }
+    damage.support_losses =
+        ChooseDefenseSupport{least_crowd, support_hits - least_crowd};
+  }
+  const auto attacking_support =
+      allied ? std::min(damage.hits[seat_index(attacker)],
+                        node.processes[seat_index(*allied)])
+             : 0;
   auto victim = state.active;
   for (std::size_t player = 0; player < state.turn_order.count;
        ++player, victim = state.turn_order.next(victim)) {
@@ -509,10 +556,16 @@ void MatchSession::Frame::advance_damage() {
     const auto seat = seat_index(victim);
     if (damage.chosen[seat])
       continue;
+    if (damage.battle.evict_to && victim == defender) {
+      damage.chosen[seat] = std::vector<Casualty>{};
+      continue;
+    }
     if (state.faction_for(victim) == Faction::worm && worm_at(id)) {
       if (!damage.worm_modules) {
         auto options = undamaged_worm_modules();
-        const auto required = std::min(damage.hits[seat], options.size());
+        const auto required = std::min(
+            damage.hits[seat] - (victim == attacker ? attacking_support : 0),
+            options.size());
         if (required != 0 && required < options.size()) {
           damage.prompt.reset();
           state.worm->view.damage_required = required;
@@ -528,13 +581,10 @@ void MatchSession::Frame::advance_damage() {
     const auto rival = victim == damage.battle.attacker
                            ? damage.battle.defender
                            : damage.battle.attacker;
-    const auto hits = damage.hits[seat];
-    const auto supporter = victim == damage.battle.defender
-                               ? orbital_defense(damage.battle)
-                               : std::nullopt;
-    const auto support = supporter ? node.processes[seat_index(*supporter)] : 0;
+    const auto hits =
+        damage.hits[seat] - (victim == defender ? support_hits : 0);
     const auto after_processes =
-        hits - std::min(hits, battle_processes(victim, rival, id) + support);
+        hits - std::min(hits, battle_processes(victim, rival, id));
     const auto required = std::min(after_processes, options.size());
     if (required != 0 && required != options.size() &&
         !std::ranges::all_of(options, [&](Casualty piece) {
@@ -549,26 +599,59 @@ void MatchSession::Frame::advance_damage() {
 
   auto resolved = std::move(damage);
   state.damage.reset();
-  const auto attacker = resolved.battle.attacker;
-  const auto defender = resolved.battle.defender;
+
   const auto attacker_index = seat_index(attacker);
   const auto defender_index = seat_index(defender);
   const bool station_defended =
       state.faction_for(defender) == Faction::spacex &&
       state.map.stations[node_index(id)] == GroundStation::starlink;
-  const auto supporter = orbital_defense(resolved.battle);
-  const auto own_defense = battle_processes(defender, attacker, id);
-  const auto extra_hits = resolved.hits[defender_index] -
-                          std::min(resolved.hits[defender_index], own_defense);
-  const auto support_losses =
-      supporter ? std::min(extra_hits, node.processes[seat_index(*supporter)])
-                : 0;
-  if (supporter)
-    node.processes[seat_index(*supporter)] -= support_losses;
+  const auto &support = *resolved.support_losses;
+  const auto evict = [&](Seat seat, std::size_t count) {
+    if (!count)
+      return;
+    if (move(seat, {id, *resolved.battle.evict_to, count},
+             MovementRule::ignore_control) == CommandStatus::accepted)
+      events.push_back({.kind = EventKind::crowd_evicted,
+                        .actor = attacker,
+                        .card = {},
+                        .battle_node = id,
+                        .amount = count,
+                        .affected_seat = seat});
+  };
+  const auto settle_support = [&](std::optional<Seat> owner,
+                                  std::size_t count) {
+    if (!owner || !count)
+      return;
+    if (resolved.battle.evict_to) {
+      evict(*owner, count);
+    } else {
+      node.processes[seat_index(*owner)] -= count;
+      events.push_back({.kind = EventKind::crowd_support_losses,
+                        .actor = *owner,
+                        .card = {},
+                        .battle_node = id,
+                        .amount = count});
+      collect_crash_dump(*owner, count);
+    }
+  };
+  settle_support(crowd, support.crowdstrike);
+  settle_support(orbital, support.orbital);
+  if (allied && attacking_support) {
+    node.processes[seat_index(*allied)] -= attacking_support;
+    events.push_back({.kind = EventKind::crowd_support_losses,
+                      .actor = *allied,
+                      .card = {},
+                      .battle_node = id,
+                      .amount = attacking_support});
+  }
+  if (resolved.battle.evict_to)
+    evict(defender, std::min(defender_hits, front));
   const auto attack_lease_losses =
       leased_losses(attacker, defender, id, resolved.hits[attacker_index]);
-  const auto defend_lease_losses = leased_losses(
-      defender, attacker, id, resolved.hits[defender_index] - support_losses);
+  const auto defend_lease_losses =
+      resolved.battle.evict_to
+          ? 0
+          : leased_losses(defender, attacker, id, defender_hits - support_hits);
   if (attack_lease_losses || defend_lease_losses) {
     const auto carrier = state.standard->seat_for(Faction::att).value();
     node.processes[seat_index(carrier)] -=
@@ -582,16 +665,21 @@ void MatchSession::Frame::advance_damage() {
     return std::size_t{0};
   };
   const auto attack_orchestrator = remove_orchestrator(
-      attacker, resolved.hits[attacker_index] - attack_lease_losses);
+      attacker,
+      resolved.hits[attacker_index] - attack_lease_losses - attacking_support);
   const auto defend_orchestrator = remove_orchestrator(
-      defender, resolved.hits[defender_index] - defend_lease_losses);
+      defender, resolved.battle.evict_to
+                    ? 0
+                    : defender_hits - defend_lease_losses - support_hits);
   const auto attacker_losses = remove_pieces(
       node, id, attacker, *state.standard,
-      resolved.hits[attacker_index] - attack_lease_losses,
+      resolved.hits[attacker_index] - attack_lease_losses - attacking_support,
       *resolved.chosen[attacker_index], state.aws ? &*state.aws : nullptr);
   const auto defender_losses = remove_pieces(
       node, id, defender, *state.standard,
-      resolved.hits[defender_index] - defend_lease_losses - support_losses,
+      resolved.battle.evict_to
+          ? 0
+          : defender_hits - defend_lease_losses - support_hits,
       *resolved.chosen[defender_index], state.aws ? &*state.aws : nullptr);
   if (resolved.worm_modules)
     damage_worm_modules(*resolved.worm_modules);
@@ -601,6 +689,8 @@ void MatchSession::Frame::advance_damage() {
     lose_att_exchange(id);
   if (attacker_losses.payload || defender_losses.payload)
     remove_botnet_payload(id);
+  if (attacker_losses.endpoint || defender_losses.endpoint)
+    remove_endpoint(id, true);
   if (attacker_losses.station)
     remove_ground_station(id, defender, true);
   if (defender_losses.station)
@@ -630,10 +720,11 @@ void MatchSession::Frame::advance_damage() {
     queue_copyleft(attacker_losses.adoption ? defender : attacker, id);
   }
   auto result = resolved.result;
-  result.attacker_losses =
-      attacker_losses.processes + attack_lease_losses + attack_orchestrator;
+  result.attacker_losses = attacker_losses.processes + attack_lease_losses +
+                           attack_orchestrator + attacking_support;
   result.defender_losses = defender_losses.processes + defend_lease_losses +
-                           defend_orchestrator + support_losses;
+                           defend_orchestrator +
+                           (resolved.battle.evict_to ? 0 : support_hits);
   result.attacker_services_lost = attacker_losses.services;
   result.defender_services_lost = defender_losses.services;
   result.attacker_tokens_lost = attacker_losses.tokens;

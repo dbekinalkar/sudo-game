@@ -241,6 +241,20 @@ bool StandardSetup::apply_advanced(Seat actor, const SetupCommand &command,
     homelands.push_back(choice->home);
     return true;
   }
+  if (const auto *choice = std::get_if<CrowdStrikeSetup>(&command)) {
+    if (faction != Faction::crowdstrike || crowdstrike ||
+        choice->home == choice->post ||
+        node_index(choice->home) >= map.nodes.size() ||
+        node_index(choice->post) >= map.nodes.size() ||
+        std::ranges::find(homelands, choice->home) != homelands.end() ||
+        (microsoft && microsoft->headquarters == choice->post))
+      return false;
+    board[node_index(choice->home)].processes[seat] = 4;
+    board[node_index(choice->post)].processes[seat] = 2;
+    homelands.push_back(choice->home);
+    crowdstrike = *choice;
+    return true;
+  }
   if (const auto *choice = std::get_if<SpaceXSetup>(&command)) {
     if (faction != Faction::spacex || spacex_home)
       return false;

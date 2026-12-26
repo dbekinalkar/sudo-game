@@ -3,6 +3,7 @@
 #include "att.hpp"
 #include "aws.hpp"
 #include "botnet.hpp"
+#include "crowdstrike.hpp"
 #include "maps/campus.hpp"
 #include "scale.hpp"
 #include "spacex.hpp"
@@ -31,6 +32,7 @@ enum class Faction {
   swarm,
   scale,
   spacex,
+  crowdstrike,
   count
 };
 
@@ -60,9 +62,10 @@ struct GnuSetup {
   bool operator==(const GnuSetup &) const = default;
 };
 
-using SetupCommand = std::variant<MicrosoftSetup, IbmSetup, GnuSetup, WormSetup,
-                                  VirusSetup, AwsSetup, AttSetup, BotnetSetup,
-                                  SwarmSetup, ScaleSetup, SpaceXSetup>;
+using SetupCommand =
+    std::variant<MicrosoftSetup, IbmSetup, GnuSetup, WormSetup, VirusSetup,
+                 AwsSetup, AttSetup, BotnetSetup, SwarmSetup, ScaleSetup,
+                 SpaceXSetup, CrowdStrikeSetup>;
 
 struct StandardSetup {
   std::optional<Seat> waiting;
@@ -78,6 +81,7 @@ struct StandardSetup {
   std::optional<NodeId> swarm_home;
   std::optional<ScaleSetup> scale;
   std::optional<NodeId> spacex_home;
+  std::optional<CrowdStrikeSetup> crowdstrike;
   std::array<std::size_t, 4> service_tracks{};
   std::array<JobColumn, 2> system_jobs{};
   std::size_t license_supply = 8;

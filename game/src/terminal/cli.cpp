@@ -28,11 +28,11 @@ void write_counts(std::ostream &out, const SeatCounts &counts,
     out << (index ? separator : "") << counts[index];
 }
 
-constexpr std::array<std::string_view, 11 + scale_sample_count> casualty_names{
+constexpr std::array<std::string_view, 12 + scale_sample_count> casualty_names{
     "slot1",   "slot2",    "slot3",    "license",  "hq",      "adoption",
     "gateway", "exchange", "payload",  "overload", "sample1", "sample2",
     "sample3", "sample4",  "sample5",  "sample6",  "sample7", "sample8",
-    "sample9", "sample10", "sample11", "sample12", "station"};
+    "sample9", "sample10", "sample11", "sample12", "station", "endpoint"};
 
 constexpr std::array<std::string_view, 3> gnu_response_names{
     "restore", "copyleft", "repo"};
@@ -110,8 +110,11 @@ std::string render_view(const PlayerView &view) {
       case Faction::swarm:
       case Faction::scale:
       case Faction::spacex:
+      case Faction::crowdstrike:
         out << process_reserve(view.board, seat, *faction) -
                    view.crash_dump_processes[index] - carrier_held -
+                   (faction == Faction::crowdstrike ? view.crowdstrike->reserves
+                                                    : 0) -
                    (faction == Faction::microsoft ? restoring : 0);
         break;
       }
@@ -162,6 +165,9 @@ std::string render_view(const PlayerView &view) {
                                    *view.draft->pending_placement->worm_profile)
                              : "thief|recycler|ranger")
               << " REGION.\n";
+          break;
+        case Faction::crowdstrike:
+          out << "Use setup-crowdstrike HOME POST to place six processes.\n";
           break;
         case Faction::spacex:
           out << "Use setup-spacex NODE to place the first StarLink ground "
@@ -374,6 +380,22 @@ std::string render_view(const PlayerView &view) {
         out << ' ' << card.id << ' ' << card.face.name;
       out << '\n';
     }
+  }
+  if (view.crowdstrike) {
+    const auto &crowd = *view.crowdstrike;
+    out << "CrowdStrike Reserves: " << crowd.reserves << "/4\n";
+    out << "Endpoints";
+    for (const auto &node : view.map.nodes) {
+      const auto endpoint = crowd.endpoints[node_index(node.id)];
+      if (endpoint != EndpointMode::none)
+        out << " | " << node.name << ' '
+            << (endpoint == EndpointMode::detection ? "Detection"
+                                                    : "Prevention");
+    }
+    out << "\nRevealed cards";
+    for (const auto id : crowd.revealed)
+      out << " | " << id << ' ' << card_by_id(id).face.name;
+    out << '\n';
   }
   if (view.spacex) {
     out << "SpaceX ground stations";
@@ -1368,6 +1390,10 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
             << map.node(virus->home).name;
       } else if (const auto *aws = std::get_if<AwsSetup>(&*entry.setup)) {
         out << "AWS placed a Gateway at " << map.node(aws->home).name;
+      } else if (const auto *crowd =
+                     std::get_if<CrowdStrikeSetup>(&*entry.setup)) {
+        out << "CrowdStrike set up at " << map.node(crowd->home).name << " and "
+            << map.node(crowd->post).name;
       } else if (const auto *space = std::get_if<SpaceXSetup>(&*entry.setup)) {
         out << "SpaceX established StarLink at " << map.node(space->home).name;
       } else if (const auto *scale = std::get_if<ScaleSetup>(&*entry.setup)) {
@@ -1382,6 +1408,35 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
       } else {
         out << "GNU set up the Repo";
       }
+      break;
+    case EventKind::crowd_revealed:
+      out << "revealed ";
+      write_card(out, *entry.card);
+      break;
+    case EventKind::crowd_endpoint:
+      if (entry.amount == static_cast<std::size_t>(EndpointMode::none))
+        out << "removed the Endpoint";
+      else
+        out << "set "
+            << (entry.amount ==
+                        static_cast<std::size_t>(EndpointMode::detection)
+                    ? "Detection"
+                    : "Prevention");
+      out << " at " << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::crowd_reserves:
+      out << "set CrowdStrike Reserves to " << entry.amount;
+      break;
+    case EventKind::crowd_audit:
+      out << "scored " << entry.amount << " points from Audit";
+      break;
+    case EventKind::crowd_evicted:
+      out << "evicted " << entry.amount << " processes from "
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::crowd_support_losses:
+      out << "lost " << entry.amount << " processes supporting battle at "
+          << map.node(*entry.battle_node).name;
       break;
     case EventKind::orbit_station:
       out << "set StarLink at " << map.node(*entry.battle_node).name;
@@ -1864,6 +1919,12 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_target:
     return "Choose a participating opponent for an action that accepts a "
            "target.";
+  case CommandStatus::invalid_crowd_action:
+    return "Choose an eligible CrowdStrike card, Endpoint, or Reserve action.";
+  case CommandStatus::crowd_response_required:
+    return "Resolve the current CrowdStrike response or Review card.";
+  case CommandStatus::defense_support_required:
+    return "Assign the required hits among the defending supporters.";
   case CommandStatus::invalid_spacex_action:
     return "Choose an eligible SpaceX action, station, or payment.";
   case CommandStatus::spacex_choice_required:
@@ -2108,6 +2169,128 @@ static std::string execute_request(MatchSession &match, Seat viewer,
              "setup-aws NODE\n";
     }
     status = submit(*setup);
+  } else if (input.starts_with("setup-crowdstrike ")) {
+    std::istringstream fields{std::string(input.substr(18))};
+    std::string word, extra;
+    const auto home = fields >> word ? map.find_node(word) : std::nullopt;
+    const auto post = fields >> word ? map.find_node(word) : std::nullopt;
+    if (!home || !post || fields >> extra)
+      return "Usage: setup-crowdstrike HOME POST\n";
+    status = submit(SetupCommand{CrowdStrikeSetup{*home, *post}});
+  } else if (input.starts_with("exception ")) {
+    const auto site = map.find_node(input.substr(10));
+    if (!site)
+      return "Usage: exception NODE\n";
+    status = submit(CrowdException{*site});
+  } else if (input.starts_with("support-losses ")) {
+    std::istringstream fields{std::string(input.substr(15))};
+    ChooseDefenseSupport support{};
+    std::string extra;
+    if (!(fields >> support.crowdstrike >> support.orbital) || fields >> extra)
+      return "Usage: support-losses CROWDSTRIKE_COUNT ORBITAL_COUNT\n";
+    status = submit(support);
+  } else if (input.starts_with("crowd ")) {
+    std::istringstream fields{std::string(input.substr(6))};
+    std::string verb, word, extra;
+    fields >> verb;
+    constexpr auto usage = "Enter help for CrowdStrike actions.\n";
+    if (verb == "respond") {
+      CrowdRespondException response{};
+      if (!(fields >> word))
+        return usage;
+      if (word == "store")
+        response.store = true;
+      else if (word != "pass") {
+        const auto count = parse_card_id(word);
+        if (!count)
+          return usage;
+        response.deploy = *count;
+      }
+      if (fields >> extra)
+        return usage;
+      status = submit(response);
+    } else {
+      CrowdAction action;
+      if (verb == "secure") {
+        CrowdSecure secure{};
+        if (!read_nodes(fields, secure.remove, map))
+          return usage;
+        action = std::move(secure);
+      } else if (verb == "release-reserves") {
+        const auto count = fields >> word ? parse_card_id(word) : std::nullopt;
+        if (!count)
+          return usage;
+        action = CrowdReleaseReserves{*count};
+      } else {
+        const auto card = fields >> word ? parse_card_id(word) : std::nullopt;
+        if (!card)
+          return usage;
+        if (verb == "move") {
+          const auto move = read_move(fields, map);
+          if (!move)
+            return usage;
+          action = CrowdMove{*card, *move};
+        } else if (verb == "review") {
+          if (!(fields >> word))
+            return usage;
+          constexpr std::array options{"return", "evict", "enforce", "release"};
+          const auto choice = std::ranges::find(options, word);
+          if (choice == options.end())
+            return usage;
+          CrowdReview review{
+              *card, static_cast<CrowdReviewMode>(choice - options.begin()),
+              {},    {},
+              {},    false};
+          if (review.mode != CrowdReviewMode::return_card) {
+            review.node = fields >> word ? map.find_node(word) : std::nullopt;
+            if (!review.node)
+              return usage;
+          }
+          if (review.mode == CrowdReviewMode::evict) {
+            review.destination =
+                fields >> word ? map.find_node(word) : std::nullopt;
+            if (!review.destination)
+              return usage;
+            if (fields >> word) {
+              review.defender = parse_seat_number(word, match.player_count());
+              if (!review.defender)
+                return usage;
+            }
+          } else if (review.mode == CrowdReviewMode::release) {
+            if (!(fields >> word) || (word != "reserve" && word != "score"))
+              return usage;
+            review.reserve_released = word == "reserve";
+          }
+          action = review;
+        } else {
+          const auto node = fields >> word ? map.find_node(word) : std::nullopt;
+          if (!node)
+            return usage;
+          if (verb == "recruit")
+            action = CrowdRecruit{*card, *node};
+          else if (verb == "install") {
+            const auto count =
+                fields >> word ? parse_card_id(word) : std::optional<CardId>{0};
+            if (!count)
+              return usage;
+            action = CrowdInstall{*card, *node, *count};
+          } else if (verb == "battle") {
+            std::optional<Seat> defender;
+            if (fields >> word) {
+              defender = parse_seat_number(word, match.player_count());
+              if (!defender)
+                return usage;
+            }
+            action = CrowdBattle{*card, *node, defender};
+          } else {
+            return usage;
+          }
+        }
+      }
+      if (fields >> extra)
+        return usage;
+      status = submit(action);
+    }
   } else if (input.starts_with("setup-spacex ")) {
     const auto node = map.find_node(input.substr(13));
     if (!node)

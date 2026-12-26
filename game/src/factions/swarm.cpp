@@ -94,8 +94,9 @@ void MatchSession::Frame::start_swarm_init(Seat actor) {
     if (!swarm.overloads[node_index(node.id)])
       continue;
     cascade.push_back(node.id);
-    if (const auto module = take_host_module(node.id))
-      gain_swarm_module(actor, *module);
+    if (!tamper_protected(actor, node.id))
+      if (const auto module = take_host_module(node.id))
+        gain_swarm_module(actor, *module);
   }
   if (!cascade.empty())
     remove_enemy_node_pieces(actor, cascade, {}, true);

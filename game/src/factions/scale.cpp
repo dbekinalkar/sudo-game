@@ -106,7 +106,7 @@ void MatchSession::Frame::start_scale_sync() {
   const auto index = seat_index(state.active);
   for (const auto &printed : state.map.nodes) {
     auto &processes = state.board[node_index(printed.id)].processes[index];
-    if (processes < 4)
+    if (processes < 4 || tamper_protected(state.active, printed.id))
       continue;
     --processes;
     events.push_back({.kind = EventKind::scale_crowded,
@@ -289,7 +289,7 @@ MatchSession::Frame::run_scale_workflow(Seat actor,
     return CommandStatus::accepted;
   }
 
-  if (curate->samples.empty())
+  if (curate->samples.empty() || tamper_protected(actor, site))
     return CommandStatus::invalid_scale_action;
   for (std::size_t i = 0; i < curate->samples.size(); ++i) {
     const auto id = curate->samples[i];

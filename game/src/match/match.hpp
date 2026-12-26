@@ -143,7 +143,8 @@ enum class Casualty {
   overload,
   first_sample,
   last_sample = first_sample + scale_sample_count - 1,
-  station
+  station,
+  endpoint
 };
 struct WormTerminate {
   std::optional<Casualty> target;
@@ -363,6 +364,15 @@ using ScaleAction =
                  ScaleCurate, ScaleSchedule, ScaleShiftTask, ScaleWorkflowMove,
                  ScaleReturnSample>;
 
+struct CrowdMove {
+  CardId card;
+  MoveProcesses move;
+};
+
+using CrowdAction =
+    std::variant<CrowdRecruit, CrowdInstall, CrowdBattle, CrowdMove,
+                 CrowdReview, CrowdSecure, CrowdReleaseReserves>;
+
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
     CompileModule, SetupCommand, March, RunAsAdministrator, BuildService,
@@ -381,7 +391,8 @@ using Command = std::variant<
     DraftFaction, TargetedAction, AwsAction, ChooseAwsOutage, UseAwsService,
     BuyAttService, AttAction, BotnetAction, ProbeBotnet, SwarmAction,
     SwarmCompile, ScaleAction, SpaceXAction, OpenStarLink,
-    DrawFromConstellation, SpectrumAllocation, OrbitalSyncCompile>;
+    DrawFromConstellation, SpectrumAllocation, OrbitalSyncCompile, CrowdAction,
+    CrowdException, CrowdRespondException, ChooseDefenseSupport>;
 
 enum class ActionSuit { compute, storage, network, root, orbital };
 constexpr std::array<std::string_view, 5> action_suits{
@@ -486,6 +497,9 @@ enum class CommandStatus {
   invalid_swarm_action,
   invalid_scale_action,
   invalid_spacex_action,
+  invalid_crowd_action,
+  crowd_response_required,
+  defense_support_required,
   spacex_choice_required,
   scale_bounty_required,
   swarm_choice_required,
@@ -504,6 +518,7 @@ struct BattlePrompt {
   bool swarm_fault_offered = false;
   bool swarm_hardening_used = false;
   bool scale_redundancy_used = false;
+  std::optional<NodeId> evict_to;
 
   Seat responder() const {
     return window == BattleWindow::defender_interrupt ? defender : attacker;
@@ -652,6 +667,12 @@ enum class EventKind {
   orbit_disrupted,
   orbit_drawn,
   orbit_spectrum,
+  crowd_revealed,
+  crowd_endpoint,
+  crowd_reserves,
+  crowd_audit,
+  crowd_evicted,
+  crowd_support_losses,
   service_built,
   license_issued,
   init_licenses_placed,
@@ -827,6 +848,8 @@ struct PlayerView {
   std::optional<SwarmView> swarm;
   std::optional<ScaleView> scale;
   std::optional<SpaceXView> spacex;
+  std::optional<CrowdStrikeView> crowdstrike;
+  std::optional<DefenseSupportPrompt> defense_support;
   std::vector<std::string_view> onboard_suits;
   std::optional<CardId> downlink_card;
   std::optional<Seat> swarm_fault_responder;
@@ -930,6 +953,8 @@ private:
     std::optional<InterruptContinuation> continuation;
     std::optional<CasualtyPrompt> prompt;
     std::optional<std::vector<std::size_t>> worm_modules;
+    std::optional<DefenseSupportPrompt> defense_support;
+    std::optional<ChooseDefenseSupport> support_losses;
   };
 
   struct BattleModifiers {
@@ -1067,6 +1092,7 @@ private:
     std::optional<SwarmView> swarm;
     std::optional<ScaleView> scale;
     std::optional<SpaceXView> spacex;
+    std::optional<CrowdStrikeView> crowdstrike;
     std::array<bool, max_seats> orbital_draw_preference{};
     std::vector<std::string_view> onboard_free_suits;
     std::array<bool, campus_node_count> onboard_used{};
@@ -1154,6 +1180,20 @@ private:
     void draw(Seat actor);
     void deal_starting_cards(std::size_t count);
     void begin_faction_draft();
+    void start_crowd_init();
+    void stand_down_endpoints(Seat actor);
+    bool advance_crowd_phase();
+    CommandStatus check_crowd_phase(const Command &command) const;
+    CommandStatus crowd_action(Seat actor, const CrowdAction &action);
+    CommandStatus apply_crowd_exception(Seat actor,
+                                        const CrowdException &action);
+    CommandStatus respond_crowd_exception(Seat actor,
+                                          const CrowdRespondException &action);
+    CommandStatus choose_defense_support(const ChooseDefenseSupport &action);
+    bool tamper_protected(Seat actor, NodeId node) const;
+    std::optional<Seat> crowd_intervention(const BattlePrompt &battle) const;
+    std::optional<Seat> crowd_worm_support(const BattlePrompt &battle) const;
+    void remove_endpoint(NodeId node, bool enemy);
     std::vector<Casualty> casualty_targets(NodeId node, Seat victim,
                                            bool include_adoption = true) const;
     void remove_ground_station(NodeId node, Seat remover, bool in_battle);
@@ -1427,6 +1467,7 @@ private:
     bool compilation_piece_at(Seat actor, NodeId node) const;
     void close_phase_offer();
     CommandStatus end_phase(bool abended = false, bool claimed = false);
+    bool before_turn_cleanup() const;
     CommandStatus check_phase(const Command &command) const;
     CommandStatus build(Seat actor, const BuildService &command);
     CommandStatus issue_license(Seat actor, const IssueLicense &command);

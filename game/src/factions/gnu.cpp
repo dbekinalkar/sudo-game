@@ -129,7 +129,10 @@ CommandStatus MatchSession::Frame::distribute(const Distribute &command) {
   const auto node = node_index(command.node);
   const auto placed =
       static_cast<std::size_t>(std::ranges::count(gnu.adopted, true));
-  if (node >= state.board.size() || gnu.adopted[node] || placed >= costs.size())
+  if (node >= state.board.size() || gnu.adopted[node] ||
+      placed >= costs.size() ||
+      botnet_lockout(state.standard->seat_for(Faction::gnu).value(),
+                     command.node))
     return CommandStatus::invalid_adoption;
   if (placed &&
       std::ranges::none_of(state.map.nodes, [&](const auto &candidate) {
@@ -214,7 +217,7 @@ CommandStatus
 MatchSession::Frame::gnu_sync_action(const GnuSyncAction &command) {
   const auto gnu_seat = state.standard->seat_for(Faction::gnu).value();
   const auto index = node_index(command.node);
-  if (index >= state.board.size())
+  if (index >= state.board.size() || botnet_lockout(gnu_seat, command.node))
     return CommandStatus::invalid_distribution;
   auto &node = state.board[index];
   if (command.kind == GnuSyncKind::recruit) {

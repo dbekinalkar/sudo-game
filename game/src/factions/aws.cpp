@@ -103,7 +103,7 @@ CommandStatus MatchSession::Frame::build_aws(Seat actor, const AwsBuild &build,
                                              bool any_suit) {
   auto &hand = state.hands[seat_index(actor)];
   const auto index = node_index(build.node);
-  if (index >= state.board.size() || !can_place_outside_hq(build.node) ||
+  if (index >= state.board.size() || !can_place_at(actor, build.node) ||
       !rules_at(actor, build.node) ||
       (build.center != AwsCenter::data && build.center != AwsCenter::billing))
     return CommandStatus::invalid_aws_action;
@@ -136,7 +136,8 @@ MatchSession::Frame::move_aws_cloud(Seat actor, const AwsCloudMove &movement) {
   auto &aws = *state.aws;
   const auto index = node_index(movement.node);
   if (index >= state.board.size() || !aws.gateways[index] ||
-      (!movement.toward_cloud && !can_place_outside_hq(movement.node)) ||
+      (movement.toward_cloud ? botnet_lockout(actor, movement.node)
+                             : !can_place_at(actor, movement.node)) ||
       !movement.processes)
     return CommandStatus::invalid_aws_action;
   auto &local = state.board[index].processes[seat_index(actor)];
@@ -353,7 +354,7 @@ CommandStatus MatchSession::Frame::aws_action(Seat actor,
   } else if (const auto *connect = std::get_if<AwsConnect>(&command)) {
     const auto index = node_index(connect->node);
     if (index >= state.board.size() || aws.gateways[index] ||
-        !can_place_outside_hq(connect->node) || !connect->processes ||
+        !can_place_at(actor, connect->node) || !connect->processes ||
         connect->processes > 4 || connect->processes > aws.cloud_processes)
       return CommandStatus::invalid_aws_action;
     if (std::ranges::find(hand, connect->card) == hand.end())

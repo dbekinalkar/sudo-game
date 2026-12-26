@@ -77,7 +77,7 @@ std::vector<NodeId> MatchSession::Frame::cold_start_nodes() const {
   std::vector<NodeId> choices;
   for (const auto &item : state.map.nodes) {
     const auto &node = state.board[node_index(item.id)];
-    if (!can_place_outside_hq(item.id) ||
+    if (!can_place_at(ibm, item.id) ||
         std::ranges::none_of(std::span(node.slots).first(item.expansion_slots),
                              [](const auto &slot) {
                                return std::holds_alternative<std::monostate>(
@@ -169,14 +169,14 @@ CommandStatus MatchSession::Frame::run_job(const RunIbmJob &command,
     auto &node = state.board[node_index(id)];
     switch (*column) {
     case JobColumn::recruit:
-      return can_place_outside_hq(id) && has_mainframe(node) &&
+      return can_place_at(ibm, id) && has_mainframe(node) &&
              available_processes(ibm) >= recruit_count;
     case JobColumn::battle:
       return std::ranges::any_of(
           state.turn_order.participating(),
           [&](Seat seat) { return can_start_battle(ibm, id, seat); });
     case JobColumn::build:
-      return mainframes > 0 && can_place_outside_hq(id) && rules_at(ibm, id) &&
+      return mainframes > 0 && can_place_at(ibm, id) && rules_at(ibm, id) &&
              !has_mainframe(node) &&
              std::ranges::any_of(
                  usable_slots(node, id, state.map), [](const auto &slot) {

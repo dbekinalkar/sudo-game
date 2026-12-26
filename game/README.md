@@ -116,6 +116,12 @@ In interactive setup, use `factions aws virus` and `start`, then place AWS with 
 
 Use `view` for the public Catalog. The commands panel lists enabled services and their arguments. For example, use `aws-service 1 build NODE CARD_ID data` for CloudFormation. Use `aws-enable SERVICE_INDEX CARD_ID ...` in Enable. In Sync, compile through Data and Billing Centers before entering `end` to draw.
 
+### Botnet playtest
+
+Choose `factions botnet aws` in the interactive lobby. Standard setup uses `setup-botnet COMPUTE_NODE STORAGE_NODE NETWORK_NODE`. In an Advanced draft, add `HOMELAND PAYLOAD` for the face-down starting token.
+
+Use `botnet plant NODE ddos|lockout|blackmail|phishing` and `botnet swap NODE NODE` in Run. Advance through Init with `end` to compile, flip eligible Payloads with `botnet flip NODE`, and recruit with `botnet recruit CARD_ID`. For a Root payment, add the ordinary suit name. During Sync, enter `botnet overtime` to exchange the draw for one Run action. Other factions can use `probe NODE PAYLOAD CARD_ID` while they have pieces at a hidden Payload's node.
+
 ### Maps
 
 Campus is the default. Prefix the play or server mode with `--map backbone` to use Backbone, for example `sudo_game --map backbone tui 42`. Enter numbered nodes on Backbone, such as `setup-microsoft 1 5 1 10` and `setup-ibm 3 compiler`. The seed fixes the four markers of each suit and the match record stores the map choice. Switchboard has a Shuttle. Use `shuttle FROM TO COUNT` to carry it on a move. On Firewall, use `open-link FROM TO CARD_ID` once during Run and score at Sync when you rule Relay. Partition keeps its Barrier and Bridge as separate movement links. For Outage, optionally select covered sites with `--map outage --outage 10 6 12`. The three choices are `10|11`, `6|8`, and `12|13`.

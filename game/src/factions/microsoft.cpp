@@ -13,12 +13,15 @@ std::size_t count_service(const NodeState &node, ServiceType type) {
   });
 }
 
+template <typename CanPlace>
 std::optional<std::array<std::size_t, campus_node_count>>
 placement_plan(const CampusBoard &board, ServiceType service,
-               std::size_t reserve, const std::vector<NodeId> &chosen) {
+               std::size_t reserve, const std::vector<NodeId> &chosen,
+               CanPlace can_place) {
   std::array<std::size_t, campus_node_count> capacity{};
   for (std::size_t index = 0; index < board.size(); ++index) {
-    capacity[index] = count_service(board[index], service);
+    if (can_place(static_cast<NodeId>(index)))
+      capacity[index] = count_service(board[index], service);
   }
   const auto total =
       std::accumulate(capacity.begin(), capacity.end(), std::size_t{});
@@ -86,7 +89,8 @@ CommandStatus MatchSession::Frame::build(Seat actor,
   auto &node = state.board[index];
   auto &pieces = standard.service_tracks[type];
   const auto quote = microsoft_build_quote(command.service, pieces);
-  if (!quote || !rules_at(actor, command.node))
+  if (!quote || !can_place_at(actor, command.node) ||
+      !rules_at(actor, command.node))
     return CommandStatus::invalid_build;
 
   const auto slots =
@@ -128,7 +132,7 @@ CommandStatus MatchSession::Frame::issue_license(Seat actor,
                                                  const IssueLicense &command) {
   auto &standard = *state.standard;
   const auto index = node_index(command.node);
-  if (index >= state.board.size() || standard.license_supply == 0 ||
+  if (!can_place_at(actor, command.node) || standard.license_supply == 0 ||
       count_service(state.board[index], ServiceType::license_generator) == 0)
     return CommandStatus::invalid_license;
 
@@ -156,8 +160,9 @@ CommandStatus MatchSession::Frame::roll_out(Seat actor,
                                             const RollOut &command) {
   if (state.turn->rolled_out)
     return CommandStatus::invalid_roll_out;
-  const auto plan = placement_plan(state.board, ServiceType::deployment_server,
-                                   available_processes(actor), command.nodes);
+  const auto plan = placement_plan(
+      state.board, ServiceType::deployment_server, available_processes(actor),
+      command.nodes, [&](NodeId node) { return can_place_at(actor, node); });
   if (!plan)
     return CommandStatus::invalid_roll_out;
   for (std::size_t index = 0; index < plan->size(); ++index) {
@@ -177,8 +182,11 @@ CommandStatus MatchSession::Frame::roll_out(Seat actor,
 bool MatchSession::Frame::place_init_licenses(
     const PlaceInitLicenses &command) {
   auto &standard = *state.standard;
-  const auto plan = placement_plan(state.board, ServiceType::license_generator,
-                                   standard.license_supply, command.nodes);
+  const auto plan =
+      placement_plan(state.board, ServiceType::license_generator,
+                     standard.license_supply, command.nodes, [&](NodeId node) {
+                       return can_place_at(state.active, node);
+                     });
   if (!plan)
     return false;
   for (std::size_t index = 0; index < plan->size(); ++index) {
@@ -204,7 +212,8 @@ bool MatchSession::Frame::queue_restore(
                              ? state.standard->seat_for(Faction::microsoft)
                              : std::nullopt;
   if (!state.faction_actions || state.winner || count == 0 ||
-      !state.standard->microsoft || state.standard->headquarters_destroyed) {
+      !state.standard->microsoft || state.standard->headquarters_destroyed ||
+      botnet_lockout(*microsoft, state.standard->microsoft->headquarters)) {
     if (!was_replaced && microsoft)
       collect_crash_dump(*microsoft, count);
     return false;

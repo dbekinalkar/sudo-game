@@ -159,6 +159,9 @@ CommandStatus MatchSession::Frame::move_worm(const WormMove &command) {
     return CommandStatus::move_requires_link;
   if (command.hop) {
     view.hopped = true;
+  } else if (const auto *origin = std::get_if<NodeId>(&*view.pawn);
+             origin && botnet_lockout(worm_seat, *origin)) {
+    return CommandStatus::locked_out;
   } else if (!std::holds_alternative<NodeId>(command.to) ||
              !exhaust_worm(M::network_interface)) {
     return CommandStatus::invalid_worm_action;

@@ -63,7 +63,8 @@ constexpr std::uint32_t deck_target_record_version = 50;
 constexpr std::uint32_t landmark_relocation_record_version = 51;
 constexpr std::uint32_t aws_record_version = 52;
 constexpr std::uint32_t att_record_version = 53;
-constexpr std::uint32_t record_version = att_record_version;
+constexpr std::uint32_t botnet_record_version = 54;
+constexpr std::uint32_t record_version = botnet_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 
@@ -175,6 +176,8 @@ CommandStatus MatchSession::Frame::validate_move(Seat actor,
       node_index(command.from) >= state.board.size() ||
       node_index(command.to) >= state.board.size())
     return CommandStatus::move_requires_link;
+  if (botnet_lockout(actor, command.from))
+    return CommandStatus::locked_out;
   const bool linked = command.shuttle
                           ? !state.used_shuttle &&
                                 state.map.shuttle == command.from &&
@@ -218,6 +221,7 @@ CommandStatus MatchSession::Frame::validate_move(Seat actor,
       (command.shuttle &&
        state.record_version >= landmark_relocation_record_version) ||
       (rule == MovementRule::normal && !long_lines &&
+       state.faction_for(actor) != Faction::botnet &&
        !has_effect(actor, Effect::privilege_escalation));
   if (must_rule && !rules_at(actor, command.from) &&
       !rules_at(actor, command.to)) {
@@ -275,7 +279,7 @@ MatchSession::Frame::battle_defender(Seat actor, NodeId node,
         (faction == Faction::microsoft && state.manual_casualties) ||
         (faction == Faction::gnu && state.gnu_copyleft) ||
         faction == Faction::worm || faction == Faction::aws ||
-        faction == Faction::att;
+        faction == Faction::att || faction == Faction::botnet;
     if (!state.board[index].occupied_by(seat) &&
         !(tokens_targetable && faction_present(seat, node)))
       continue;
@@ -382,9 +386,15 @@ void MatchSession::Frame::resolve_rolled_battle(
       (modifiers.firewall[defender_index] ? 0 : std::min(rolls[0], attacker)) +
       (defender == 0) + strike + modifiers.brute_force +
       modifiers.extra_hits[attacker_index];
+  const auto &payload = state.botnet
+                            ? state.botnet->payloads[node_index(prompt.node)]
+                            : std::optional<BotnetToken>{};
+  const bool backdoor = state.faction_for(prompt.defender) == Faction::botnet &&
+                        payload && !payload->face_up;
   const auto defend_hits =
       (modifiers.firewall[attacker_index] ? 0 : std::min(rolls[1], defender)) +
-      modifiers.intrusion_prevention + modifiers.extra_hits[defender_index];
+      modifiers.intrusion_prevention + modifiers.extra_hits[defender_index] +
+      backdoor;
   if (state.manual_casualties) {
     SeatCounts hits{};
     hits[seat_index(prompt.attacker)] = defend_hits;
@@ -626,6 +636,8 @@ bool MatchSession::Frame::compilation_piece_at(Seat actor, NodeId node) const {
     return false;
   if (state.faction_for(actor) == Faction::gnu && state.gnu)
     return state.gnu->adopted[index];
+  if (state.faction_for(actor) == Faction::botnet && state.botnet)
+    return state.botnet->payloads[index].has_value();
   return std::ranges::any_of(state.board[index].slots, [&](const auto &slot) {
     const auto *service = std::get_if<Service>(&slot);
     return service && service->owner == actor &&
@@ -649,6 +661,10 @@ bool MatchSession::Frame::rules_at(Seat actor, NodeId node) const {
 
 void MatchSession::Frame::finish_init_start() {
   const auto faction = state.faction_for(state.active);
+  if (faction == Faction::botnet) {
+    start_botnet_turn();
+    return;
+  }
   if (faction == Faction::att) {
     start_att_turn(state.active);
     return;
@@ -766,6 +782,22 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
       std::holds_alternative<UseLandmark>(command))
     return turn.phase == Phase::run ? CommandStatus::accepted
                                     : CommandStatus::wrong_phase;
+  if (std::holds_alternative<ProbeBotnet>(command)) {
+    const auto &turn = *state.turn;
+    const auto faction = state.faction_for(state.active);
+    const bool before_cleanup =
+        turn.phase != Phase::sync ||
+        (faction == Faction::aws && !state.aws->sync_drew) ||
+        (faction == Faction::gnu && !state.gnu->sync_drew) ||
+        (faction == Faction::virus && !state.virus->sync_drew);
+    return state.botnet && faction != Faction::botnet && before_cleanup
+               ? CommandStatus::accepted
+               : CommandStatus::wrong_phase;
+  }
+  if (state.faction_for(state.active) == Faction::botnet)
+    return check_botnet_phase(command);
+  if (std::holds_alternative<BotnetAction>(command))
+    return CommandStatus::wrong_phase;
   if (state.faction_for(state.active) == Faction::att) {
     if (std::holds_alternative<AttAction>(command))
       return CommandStatus::accepted;
@@ -921,6 +953,21 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
       return CommandStatus::accepted;
     }
   }
+  if (state.faction_for(state.active) == Faction::botnet) {
+    auto &botnet = *state.botnet;
+    if (turn.phase == Phase::init && botnet.init != BotnetInitStep::recruit) {
+      botnet.init = botnet.init == BotnetInitStep::compile
+                        ? BotnetInitStep::flip
+                        : BotnetInitStep::recruit;
+      return CommandStatus::accepted;
+    }
+    if (turn.phase == Phase::sync && !botnet.sync_resolved) {
+      botnet.sync_resolved = true;
+      if (!botnet.overtime)
+        draw_botnet_hand(state.active);
+      return CommandStatus::accepted;
+    }
+  }
   if (turn.phase == Phase::sync) {
     if (state.virus && state.faction_for(state.active) == Faction::virus &&
         !state.virus->sync_drew) {
@@ -976,6 +1023,8 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
     return CommandStatus::accepted;
   }
   turn.phase = Phase::sync;
+  if (state.faction_for(state.active) == Faction::botnet)
+    turn.actions_spent = 0;
   events.push_back({.kind = EventKind::phase_started,
                     .actor = state.active,
                     .card = {},
@@ -992,6 +1041,7 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
   else if (state.faction_for(state.active) != Faction::virus &&
            state.faction_for(state.active) != Faction::aws &&
            state.faction_for(state.active) != Faction::att &&
+           state.faction_for(state.active) != Faction::botnet &&
            (!state.gnu_distributions ||
             state.faction_for(state.active) != Faction::gnu))
     finish_sync_start();
@@ -1036,7 +1086,8 @@ void MatchSession::Frame::close_phase_offer() {
 void MatchSession::Frame::finish_sync_start() {
   const auto &tracks = state.standard->service_tracks;
   std::size_t draws = 1;
-  if (state.faction_for(state.active) == Faction::att)
+  if (state.faction_for(state.active) == Faction::att ||
+      state.faction_for(state.active) == Faction::botnet)
     return;
   if (state.faction_for(state.active) == Faction::aws) {
     draws += aws_centers(state.active, ServiceType::billing_center);
@@ -1265,10 +1316,19 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
 
   std::vector<Service *> selected;
   std::vector<NodeId> adoptions;
+  std::vector<BotnetToken *> payloads;
   const bool gnu = state.gnu && state.faction_for(actor) == Faction::gnu;
   const bool worm = state.worm && state.faction_for(actor) == Faction::worm;
   const bool virus = state.virus && state.faction_for(actor) == Faction::virus;
   for (const auto node : command.nodes) {
+    if (state.faction_for(actor) == Faction::botnet) {
+      auto &payload = state.botnet->payloads[node_index(node)];
+      if (!payload || payload->activated ||
+          std::ranges::find(payloads, &*payload) != payloads.end())
+        return CommandStatus::invalid_compilation_pieces;
+      payloads.push_back(&*payload);
+      continue;
+    }
     if (worm) {
       if (!worm_at(node) || !exhaust_worm(Module::compiler))
         return CommandStatus::invalid_compilation_pieces;
@@ -1307,6 +1367,8 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   }
   for (const auto node : adoptions)
     state.gnu->activated[node_index(node)] = true;
+  for (auto *payload : payloads)
+    payload->activated = true;
   if (!recipe) {
     const auto id = *card;
     events.push_back(
@@ -1647,6 +1709,9 @@ void MatchSession::Frame::initialize_faction(Faction faction) {
   case Faction::virus:
     state.virus.emplace();
     break;
+  case Faction::botnet:
+    state.botnet.emplace();
+    break;
   case Faction::att:
     state.att.emplace();
     break;
@@ -1759,6 +1824,8 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       {},
   };
   view.aws = state.aws;
+  if (state.botnet)
+    view.botnet = frames_[cursor_].view_botnet(viewer);
   if (state.att) {
     view.att = AttView{*state.att, {}};
     const auto carrier = state.standard->seat_for(Faction::att).value();
@@ -1814,7 +1881,10 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
   std::vector<LogEntry> log;
   for (std::size_t index = 0; index <= cursor_; ++index) {
     for (const auto &event : frames_[index].events) {
-      if (event.kind == EventKind::private_card && event.card_viewer != viewer)
+      if ((event.kind == EventKind::private_card &&
+           event.card_viewer != viewer) ||
+          (event.kind == EventKind::botnet_card_shown &&
+           event.card_viewer != viewer && event.affected_seat != viewer))
         continue;
       LogEntry entry{event.kind,
                      event.actor,
@@ -1839,6 +1909,9 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
                      event.affected_seat,
                      index,
                      event.payment_sites};
+      if (entry.setup && event.actor != viewer)
+        if (auto *setup = std::get_if<BotnetSetup>(&*entry.setup))
+          setup->payload.reset();
       if (event.card && (!event.card_viewer || event.card_viewer == viewer ||
                          event.affected_seat == viewer)) {
         entry.card = card_by_id(*event.card).face;
@@ -2219,6 +2292,12 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       if (state.draft)
         state.virus->samples = 2;
     }
+    if (const auto *botnet = std::get_if<BotnetSetup>(setup);
+        botnet && botnet->homeland) {
+      state.botnet->payloads[node_index(*botnet->homeland)] =
+          BotnetToken{*botnet->payload};
+      --state.botnet->supply[static_cast<std::size_t>(*botnet->payload)];
+    }
     if (const auto *att_setup = std::get_if<AttSetup>(setup)) {
       state.att->prices = att_setup->prices;
       state.att->payments[seat_index(actor)] = 3;
@@ -2254,6 +2333,14 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return status;
   } else if (open_link) {
     const auto status = next.open_link(actor, *open_link);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (const auto *probe = std::get_if<ProbeBotnet>(&action)) {
+    const auto status = next.probe_botnet(actor, *probe);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (const auto *botnet = std::get_if<BotnetAction>(&action)) {
+    const auto status = next.botnet_action(actor, *botnet);
     if (status != CommandStatus::accepted)
       return status;
   } else if (const auto *purchase = std::get_if<BuyAttService>(&action)) {
@@ -2610,6 +2697,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != deck_target_record_version &&
        record.version != landmark_relocation_record_version &&
        record.version != aws_record_version &&
+       record.version != att_record_version &&
        record.version != record_version) ||
       (record.factions && (record.version < roster_record_version ||
                            record.mode != MatchMode::standard ||
@@ -2662,6 +2750,13 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
                                 record.factions->end()) ||
         (record.draft &&
          std::ranges::find(record.draft->eligible, Faction::att) !=
+             record.draft->eligible.end()))) ||
+      (record.version < botnet_record_version &&
+       ((record.factions &&
+         std::ranges::find(*record.factions, Faction::botnet) !=
+             record.factions->end()) ||
+        (record.draft &&
+         std::ranges::find(record.draft->eligible, Faction::botnet) !=
              record.draft->eligible.end()))) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;

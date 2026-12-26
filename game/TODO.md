@@ -115,7 +115,7 @@ Enable these factions after the shared rules and four-player milestone. Use the 
 
 - [x] **AWS.** Implement Private Cloud, Gateways, Data Centers, Billing Centers, Quotas, and the nine Managed Services. Verify deployment and service outages. [AWS rules](../design/game/LAW.md#law-562)
 - [x] **AT&T.** Implement the public hand, Credits, Exchanges, Payments and Balance, and Data, Transit, and Lease. Verify control and piece ownership when other seats buy services. [AT&T rules](../design/game/LAW.md#law-519)
-- [ ] **Botnet.** Implement the human-played faction with eight live Payloads. Verify hidden Payload types, Probe's targeted disclosure, and DDoS, Lockout, Blackmail, and Phishing. [Botnet rules](../design/game/LAW.md#law-602)
+- [x] **Botnet.** Implement the human-played faction with eight live Payloads. Verify hidden Payload types, Probe's targeted disclosure, and DDoS, Lockout, Blackmail, and Phishing. [Botnet rules](../design/game/LAW.md#law-602)
 - [ ] **AI Swarm.** Implement the Orchestrator, GPU Clusters, Model Rack, Objectives, Loot, and seeded Overload rolls. Verify the choice to keep or score compiled modules. [AI Swarm rules](../design/game/LAW.md#law-485)
 - [ ] **Scale AI.** Implement Workflow and Starter Tasks, two-sided Labeling Centers, and Data Samples from extraction through Training Sets. Verify public sample type, private value, and compound Workflow actions. [Scale AI rules](../design/game/LAW.md#law-652)
 - [ ] **SpaceX.** Implement StarLink and StarShield, the Orbital suit, the 14 Orbital cards, and Constellation draw and discard routing. Verify Virus Log routing and changes to control, card matching, and compilation eligibility. [SpaceX rules](../design/game/LAW.md#law-1972)

@@ -272,7 +272,7 @@ CommandStatus MatchSession::Frame::att_action(Seat actor,
     const auto index = seat_index(recruit->payment);
     if (index >= state.turn_order.count || !carrier.balance[index] ||
         !att_touches_backbone(state.map, recruit->node) ||
-        !can_place_outside_hq(recruit->node))
+        !can_place_at(actor, recruit->node))
       return CommandStatus::invalid_att_action;
     --carrier.balance[index];
     if (!available_processes(actor))
@@ -287,7 +287,7 @@ CommandStatus MatchSession::Frame::att_action(Seat actor,
   if (const auto *exchange = std::get_if<OpenAttExchange>(&command)) {
     const auto index = node_index(exchange->node);
     if (index >= state.board.size() || carrier.exchanges[index] ||
-        !can_place_outside_hq(exchange->node))
+        !can_place_at(actor, exchange->node))
       return CommandStatus::invalid_att_action;
     const auto controller = ruler_at(exchange->node);
     if (!controller || carrier.balance[seat_index(*controller)] < 2)

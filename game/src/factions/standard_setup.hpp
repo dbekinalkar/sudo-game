@@ -2,6 +2,7 @@
 
 #include "att.hpp"
 #include "aws.hpp"
+#include "botnet.hpp"
 #include "maps/campus.hpp"
 #include "virus.hpp"
 #include "worm.hpp"
@@ -15,7 +16,17 @@ enum class MatchMode {
   microsoft_worm,
   microsoft_virus
 };
-enum class Faction { microsoft, ibm, gnu, worm, virus, aws, att, count };
+enum class Faction {
+  microsoft,
+  ibm,
+  gnu,
+  worm,
+  virus,
+  aws,
+  att,
+  botnet,
+  count
+};
 
 using FactionRoster = SeatArray<std::optional<Faction>>;
 FactionRoster legacy_roster(MatchMode mode);
@@ -44,7 +55,7 @@ struct GnuSetup {
 };
 
 using SetupCommand = std::variant<MicrosoftSetup, IbmSetup, GnuSetup, WormSetup,
-                                  VirusSetup, AwsSetup, AttSetup>;
+                                  VirusSetup, AwsSetup, AttSetup, BotnetSetup>;
 
 struct StandardSetup {
   std::optional<Seat> waiting;
@@ -56,6 +67,7 @@ struct StandardSetup {
   std::optional<VirusSetup> virus;
   std::optional<NodeId> aws_home;
   bool att = false;
+  bool botnet = false;
   std::array<std::size_t, 4> service_tracks{};
   std::array<JobColumn, 2> system_jobs{};
   std::size_t license_supply = 8;
@@ -74,6 +86,8 @@ struct StandardSetup {
   void set_operator(IbmOperator system_operator);
 
 private:
+  bool place_botnet(Seat actor, const BotnetSetup &setup, CampusBoard &board,
+                    const BoardMap &map, bool advanced);
   bool place_att(Seat actor, const AttSetup &setup, CampusBoard &board,
                  const BoardMap &map);
   static bool place_service(CampusBoard &board, NodeId node, Service service,

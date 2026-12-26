@@ -1266,7 +1266,7 @@ export function createMatchScreen(root, submit, requestChoices) {
       view.ibm &&
       view.players[view.active - 1].faction === "IBM" &&
       view.phase === "Run";
-    let content;
+    let content, drawBoard;
     let boardView = view;
     main.classList.toggle("reduce-map-motion", feedback.reduced());
     if (tab === "Board") {
@@ -1304,6 +1304,7 @@ export function createMatchScreen(root, submit, requestChoices) {
           focus("#board-mode");
         },
         observe: (target, draw) => {
+          drawBoard = draw;
           boardObserver = new ResizeObserver(draw);
           boardObserver.observe(target);
         },
@@ -1526,6 +1527,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         ),
       ),
     );
+    drawBoard?.();
     for (const player of view.players)
       main.style.setProperty(
         `--seat-${player.seat}`,

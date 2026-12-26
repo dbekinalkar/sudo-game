@@ -836,21 +836,64 @@ async function denseMaps() {
       viewport: { width, height },
     });
     try {
+      await context.addInitScript(() => {
+        const observer = new MutationObserver(() => {
+          const graph = document.querySelector(".network-map");
+          if (!graph) return;
+          const area = graph.getBoundingClientRect();
+          for (const node of graph.querySelectorAll(".clearing")) {
+            const box = node.getBoundingClientRect();
+            if (
+              box.left < area.left + 7 ||
+              box.right > area.right - 7 ||
+              box.top < area.top + 7 ||
+              box.bottom > area.bottom - 7
+            ) {
+              window.clippedClearingOnRender ??= {
+                node: node.dataset.node,
+                margins: [
+                  box.left - area.left,
+                  area.right - box.right,
+                  box.top - area.top,
+                  area.bottom - box.bottom,
+                ],
+                sized: node.style.getPropertyValue("--edge-y"),
+              };
+            }
+          }
+        });
+        window.addEventListener("DOMContentLoaded", () =>
+          observer.observe(document.getElementById("app"), {
+            childList: true,
+            subtree: true,
+          }),
+        );
+      });
       const page = await attach(context, 1, false, (view) => {
-        if (map === "campus")
-          Object.assign(view.nodes[0], {
-            processes: [3, 2, 4, 1],
+        if (map === "campus") {
+          const edge = view.nodes.find((node) => node.id === "B4");
+          Object.assign(edge, {
+            processes: [31, 19, 12, 23],
             ruler: 3,
+            headquarters: true,
             slots: [
               { name: "Mainframe", owner: 2 },
-              { name: "License Generator", owner: 1 },
-              null,
+              { name: "Deployment Server", owner: 1 },
+              { name: "Infected Host", owner: 4 },
             ],
             landmarks: ["Compute Hub"],
           });
+        }
         return view;
       });
       assert.equal(await page.locator(".network-map .clearing").count(), 12);
+      assert.equal(
+        await page.evaluate(() =>
+          JSON.stringify(window.clippedClearingOnRender ?? null),
+        ),
+        "null",
+        `${map} ${width}×${height} clipping`,
+      );
       const board = await page.locator(".board-workspace").boundingBox();
       assert(
         board.y + board.height <= page.viewportSize().height,
@@ -903,9 +946,9 @@ async function denseMaps() {
       }, routes);
       assert.deepEqual(crossing, [], `${map} route clearance`);
       if (map === "campus") {
-        const crowded = page.locator('[data-node="A1"]');
+        const crowded = page.locator('[data-node="B4"]');
         assert.equal(await crowded.locator(".piece-mark").count(), 4);
-        assert.equal(await crowded.locator(".service-mark").count(), 2);
+        assert.equal(await crowded.locator(".service-mark").count(), 3);
         assert(await crowded.getByTitle("Compute Hub").isVisible());
       }
       if (map === "outage")

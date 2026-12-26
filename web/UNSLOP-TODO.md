@@ -42,4 +42,5 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 
 ## Crowded clearing on an incoming update
 
-- [ ] **An edge clearing can clip before the map finishes laying out.** Campus, Base, Standard, Virus Replicate in turn 12 at revision 94. Microsoft’s observer at 1280×800 saw a clearing or its ring extend beyond the canvas during the incoming render. The fallback position is applied before the actual clearing height is measured. Fit the clearing and draw connections as soon as the new board is mounted, before it reaches the screen.
+- [x] **An edge clearing can clip before the map finishes laying out.** Campus, Base, Standard, Virus Replicate in turn 12 at revision 94. Microsoft’s observer at 1280×800 saw a clearing or its ring extend beyond the canvas during the incoming render. The fallback position is applied before the actual clearing height is measured. Fit the clearing and draw connections as soon as the new board is mounted, before it reaches the screen.
+- **Retest** The desktop map suite observes the DOM as each graph appears and checks the space around every clearing. A crowded B4 fixture includes four factions, three services, a landmark, and HQ. The first render and the settled board passed at all three desktop sizes.

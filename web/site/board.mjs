@@ -314,7 +314,6 @@ export function mapPanel(view, selected, options, mode, callbacks) {
           );
       }
     }
-    requestAnimationFrame(() => draw(canvas, view, layout));
     callbacks.observe(graph, () => draw(canvas, view, layout));
   }
   for (const site of view.nodes)

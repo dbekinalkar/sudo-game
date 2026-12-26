@@ -61,12 +61,13 @@ constexpr std::uint32_t draft_record_version = 48;
 constexpr std::uint32_t faction_target_record_version = 49;
 constexpr std::uint32_t deck_target_record_version = 50;
 constexpr std::uint32_t landmark_relocation_record_version = 51;
-constexpr std::uint32_t record_version = landmark_relocation_record_version;
+constexpr std::uint32_t aws_record_version = 52;
+constexpr std::uint32_t record_version = aws_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 
 std::size_t roster_size(const FactionRoster &roster) {
-  std::array<bool, 5> used{};
+  std::array<bool, static_cast<std::size_t>(Faction::count)> used{};
   std::size_t count = 0;
   for (const auto faction : roster) {
     if (!faction)
@@ -102,7 +103,8 @@ Losses apply_hits(NodeState &node, Seat target, std::size_t hits,
     const auto *service = std::get_if<Service>(&slot);
     if (losses.processes + losses.services < hits && service &&
         service->owner == target) {
-      if (tracks)
+      if (tracks && static_cast<std::size_t>(service->type) <
+                        tracks->service_tracks.size())
         ++tracks->service_tracks[static_cast<std::size_t>(service->type)];
       slot = std::monostate{};
       ++losses.services;
@@ -261,7 +263,7 @@ MatchSession::Frame::battle_defender(Seat actor, NodeId node,
     const bool tokens_targetable =
         (faction == Faction::microsoft && state.manual_casualties) ||
         (faction == Faction::gnu && state.gnu_copyleft) ||
-        faction == Faction::worm;
+        faction == Faction::worm || faction == Faction::aws;
     if (!state.board[index].occupied_by(seat) &&
         !(tokens_targetable && faction_present(seat, node)))
       continue;
@@ -602,6 +604,8 @@ bool MatchSession::Frame::compilation_piece_at(Seat actor, NodeId node) const {
     return service && service->owner == actor &&
            (service->type == ServiceType::build_server ||
             service->type == ServiceType::mainframe ||
+            service->type == ServiceType::data_center ||
+            service->type == ServiceType::billing_center ||
             (service->type == ServiceType::infected_host &&
              state.map.node(node).suit ==
                  virus_suit_name(state.virus->target)));
@@ -618,6 +622,13 @@ bool MatchSession::Frame::rules_at(Seat actor, NodeId node) const {
 
 void MatchSession::Frame::finish_init_start() {
   const auto faction = state.faction_for(state.active);
+  if (faction == Faction::aws) {
+    constexpr std::array recruitment{1U, 2U, 4U, 6U};
+    recruit_aws_cloud(
+        state.active,
+        recruitment[aws_centers(state.active, ServiceType::data_center)]);
+    return;
+  }
   if (faction != Faction::microsoft) {
     if (faction == Faction::virus) {
       start_virus_init();
@@ -717,6 +728,34 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
       std::holds_alternative<UseLandmark>(command))
     return turn.phase == Phase::run ? CommandStatus::accepted
                                     : CommandStatus::wrong_phase;
+  if (state.faction_for(state.active) == Faction::aws) {
+    if (turn.phase == Phase::sync) {
+      if (std::holds_alternative<CompileModule>(command))
+        return state.aws->sync_drew ? CommandStatus::wrong_phase
+                                    : CommandStatus::accepted;
+      if (std::holds_alternative<DiscardCard>(command))
+        return state.aws->sync_drew &&
+                       state.hands[seat_index(state.active)].size() > hand_limit
+                   ? CommandStatus::accepted
+                   : CommandStatus::wrong_phase;
+      return CommandStatus::wrong_phase;
+    }
+    if (turn.phase != Phase::run)
+      return CommandStatus::wrong_phase;
+    if (std::holds_alternative<AwsAction>(command) ||
+        std::holds_alternative<UseAwsService>(command))
+      return CommandStatus::accepted;
+    if (state.aws->step != AwsRunStep::console ||
+        (!std::holds_alternative<MoveProcesses>(command) &&
+         !std::holds_alternative<StartBattle>(command) &&
+         !std::holds_alternative<StartTargetedBattle>(command)))
+      return CommandStatus::wrong_phase;
+    return turn.actions_spent < turn.action_limit ? CommandStatus::accepted
+                                                  : CommandStatus::action_limit;
+  }
+  if (std::holds_alternative<AwsAction>(command) ||
+      std::holds_alternative<UseAwsService>(command))
+    return CommandStatus::wrong_phase;
   if (state.gnu && state.faction_for(state.active) == Faction::gnu)
     return check_gnu_phase(command);
   if (state.worm && state.faction_for(state.active) == Faction::worm)
@@ -813,6 +852,21 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
         return CommandStatus::run_job_required;
     }
   }
+  if (state.faction_for(state.active) == Faction::aws) {
+    auto &aws = *state.aws;
+    if (turn.phase == Phase::run && aws.step != AwsRunStep::enable) {
+      aws.step = aws.step == AwsRunStep::console ? AwsRunStep::services
+                                                 : AwsRunStep::enable;
+      turn.actions_spent = 0;
+      aws.follow_up.reset();
+      return CommandStatus::accepted;
+    }
+    if (turn.phase == Phase::sync && !aws.sync_drew) {
+      aws.sync_drew = true;
+      finish_sync_start();
+      return CommandStatus::accepted;
+    }
+  }
   if (turn.phase == Phase::sync) {
     if (state.virus && state.faction_for(state.active) == Faction::virus &&
         !state.virus->sync_drew) {
@@ -874,12 +928,15 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
                     .phase = turn.phase});
   if (state.virus && state.faction_for(state.active) == Faction::virus)
     return_virus_reveals();
+  if (state.faction_for(state.active) == Faction::aws)
+    return_aws_reveals(state.active);
   if (state.timed_effects &&
       has_effect(state.active, Effect::process_migration))
     turn.phase_offer = Effect::process_migration;
   else if (has_effect(state.active, Effect::free_trial))
     turn.phase_offer = Effect::free_trial;
   else if (state.faction_for(state.active) != Faction::virus &&
+           state.faction_for(state.active) != Faction::aws &&
            (!state.gnu_distributions ||
             state.faction_for(state.active) != Faction::gnu))
     finish_sync_start();
@@ -888,6 +945,13 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
 
 void MatchSession::Frame::start_run() {
   state.turn->phase = Phase::run;
+  if (state.faction_for(state.active) == Faction::aws) {
+    state.aws->step = AwsRunStep::console;
+    state.aws->used.fill(false);
+    state.aws->follow_up.reset();
+    state.aws->sync_drew = false;
+    state.turn->action_limit = 2;
+  }
   events.push_back({.kind = EventKind::phase_started,
                     .actor = state.active,
                     .card = {},
@@ -908,6 +972,7 @@ void MatchSession::Frame::close_phase_offer() {
     offer_init_effects();
   if (phase == Phase::sync &&
       state.faction_for(state.active) != Faction::virus &&
+      state.faction_for(state.active) != Faction::aws &&
       (!state.gnu_distributions ||
        state.faction_for(state.active) != Faction::gnu))
     finish_sync_start();
@@ -916,7 +981,9 @@ void MatchSession::Frame::close_phase_offer() {
 void MatchSession::Frame::finish_sync_start() {
   const auto &tracks = state.standard->service_tracks;
   std::size_t draws = 1;
-  if (state.faction_for(state.active) == Faction::virus && state.virus) {
+  if (state.faction_for(state.active) == Faction::aws) {
+    draws += aws_centers(state.active, ServiceType::billing_center);
+  } else if (state.faction_for(state.active) == Faction::virus && state.virus) {
     for (const auto hosts : virus_hosts())
       draws += hosts >= 2;
   } else if (state.faction_for(state.active) == Faction::worm && state.worm) {
@@ -1166,7 +1233,9 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
                                   state.map.node(node).suit ==
                                       virus_suit_name(state.virus->target)
                             : service->type == ServiceType::build_server ||
-                                  service->type == ServiceType::mainframe);
+                                  service->type == ServiceType::mainframe ||
+                                  service->type == ServiceType::data_center ||
+                                  service->type == ServiceType::billing_center);
       return eligible && service->owner == actor && !service->activated &&
              std::ranges::find(selected, service) == selected.end();
     });
@@ -1521,6 +1590,11 @@ void MatchSession::Frame::initialize_faction(Faction faction) {
   case Faction::virus:
     state.virus.emplace();
     break;
+  case Faction::aws:
+    state.aws.emplace();
+    break;
+  case Faction::count:
+    break;
   }
 }
 
@@ -1624,6 +1698,7 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       {},
       {},
   };
+  view.aws = state.aws;
   if (state.draft && state.draft->next_seat()) {
     const auto pool = state.draft->pool();
     view.draft = DraftView{*state.draft->next_seat(),
@@ -1834,6 +1909,7 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *copyleft = std::get_if<CopyleftResponse>(&action);
   const auto *trim_repo = std::get_if<TrimRepo>(&action);
   const auto *gnu_order = std::get_if<OrderGnuResponses>(&action);
+  const auto *aws_outage = std::get_if<ChooseAwsOutage>(&action);
   const auto gnu_responses = current.gnu_responses();
   const auto waiting =
       current.state.standard ? current.state.standard->waiting : std::nullopt;
@@ -1908,7 +1984,12 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *effects = aggressive ? &aggressive->effects
                                    : std::get_if<ChooseBattleEffects>(&action);
   const auto *effect_order = std::get_if<OrderBattleEffects>(&action);
-  if (landmark) {
+  if (current.state.aws && !current.state.aws->outage.empty()) {
+    if (!aws_outage || current.state.faction_for(actor) != Faction::aws)
+      return CommandStatus::aws_outage_required;
+  } else if (aws_outage) {
+    return CommandStatus::wrong_phase;
+  } else if (landmark) {
     if (actor != current.state.landmark_setup->placer)
       return CommandStatus::wrong_turn;
   } else if (waiting) {
@@ -2004,8 +2085,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (actor != current.state.active) {
     return CommandStatus::wrong_turn;
   }
-  if (current.state.turn && !gift && !storage_hub && !storage_order &&
-      !copyleft && !trim_repo && !gnu_order && !worm_damage &&
+  if (current.state.turn && !aws_outage && !gift && !storage_hub &&
+      !storage_order && !copyleft && !trim_repo && !gnu_order && !worm_damage &&
       !before_response && !retry && !current.state.orchestrating &&
       !current.state.batch_processing &&
       current.state.movement_effects.empty()) {
@@ -2071,6 +2152,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       if (state.draft)
         state.virus->samples = 2;
     }
+    if (const auto *aws_setup = std::get_if<AwsSetup>(setup))
+      state.aws->gateways[node_index(aws_setup->home)] = true;
     if (std::holds_alternative<GnuSetup>(*setup)) {
       for (int source = 0; source < 3; ++source)
         next.draw_source();
@@ -2100,6 +2183,20 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return status;
   } else if (open_link) {
     const auto status = next.open_link(actor, *open_link);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (aws_outage) {
+    const auto status = next.choose_aws_outage(actor, *aws_outage);
+    if (status != CommandStatus::accepted)
+      return status;
+    if (state.immediate_effect && !state.restore)
+      next.advance_immediate_effect();
+  } else if (const auto *service = std::get_if<UseAwsService>(&action)) {
+    const auto status = next.use_aws_service(actor, *service);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (const auto *aws = std::get_if<AwsAction>(&action)) {
+    const auto status = next.aws_action(actor, *aws);
     if (status != CommandStatus::accepted)
       return status;
   } else if (worm_action || virus_action) {
@@ -2432,6 +2529,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != draft_record_version &&
        record.version != faction_target_record_version &&
        record.version != deck_target_record_version &&
+       record.version != landmark_relocation_record_version &&
        record.version != record_version) ||
       (record.factions && (record.version < roster_record_version ||
                            record.mode != MatchMode::standard ||
@@ -2473,6 +2571,12 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
         !record.landmarks ||
         (record.map != MapKind::firewall &&
          record.map != MapKind::switchboard))) ||
+      (record.version < aws_record_version &&
+       ((record.factions && std::ranges::find(*record.factions, Faction::aws) !=
+                                record.factions->end()) ||
+        (record.draft &&
+         std::ranges::find(record.draft->eligible, Faction::aws) !=
+             record.draft->eligible.end()))) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;
   }

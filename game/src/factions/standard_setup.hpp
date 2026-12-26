@@ -1,5 +1,6 @@
 #pragma once
 
+#include "aws.hpp"
 #include "maps/campus.hpp"
 #include "virus.hpp"
 #include "worm.hpp"
@@ -13,13 +14,14 @@ enum class MatchMode {
   microsoft_worm,
   microsoft_virus
 };
-enum class Faction { microsoft, ibm, gnu, worm, virus };
+enum class Faction { microsoft, ibm, gnu, worm, virus, aws, count };
 
 using FactionRoster = SeatArray<std::optional<Faction>>;
 FactionRoster legacy_roster(MatchMode mode);
 std::string_view faction_name(Faction faction);
 std::optional<Faction> parse_faction(std::string_view name);
 std::size_t faction_reach(Faction faction);
+bool militant_faction(Faction faction);
 
 enum class IbmOperator { compiler, provisioning, strike, salvage };
 enum class JobColumn { recruit, move, battle, build };
@@ -40,8 +42,8 @@ struct GnuSetup {
   bool operator==(const GnuSetup &) const = default;
 };
 
-using SetupCommand =
-    std::variant<MicrosoftSetup, IbmSetup, GnuSetup, WormSetup, VirusSetup>;
+using SetupCommand = std::variant<MicrosoftSetup, IbmSetup, GnuSetup, WormSetup,
+                                  VirusSetup, AwsSetup>;
 
 struct StandardSetup {
   std::optional<Seat> waiting;
@@ -51,6 +53,7 @@ struct StandardSetup {
   bool gnu = false;
   bool worm = false;
   std::optional<VirusSetup> virus;
+  std::optional<NodeId> aws_home;
   std::array<std::size_t, 4> service_tracks{};
   std::array<JobColumn, 2> system_jobs{};
   std::size_t license_supply = 8;

@@ -8,7 +8,8 @@ namespace {
 
 std::vector<Casualty> targets(const NodeState &node, NodeId id, Seat victim,
                               const StandardSetup &standard,
-                              bool adoption = false) {
+                              bool adoption = false,
+                              const AwsView *aws = nullptr) {
   std::vector<Casualty> options;
   for (std::size_t index = 0; index < node.slots.size(); ++index) {
     const auto *service = std::get_if<Service>(&node.slots[index]);
@@ -23,6 +24,9 @@ std::vector<Casualty> targets(const NodeState &node, NodeId id, Seat victim,
       options.push_back(Casualty::headquarters);
   } else if (adoption && standard.faction_for(victim) == Faction::gnu)
     options.push_back(Casualty::adoption);
+  else if (aws && standard.faction_for(victim) == Faction::aws &&
+           aws->gateways[node_index(id)])
+    options.push_back(Casualty::gateway);
   return options;
 }
 
@@ -33,11 +37,13 @@ struct DamageLosses {
   bool distribution = false;
   bool adoption = false;
   std::size_t infected_hosts = 0;
+  bool aws_service = false;
 };
 
 DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
                            StandardSetup &standard, std::size_t hits,
-                           const std::vector<Casualty> &choices) {
+                           const std::vector<Casualty> &choices,
+                           AwsView *aws = nullptr) {
   auto &processes = node.processes[seat_index(victim)];
   DamageLosses losses{std::min(hits, processes)};
   processes -= losses.processes;
@@ -56,6 +62,10 @@ DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
       losses.adoption = true;
       ++losses.tokens;
       break;
+    case Casualty::gateway:
+      aws->gateways[node_index(id)] = false;
+      ++losses.tokens;
+      break;
     default: {
       auto &slot = node.slots[static_cast<std::size_t>(piece)];
       const auto type = std::get<Service>(slot).type;
@@ -63,7 +73,10 @@ DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
         losses.distribution = true;
       else if (type == ServiceType::infected_host)
         ++losses.infected_hosts;
-      else
+      else if (type == ServiceType::data_center ||
+               type == ServiceType::billing_center)
+        losses.aws_service = true;
+      else if (static_cast<std::size_t>(type) < standard.service_tracks.size())
         ++standard.service_tracks[static_cast<std::size_t>(type)];
       slot = std::monostate{};
       ++losses.services;
@@ -87,7 +100,8 @@ CommandStatus MatchSession::Frame::terminate_worm(const WormTerminate &command,
   auto &node = state.board[index];
   auto choices =
       targets(node, *id, *victim, *state.standard,
-              state.gnu_copyleft && state.gnu && state.gnu->adopted[index]);
+              state.gnu_copyleft && state.gnu && state.gnu->adopted[index],
+              state.aws ? &*state.aws : nullptr);
   if (node.processes[seat_index(*victim)]) {
     if (command.target)
       return CommandStatus::invalid_worm_action;
@@ -98,12 +112,14 @@ CommandStatus MatchSession::Frame::terminate_worm(const WormTerminate &command,
       return CommandStatus::invalid_worm_action;
     choices = {*command.target};
   }
-  const auto loss =
-      remove_pieces(node, *id, *victim, *state.standard, 1, choices);
+  const auto loss = remove_pieces(node, *id, *victim, *state.standard, 1,
+                                  choices, state.aws ? &*state.aws : nullptr);
   if (loss.distribution)
     lose_distribution(*id);
   if (loss.infected_hosts)
     lose_virus_host();
+  if (loss.aws_service)
+    begin_aws_outage();
   if (loss.adoption) {
     state.gnu->adopted[index] = false;
     state.gnu->activated[index] = false;
@@ -145,6 +161,8 @@ CommandStatus MatchSession::Frame::virus_replace(const VirusReplace &command) {
                     {static_cast<Casualty>(command.slot)});
   if (loss.distribution)
     lose_distribution(command.node);
+  if (loss.aws_service)
+    begin_aws_outage();
   if (!place_virus_host(command.node))
     return CommandStatus::invalid_virus_action;
   virus.samples -= cost;
@@ -190,12 +208,15 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
   for (const auto seat : state.turn_order.participating()) {
     if (seat == gnu)
       continue;
-    const auto options = targets(node, command.node, seat, *state.standard);
-    const auto losses =
-        remove_pieces(node, command.node, seat, *state.standard,
-                      node.processes[seat_index(seat)], options);
+    const auto options = targets(node, command.node, seat, *state.standard,
+                                 false, state.aws ? &*state.aws : nullptr);
+    const auto losses = remove_pieces(node, command.node, seat, *state.standard,
+                                      node.processes[seat_index(seat)], options,
+                                      state.aws ? &*state.aws : nullptr);
     if (losses.infected_hosts)
       lose_virus_host();
+    if (losses.aws_service)
+      begin_aws_outage();
     const auto total = losses.processes + losses.services + losses.tokens;
     if (total)
       events.push_back({.kind = EventKind::pieces_removed,
@@ -247,6 +268,7 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
                                                std::string_view suit) {
   state.immediate_effect = PendingImmediateEffect{card, {}};
   SeatCounts points{};
+  bool aws_service = false;
   for (const auto &printed : state.map.nodes) {
     if (!state.map.matches(printed.id, suit))
       continue;
@@ -257,10 +279,13 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
         continue;
       const auto options =
           targets(node, printed.id, victim, *state.standard,
-                  state.gnu_copyleft && state.gnu && state.gnu->adopted[index]);
+                  state.gnu_copyleft && state.gnu && state.gnu->adopted[index],
+                  state.aws ? &*state.aws : nullptr);
       const auto losses =
           remove_pieces(node, printed.id, victim, *state.standard,
-                        node.processes[seat_index(victim)], options);
+                        node.processes[seat_index(victim)], options,
+                        state.aws ? &*state.aws : nullptr);
+      aws_service |= losses.aws_service;
       if (losses.distribution)
         lose_distribution(printed.id);
       for (std::size_t loss = 0; loss < losses.infected_hosts; ++loss)
@@ -291,6 +316,8 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
             {printed.id, losses.processes});
     }
   }
+  if (aws_service)
+    begin_aws_outage();
   score(points);
   advance_immediate_effect();
 }
@@ -298,6 +325,7 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
 void MatchSession::Frame::advance_immediate_effect() {
   auto &pending = *state.immediate_effect;
   if (!state.winner && (state.copyleft || repo_trim_count() ||
+                        (state.aws && !state.aws->outage.empty()) ||
                         (state.worm && state.worm->view.damage_required)))
     return;
   if (!state.winner && !state.standard->headquarters_destroyed &&
@@ -365,7 +393,8 @@ void MatchSession::Frame::advance_damage() {
     }
     auto options = targets(node, id, victim, *state.standard,
                            state.gnu_copyleft && state.gnu &&
-                               state.gnu->adopted[node_index(id)]);
+                               state.gnu->adopted[node_index(id)],
+                           state.aws ? &*state.aws : nullptr);
     const auto hits = damage.hits[seat];
     const auto after_processes = hits - std::min(hits, node.processes[seat]);
     const auto required = std::min(after_processes, options.size());
@@ -388,12 +417,14 @@ void MatchSession::Frame::advance_damage() {
   const auto defender_index = seat_index(defender);
   const auto attacker_losses = remove_pieces(
       node, id, attacker, *state.standard, resolved.hits[attacker_index],
-      *resolved.chosen[attacker_index]);
+      *resolved.chosen[attacker_index], state.aws ? &*state.aws : nullptr);
   const auto defender_losses = remove_pieces(
       node, id, defender, *state.standard, resolved.hits[defender_index],
-      *resolved.chosen[defender_index]);
+      *resolved.chosen[defender_index], state.aws ? &*state.aws : nullptr);
   if (resolved.worm_modules)
     damage_worm_modules(*resolved.worm_modules);
+  if (attacker_losses.aws_service || defender_losses.aws_service)
+    begin_aws_outage();
   const auto hosts_lost =
       attacker_losses.infected_hosts + defender_losses.infected_hosts;
   for (std::size_t loss = 0; loss < hosts_lost; ++loss)

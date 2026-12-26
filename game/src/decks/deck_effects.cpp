@@ -454,7 +454,7 @@ bool MatchSession::Frame::battle_pending() const {
 bool MatchSession::Frame::battle_responses_pending() const {
   return state.battle || state.before_roll || state.after_roll ||
          state.damage || state.storage_hub || state.restore ||
-         !gnu_responses().empty();
+         (state.aws && !state.aws->outage.empty()) || !gnu_responses().empty();
 }
 
 bool MatchSession::Frame::can_take_battle(Seat attacker, NodeId node,

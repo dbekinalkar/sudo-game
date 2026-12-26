@@ -56,7 +56,9 @@ enum class ServiceType {
   license_generator,
   deployment_server,
   distribution,
-  infected_host
+  infected_host,
+  data_center,
+  billing_center
 };
 
 struct Service {

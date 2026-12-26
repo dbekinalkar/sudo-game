@@ -5,14 +5,6 @@
 #include <algorithm>
 
 namespace sudo_game {
-namespace {
-
-bool militant(Faction faction) {
-  return faction == Faction::microsoft || faction == Faction::ibm;
-}
-
-}  // namespace
-
 std::optional<AdvancedDraft>
 AdvancedDraft::deal(const SeatOrder &order, std::span<const Faction> eligible,
                     std::mt19937 &random) {
@@ -26,7 +18,7 @@ AdvancedDraft::deal(const SeatOrder &order, std::span<const Faction> eligible,
     participating[index] = true;
   }
 
-  std::array<bool, 5> included{};
+  std::array<bool, static_cast<std::size_t>(Faction::count)> included{};
   std::vector<Faction> militants;
   std::vector<Faction> remaining;
   for (const auto faction : eligible) {
@@ -34,7 +26,7 @@ AdvancedDraft::deal(const SeatOrder &order, std::span<const Faction> eligible,
     if (index >= included.size() || included[index])
       return std::nullopt;
     included[index] = true;
-    if (militant(faction))
+    if (militant_faction(faction))
       militants.push_back(faction);
     else if (order.count != 2)
       remaining.push_back(faction);
@@ -58,7 +50,7 @@ AdvancedDraft::deal(const SeatOrder &order, std::span<const Faction> eligible,
     }
     draft.pool_.push_back(card);
   }
-  draft.pool_.back().locked = !militant(draft.pool_.back().faction);
+  draft.pool_.back().locked = !militant_faction(draft.pool_.back().faction);
   return draft;
 }
 
@@ -83,7 +75,7 @@ bool AdvancedDraft::pick(Seat seat, Faction faction) {
 bool AdvancedDraft::finish_placement(Seat seat) {
   if (next_seat() != seat || !pending_)
     return false;
-  if (militant(pending_->faction)) {
+  if (militant_faction(pending_->faction)) {
     for (auto &card : pool_)
       card.locked = false;
   }
@@ -246,6 +238,35 @@ bool StandardSetup::apply_advanced(Seat actor, const SetupCommand &command,
       ++board[node_index(adjoining[process % adjoining.size()])]
             .processes[seat];
     virus = *choice;
+    homelands.push_back(choice->home);
+    return true;
+  }
+  if (const auto *choice = std::get_if<AwsSetup>(&command)) {
+    if (faction != Faction::aws || aws_home)
+      return false;
+    const auto neighbors = [&](NodeId home) {
+      std::vector<NodeId> result;
+      for (const auto &node : map.nodes) {
+        if (map.link_is_open(home, node.id) &&
+            (!microsoft || node.id != microsoft->headquarters))
+          result.push_back(node.id);
+      }
+      return result;
+    };
+    candidates.clear();
+    for (const auto &node : map.nodes) {
+      if (std::ranges::find(homelands, node.id) == homelands.end() &&
+          !neighbors(node.id).empty())
+        candidates.push_back(node.id);
+    }
+    const auto allowed = preferred_homelands(map, candidates, homelands, 1);
+    if (std::ranges::find(allowed, choice->home) == allowed.end())
+      return false;
+    const auto adjacent = neighbors(choice->home);
+    board[node_index(choice->home)].processes[seat] = 2;
+    for (std::size_t process = 0; process < 5; ++process)
+      ++board[node_index(adjacent[process % adjacent.size()])].processes[seat];
+    aws_home = choice->home;
     homelands.push_back(choice->home);
     return true;
   }

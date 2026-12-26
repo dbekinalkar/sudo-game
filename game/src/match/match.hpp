@@ -136,7 +136,8 @@ enum class Casualty {
   slot_three,
   license,
   headquarters,
-  adoption
+  adoption,
+  gateway
 };
 struct WormTerminate {
   std::optional<Casualty> target;
@@ -304,6 +305,17 @@ struct TargetedAction {
   TargetableAction action;
 };
 
+using AwsServiceStep =
+    std::variant<std::monostate, AwsBuild, MoveProcesses, AwsCloudMove,
+                 StartBattle, StartTargetedBattle, std::vector<CardId>>;
+
+struct UseAwsService {
+  AwsService service;
+  std::optional<AwsService> copy;
+  AwsServiceStep step;
+  bool follow_up = false;
+};
+
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
     CompileModule, SetupCommand, March, RunAsAdministrator, BuildService,
@@ -319,7 +331,7 @@ using Command = std::variant<
     ResolveWatchdog, ResolveDeployment, PlayExceptionHandler, UseDynamicLinking,
     OrchestrateBattle, BatchMove, ResolveRetryAttack, ResolveMovementEffect,
     StartTargetedBattle, TakeMonopoly, ActivateMonopoly, ClaimMonopoly,
-    DraftFaction, TargetedAction>;
+    DraftFaction, TargetedAction, AwsAction, ChooseAwsOutage, UseAwsService>;
 
 enum class ActionSuit { compute, storage, network, root };
 constexpr std::array<std::string_view, 4> action_suits{"Compute", "Storage",
@@ -416,6 +428,8 @@ enum class CommandStatus {
   invalid_monopoly,
   draft_pick_required,
   invalid_target,
+  invalid_aws_action,
+  aws_outage_required,
 };
 
 enum class BattleWindow { defender_interrupt, attacker_counter };
@@ -529,6 +543,13 @@ enum class EventKind {
   module_compiled,
   faction_set_up,
   phase_started,
+  aws_cloud_recruited,
+  aws_cloud_arrival,
+  aws_cloud_departure,
+  aws_connected,
+  aws_enabled,
+  aws_outage,
+  aws_service_used,
   service_built,
   license_issued,
   init_licenses_placed,
@@ -698,6 +719,7 @@ struct PlayerView {
   SeatArray<std::optional<ActiveMonopoly>> active_monopolies;
   std::optional<Seat> coalition_winner;
   std::optional<DraftView> draft;
+  std::optional<AwsView> aws;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -928,6 +950,7 @@ private:
     std::optional<GnuState> gnu;
     std::optional<WormState> worm;
     std::optional<VirusState> virus;
+    std::optional<AwsView> aws;
     std::optional<PendingCopyleft> copyleft;
     std::optional<InterruptContinuation> gnu_interrupt;
     std::optional<GnuResponse> gnu_response;
@@ -1004,6 +1027,17 @@ private:
     void draw(Seat actor);
     void deal_starting_cards(std::size_t count);
     void begin_faction_draft();
+    std::size_t aws_centers(Seat actor, ServiceType type) const;
+    std::size_t aws_reserve(Seat actor) const;
+    void recruit_aws_cloud(Seat actor, std::size_t count);
+    void return_aws_reveals(Seat actor);
+    CommandStatus aws_action(Seat actor, const AwsAction &command);
+    CommandStatus build_aws(Seat actor, const AwsBuild &build, bool any_suit);
+    CommandStatus move_aws_cloud(Seat actor, const AwsCloudMove &movement);
+    CommandStatus use_aws_service(Seat actor, const UseAwsService &command);
+    void begin_aws_outage();
+    CommandStatus choose_aws_outage(Seat actor, const ChooseAwsOutage &choice);
+    void discard_aws_outage_card(Seat actor);
     void initialize_faction(Faction faction);
     CommandStatus draft_faction(Seat actor, const DraftFaction &command);
     void draft_landmarks(std::size_t count, bool relocate);

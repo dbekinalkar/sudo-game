@@ -113,7 +113,7 @@ All six maps have two-seat implementations. Use the [map tables and diagrams](..
 
 Enable these factions after the shared rules and four-player milestone. Use the [faction data](../design/game/FACTIONS.md) and [Advanced Setup cards](../design/game/ADVANCED_SETUP.md#advanced-setup-cards). For each faction, verify Standard and Advanced placement, a full turn and a scoring path, interaction with existing factions, and any private state in both the TUI and saved replay.
 
-- [ ] **AWS.** Implement Private Cloud, Gateways, Data Centers, Billing Centers, Quotas, and the nine Managed Services. Verify deployment and service outages. [AWS rules](../design/game/LAW.md#law-562)
+- [x] **AWS.** Implement Private Cloud, Gateways, Data Centers, Billing Centers, Quotas, and the nine Managed Services. Verify deployment and service outages. [AWS rules](../design/game/LAW.md#law-562)
 - [ ] **AT&T.** Implement the public hand, Credits, Exchanges, Payments and Balance, and Data, Transit, and Lease. Verify control and piece ownership when other seats buy services. [AT&T rules](../design/game/LAW.md#law-519)
 - [ ] **Botnet.** Implement the human-played faction with eight live Payloads. Verify hidden Payload types, Probe's targeted disclosure, and DDoS, Lockout, Blackmail, and Phishing. [Botnet rules](../design/game/LAW.md#law-602)
 - [ ] **AI Swarm.** Implement the Orchestrator, GPU Clusters, Model Rack, Objectives, Loot, and seeded Overload rolls. Verify the choice to keep or score compiled modules. [AI Swarm rules](../design/game/LAW.md#law-485)
@@ -121,7 +121,7 @@ Enable these factions after the shared rules and four-player milestone. Use the 
 - [ ] **SpaceX.** Implement StarLink and StarShield, the Orbital suit, the 14 Orbital cards, and Constellation draw and discard routing. Verify Virus Log routing and changes to control, card matching, and compilation eligibility. [SpaceX rules](../design/game/LAW.md#law-1972)
 - [ ] **CrowdStrike.** Implement Detection and Prevention Endpoints, Reserves, Exception, and Audit. Verify third-party Intervene and hit order, including interactions with Worm and SpaceX. [CrowdStrike rules](../design/game/LAW.md#law-2007)
 - [ ] **Dancing Bears.** Implement Cell Profile selection and rotation, Operators, Arsenal, Persistence, and Assets. Verify off-grid movement, capture and release, and eligibility alongside Worm. [Dancing Bears rules](../design/game/LAW.md#law-2039)
-- [ ] Add the two-seat Advanced draft when the roster includes a third eligible militant. Verify the three-card pool without hirelings and the fallback to Standard Setup if a valid pool cannot be formed. [Draft eligibility](../design/game/ADVANCED_SETUP.md#law-2472)
+- [x] Add the two-seat Advanced draft when the roster includes a third eligible militant. Verify the three-card pool without hirelings and the fallback to Standard Setup if a valid pool cannot be formed. [Draft eligibility](../design/game/ADVANCED_SETUP.md#law-2472)
 - [ ] Add the remaining nine [Worm Profiles](../design/game/LAW.md#law-100) by pack. Once the required content is available, verify two independent Worm instances, their shared host stocking, and the applicable Worm and Dancing Bears eligibility rules.
 - [ ] Add expansion faction and map interaction fixtures. Start with SpaceX and CrowdStrike in the same defense, Virus's Log alongside Constellation routing, and AT&T Transit and Lease across variant maps.
 

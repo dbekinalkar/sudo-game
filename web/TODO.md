@@ -187,6 +187,13 @@ Polish checklist informed by [unslop by Damir Sokolovsky](https://heydamir.desig
 - [ ] Replay Microsoft setup, Build, Compile, and unavailable Battle. Verify each other supported faction has stable actions and exercise IBM’s queue, a multi-step response, and SYSTEM ABEND.
 - [ ] Test a crowded map and a long hand across the desktop sizes above. Check keyboard and pointer selection, reduced motion, all tab transitions, popup and confirmation contrast, two-leg March, and reconnect. Record defects and rerun the affected fixtures before checking off the milestone.
 
+## 5.17. Run the four-player unslop loop
+
+- [ ] Launch the web app and use the unslop skill to audit a fresh desktop game with four independent player sessions. Start at the lobby and play through a win or the end of turn 20, whichever comes first. Count individual turns, using the match’s turn counter.
+- [ ] Pause after every button press and every visible game-screen update. Review the affected player views, including observers when their screens change. Record any issue in a separate `web/UNSLOP-TODO.md` with the run, setup, turn, seat, action, expected behavior, and observed behavior. Save evidence without session credentials or private player data. Commit the audit before fixing issues.
+- [ ] Fix the recorded issues and rerun their reproductions. Commit the fixes and update the audit with the results. Start a fresh four-player run from the lobby after each fix pass.
+- [ ] End the loop only when a complete run to a win or the end of turn 20 finds no issues. Record the final run’s setup, stopping point, and result in `web/UNSLOP-TODO.md` and commit it.
+
 ## 6. Release hosted guest play
 
 - [ ] Set up a staging deployment, smoke and browser checks in CI, and a deploy and rollback procedure that preserves saved rooms. Document configuration, retention, and recovery.

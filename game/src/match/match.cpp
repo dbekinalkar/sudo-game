@@ -66,7 +66,8 @@ constexpr std::uint32_t att_record_version = 53;
 constexpr std::uint32_t botnet_record_version = 54;
 constexpr std::uint32_t swarm_record_version = 55;
 constexpr std::uint32_t scale_record_version = 56;
-constexpr std::uint32_t record_version = scale_record_version;
+constexpr std::uint32_t spacex_record_version = 57;
+constexpr std::uint32_t record_version = spacex_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 
@@ -120,22 +121,36 @@ Losses apply_hits(NodeState &node, Seat target, std::size_t hits,
 }  // namespace
 
 void MatchSession::Frame::refill_deck() {
-  if (!state.deck.empty() || state.discard.empty()) {
+  if (!state.deck.empty())
     return;
+  if (state.spacex && !state.spacex->constellation.empty()) {
+    auto &cards = state.spacex->constellation;
+    state.discard.insert(state.discard.end(), cards.begin(), cards.end());
+    cards.clear();
   }
+  if (state.discard.empty())
+    return;
   state.deck.swap(state.discard);
   shuffle(state.deck, random);
   events.push_back({EventKind::reshuffled, {}, {}});
 }
 
 void MatchSession::Frame::draw(Seat actor) {
-  const auto card = state.deck.back();
-  state.deck.pop_back();
-  state.hands[seat_index(actor)].push_back(card);
-  events.push_back({EventKind::drew, actor, card,
-                    state.faction_for(actor) == Faction::att
-                        ? std::nullopt
-                        : std::optional{actor}});
+  const auto index = seat_index(actor);
+  const bool from_constellation = state.spacex &&
+                                  !state.spacex->constellation.empty() &&
+                                  state.orbital_draw_preference[index];
+  auto &source = from_constellation ? state.spacex->constellation : state.deck;
+  const auto card = source.back();
+  source.pop_back();
+  state.orbital_draw_preference[index] = false;
+  state.hands[index].push_back(card);
+  events.push_back(
+      {from_constellation ? EventKind::orbit_drawn : EventKind::drew, actor,
+       card,
+       (from_constellation || state.faction_for(actor) == Faction::att)
+           ? std::nullopt
+           : std::optional{actor}});
   refill_deck();
 }
 
@@ -189,9 +204,10 @@ CommandStatus MatchSession::Frame::validate_move(Seat actor,
     return (edge.first == command.from && edge.second == command.to) ||
            (edge.first == command.to && edge.second == command.from);
   };
-  const bool long_lines =
-      !command.shuttle && state.faction_for(actor) == Faction::att &&
-      att_backbone_connects(state.map, command.from, command.to);
+  const bool long_lines = !command.shuttle &&
+                          (state.faction_for(actor) == Faction::att ||
+                           state.faction_for(actor) == Faction::spacex) &&
+                          state.map.backbone_connects(command.from, command.to);
   const bool transit = state.att && state.att->transit &&
                        actor == state.active &&
                        std::ranges::any_of(state.map.backbones(), edge_matches);
@@ -201,7 +217,7 @@ CommandStatus MatchSession::Frame::validate_move(Seat actor,
                        compilation_piece_at(actor, command.from) &&
                        compilation_piece_at(actor, command.to);
   const auto shares_suit = [&] {
-    for (const auto suit : {"Compute", "Storage", "Network"}) {
+    for (const auto suit : {"Compute", "Storage", "Network", "Orbital"}) {
       if (state.map.matches(command.from, suit) &&
           state.map.matches(command.to, suit))
         return true;
@@ -282,7 +298,8 @@ MatchSession::Frame::battle_defender(Seat actor, NodeId node,
         (faction == Faction::gnu && state.gnu_copyleft) ||
         faction == Faction::worm || faction == Faction::aws ||
         faction == Faction::att || faction == Faction::botnet ||
-        faction == Faction::swarm || faction == Faction::scale;
+        faction == Faction::swarm || faction == Faction::scale ||
+        faction == Faction::spacex;
     if (!state.board[index].occupied_by(seat) &&
         !(tokens_targetable && faction_present(seat, node)))
       continue;
@@ -378,10 +395,13 @@ void MatchSession::Frame::resolve_rolled_battle(
       worm_attacker
           ? worm_exploits()
           : battle_processes(prompt.attacker, prompt.defender, prompt.node);
+  const auto supporter = orbital_defense(prompt);
+  const auto supported = supporter ? node.processes[seat_index(*supporter)] : 0;
   const auto defender =
       worm_defender
           ? worm_exploits()
-          : battle_processes(prompt.defender, prompt.attacker, prompt.node);
+          : battle_processes(prompt.defender, prompt.attacker, prompt.node) +
+                supported;
   const bool strike =
       state.ibm_queue && state.faction_for(prompt.attacker) == Faction::ibm &&
       state.standard->ibm->system_operator == IbmOperator::strike;
@@ -441,7 +461,7 @@ void MatchSession::Frame::finish_interrupt(
     state.gnu_interrupt = continuation;
     return;
   }
-  discard_card(continuation.interrupt);
+  discard_interrupt(continuation.interrupt);
   refill_deck();
   const auto &prompt = continuation.battle;
   if (!state.winner &&
@@ -449,6 +469,10 @@ void MatchSession::Frame::finish_interrupt(
        (state.faction_for(prompt.attacker) == Faction::worm &&
         worm_at(prompt.node)))) {
     offer_before_roll(prompt);
+  } else if (state.faction_for(prompt.defender) == Faction::spacex &&
+             state.map.stations[node_index(prompt.node)] ==
+                 GroundStation::starlink) {
+    disrupt_starlinks(prompt.attacker);
   }
 }
 
@@ -488,8 +512,8 @@ MatchSession::Frame::respond_to_battle(Seat actor,
     return CommandStatus::accepted;
   }
   if (response.interrupt) {
-    discard_card(*pending.defender_interrupt);
-    discard_card(*response.interrupt);
+    discard_interrupt(*pending.defender_interrupt);
+    discard_interrupt(*response.interrupt);
     refill_deck();
     offer_before_roll(prompt);
     return CommandStatus::accepted;
@@ -557,6 +581,8 @@ void MatchSession::Frame::start_turn() {
   state.opened_link_this_turn = false;
   state.used_shuttle = false;
   state.used_landmarks.fill(false);
+  if (state.spacex)
+    state.spacex->opened_access = false;
   state.turn = StandardTurn{};
   state.used_effects[seat_index(state.active)].clear();
   state.used_abstraction.fill(false);
@@ -594,7 +620,8 @@ void MatchSession::Frame::start_turn() {
         effect == Effect::data_broker || effect == Effect::virtual_lan ||
         effect == Effect::backbone_telemetry ||
         effect == Effect::build_automation || effect == Effect::crash_dumps ||
-        effect == Effect::remote_orchestration)
+        effect == Effect::remote_orchestration ||
+        effect == Effect::spectrum_allocation)
       state.turn->init_effects.push_back(card);
   }
   if (state.att)
@@ -649,6 +676,8 @@ bool MatchSession::Frame::compilation_piece_at(Seat actor, NodeId node) const {
     return false;
   if (state.faction_for(actor) == Faction::gnu && state.gnu)
     return state.gnu->adopted[index];
+  if (state.faction_for(actor) == Faction::spacex && state.spacex)
+    return state.map.stations[index] != GroundStation::none;
   if (state.faction_for(actor) == Faction::botnet && state.botnet)
     return state.botnet->payloads[index].has_value();
   return std::ranges::any_of(state.board[index].slots, [&](const auto &slot) {
@@ -676,6 +705,10 @@ bool MatchSession::Frame::rules_at(Seat actor, NodeId node) const {
 
 void MatchSession::Frame::finish_init_start() {
   const auto faction = state.faction_for(state.active);
+  if (faction == Faction::spacex) {
+    start_spacex_init();
+    return;
+  }
   if (faction == Faction::scale) {
     start_scale_init();
     return;
@@ -734,6 +767,28 @@ void MatchSession::Frame::finish_init_start() {
 }
 
 CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
+  if (state.downlink_card) {
+    const auto *compile = std::get_if<CompileModule>(&command);
+    return compile && compile->card == state.downlink_card &&
+                   compile->nodes.empty()
+               ? CommandStatus::accepted
+               : CommandStatus::spacex_choice_required;
+  }
+  if (std::holds_alternative<DrawFromConstellation>(command))
+    return state.spacex ? CommandStatus::accepted : CommandStatus::wrong_phase;
+  if (state.turn->phase_offer == Effect::spectrum_allocation)
+    return std::holds_alternative<SpectrumAllocation>(command)
+               ? CommandStatus::accepted
+               : CommandStatus::spacex_choice_required;
+  if (std::holds_alternative<SpectrumAllocation>(command))
+    return CommandStatus::wrong_phase;
+  if (!state.onboard_free_suits.empty() && !state.turn->phase_offer)
+    return std::holds_alternative<OrbitalSyncCompile>(command) ||
+                   std::holds_alternative<EndTurn>(command)
+               ? CommandStatus::accepted
+               : CommandStatus::spacex_choice_required;
+  if (std::holds_alternative<OrbitalSyncCompile>(command))
+    return CommandStatus::wrong_phase;
   if (state.att && state.att->purchases_left)
     return std::holds_alternative<BuyAttService>(command) ||
                    std::holds_alternative<EndTurn>(command)
@@ -823,6 +878,15 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
                ? CommandStatus::accepted
                : CommandStatus::wrong_phase;
   }
+  if (std::holds_alternative<OpenStarLink>(command))
+    return state.spacex && state.faction_for(state.active) != Faction::spacex &&
+                   (turn.phase == Phase::run || turn.phase == Phase::init)
+               ? CommandStatus::accepted
+               : CommandStatus::wrong_phase;
+  if (state.faction_for(state.active) == Faction::spacex)
+    return check_spacex_phase(command);
+  if (std::holds_alternative<SpaceXAction>(command))
+    return CommandStatus::wrong_phase;
   if (state.faction_for(state.active) == Faction::scale)
     return check_scale_phase(command);
   if (std::holds_alternative<ScaleAction>(command))
@@ -991,6 +1055,31 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
       return CommandStatus::accepted;
     }
   }
+  if (!state.onboard_free_suits.empty()) {
+    state.onboard_free_suits.clear();
+    if (state.faction_for(state.active) != Faction::spacex &&
+        state.faction_for(state.active) != Faction::swarm &&
+        state.faction_for(state.active) != Faction::botnet &&
+        state.faction_for(state.active) != Faction::scale &&
+        state.faction_for(state.active) != Faction::att &&
+        state.faction_for(state.active) != Faction::aws &&
+        state.faction_for(state.active) != Faction::virus &&
+        state.faction_for(state.active) != Faction::gnu)
+      finish_sync_start();
+    return CommandStatus::accepted;
+  }
+  if (state.faction_for(state.active) == Faction::spacex) {
+    const auto &spacex = *state.spacex;
+    if ((turn.phase == Phase::init &&
+         spacex.init == SpaceXInitStep::reinforce_or_reconnect) ||
+        spacex.deployment ||
+        (turn.phase == Phase::sync &&
+         spacex.sync == SpaceXSyncStep::retaliate &&
+         !view_spacex(state.active).retaliation_sites.empty()))
+      return CommandStatus::spacex_choice_required;
+    if (advance_spacex_phase())
+      return CommandStatus::accepted;
+  }
   if (state.faction_for(state.active) == Faction::scale &&
       advance_scale_phase())
     return CommandStatus::accepted;
@@ -1084,6 +1173,14 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
     return_virus_reveals();
   if (state.faction_for(state.active) == Faction::aws)
     return_aws_reveals(state.active);
+  if (state.spacex) {
+    state.onboard_used.fill(false);
+    constexpr std::array effects{Effect::onboard_processing,
+                                 Effect::onboard_storage, Effect::ground_relay};
+    for (std::size_t i = 0; i < effects.size(); ++i)
+      if (has_effect(state.active, effects[i]))
+        state.onboard_free_suits.push_back(action_suits[i]);
+  }
   if (state.timed_effects &&
       has_effect(state.active, Effect::process_migration))
     turn.phase_offer = Effect::process_migration;
@@ -1095,6 +1192,8 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
            state.faction_for(state.active) != Faction::botnet &&
            state.faction_for(state.active) != Faction::swarm &&
            state.faction_for(state.active) != Faction::scale &&
+           state.faction_for(state.active) != Faction::spacex &&
+           state.onboard_free_suits.empty() &&
            (!state.gnu_distributions ||
             state.faction_for(state.active) != Faction::gnu))
     finish_sync_start();
@@ -1128,7 +1227,7 @@ void MatchSession::Frame::close_phase_offer() {
   }
   if (phase == Phase::init)
     offer_init_effects();
-  if (phase == Phase::sync &&
+  if (phase == Phase::sync && state.onboard_free_suits.empty() &&
       state.faction_for(state.active) != Faction::virus &&
       state.faction_for(state.active) != Faction::aws &&
       (!state.gnu_distributions ||
@@ -1142,7 +1241,8 @@ void MatchSession::Frame::finish_sync_start() {
   if (state.faction_for(state.active) == Faction::att ||
       state.faction_for(state.active) == Faction::botnet ||
       state.faction_for(state.active) == Faction::swarm ||
-      state.faction_for(state.active) == Faction::scale)
+      state.faction_for(state.active) == Faction::scale ||
+      state.faction_for(state.active) == Faction::spacex)
     return;
   if (state.faction_for(state.active) == Faction::aws) {
     draws += aws_centers(state.active, ServiceType::billing_center);
@@ -1191,11 +1291,10 @@ void MatchSession::Frame::finish_sync_start() {
   draw_sync_cards(draws);
 }
 
-CommandStatus MatchSession::Frame::compile(Seat actor,
-                                           const CompileModule &command,
-                                           const CompileChoice *choice,
-                                           bool free,
-                                           std::optional<bool> swarm_keep) {
+CommandStatus MatchSession::Frame::compile(
+    Seat actor, const CompileModule &command, const CompileChoice *choice,
+    bool free, std::optional<bool> swarm_keep,
+    std::optional<std::string_view> orbital_site_suit) {
   auto &hand = state.hands[seat_index(actor)];
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end()) {
@@ -1204,8 +1303,13 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   const auto definition = card_by_id(*card);
   const auto recipe = definition.recipe;
   const bool requires_choice =
-      definition.effect && (definition.effect->effect == Effect::process_fork ||
-                            definition.effect->effect == Effect::package_theft);
+      definition.effect &&
+      (definition.effect->effect == Effect::process_fork ||
+       (definition.effect->effect == Effect::package_theft ||
+        definition.effect->effect == Effect::phased_array ||
+        definition.effect->effect == Effect::trade_in ||
+        definition.effect->effect == Effect::user_terminal ||
+        definition.effect->effect == Effect::spectrum_dispute));
   if (requires_choice != (choice != nullptr))
     return CommandStatus::invalid_effect;
   std::array<std::string_view, 4> icons{};
@@ -1332,6 +1436,20 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
       if (!state.immediate_effects)
         return CommandStatus::invalid_effect;
       break;
+    case Effect::spectrum_allocation:
+    case Effect::spectrum_dispute:
+    case Effect::trade_in:
+    case Effect::roaming:
+    case Effect::onboard_processing:
+    case Effect::beamforming:
+    case Effect::phased_array:
+    case Effect::onboard_storage:
+    case Effect::ground_relay:
+    case Effect::user_terminal:
+    case Effect::downlink:
+      if (!state.spacex)
+        return CommandStatus::invalid_effect;
+      break;
     default:
       return CommandStatus::invalid_effect;
     }
@@ -1360,7 +1478,7 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   do {
     matches = true;
     for (std::size_t index = 0; index < command.nodes.size(); ++index) {
-      if (icons[index] != "Any" &&
+      if (icons[index] != "Any" && icons[index] != "Orbital" &&
           !state.map.matches(command.nodes[index], icons[index])) {
         matches = false;
         break;
@@ -1373,10 +1491,25 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
   std::vector<Service *> selected;
   std::vector<NodeId> adoptions;
   std::vector<BotnetToken *> payloads;
+  std::vector<NodeId> stations;
   const bool gnu = state.gnu && state.faction_for(actor) == Faction::gnu;
   const bool worm = state.worm && state.faction_for(actor) == Faction::worm;
   const bool virus = state.virus && state.faction_for(actor) == Faction::virus;
   for (const auto node : command.nodes) {
+    if (orbital_site_suit || state.faction_for(actor) == Faction::spacex) {
+      const auto index = node_index(node);
+      const auto station = state.map.stations[index];
+      if (station == GroundStation::none ||
+          std::ranges::find(stations, node) != stations.end() ||
+          (orbital_site_suit
+               ? station != GroundStation::starlink ||
+                     state.map.node(node).suit != *orbital_site_suit ||
+                     state.onboard_used[index]
+               : state.spacex->used_stations[index]))
+        return CommandStatus::invalid_compilation_pieces;
+      stations.push_back(node);
+      continue;
+    }
     if (state.faction_for(actor) == Faction::botnet) {
       auto &payload = state.botnet->payloads[node_index(node)];
       if (!payload || payload->activated ||
@@ -1428,6 +1561,9 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     state.gnu->activated[node_index(node)] = true;
   for (auto *payload : payloads)
     payload->activated = true;
+  for (const auto node : stations)
+    (orbital_site_suit ? state.onboard_used
+                       : state.spacex->used_stations)[node_index(node)] = true;
   if (!recipe) {
     const auto id = *card;
     events.push_back(
@@ -1436,6 +1572,8 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
          .card = id,
          .payment_sites = free ? std::vector<NodeId>{} : command.nodes});
     hand.erase(card);
+    if (definition.face.suit == "Orbital" && !definition.effect->persistent)
+      return compile_orbital_effect(actor, definition, choice);
     if (choice)
       return compile_immediate_choice(actor, definition, *choice);
     if (definition.effect->persistent)
@@ -1743,7 +1881,10 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
        deck_for_players(deck, initial.state.turn_order.count)) {
     initial.state.deck.push_back(card.id);
   }
-  shuffle(initial.state.deck, initial.random);
+  if (initial.state.spacex)
+    initial.add_orbital_cards();
+  else
+    shuffle(initial.state.deck, initial.random);
   if (!landmarks) {
     initial.deal_starting_cards(advanced ? 5 : starting_hand);
     initial.begin_faction_draft();
@@ -1773,6 +1914,9 @@ void MatchSession::Frame::initialize_faction(Faction faction) {
     break;
   case Faction::virus:
     state.virus.emplace();
+    break;
+  case Faction::spacex:
+    state.spacex.emplace();
     break;
   case Faction::scale:
     state.scale.emplace();
@@ -1809,6 +1953,8 @@ CommandStatus MatchSession::Frame::draft_faction(Seat actor,
     return CommandStatus::invalid_setup;
   state.standard->factions = state.draft->assignments();
   initialize_faction(command.faction);
+  if (command.faction == Faction::spacex)
+    add_orbital_cards();
   events.push_back({.kind = EventKind::faction_drafted,
                     .actor = actor,
                     .card = {},
@@ -1896,6 +2042,12 @@ PlayerView MatchSession::view_for(Seat viewer) const {
   };
   view.aws = state.aws;
   view.swarm = state.swarm;
+  if (state.spacex) {
+    view.spacex = frames_[cursor_].view_spacex(viewer);
+    view.onboard_suits = state.onboard_free_suits;
+    if (viewer == state.active)
+      view.downlink_card = state.downlink_card;
+  }
   if (state.scale)
     view.scale = frames_[cursor_].view_scale();
   if (state.swarm_fault_battle)
@@ -2395,6 +2547,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       state.att->prices = att_setup->prices;
       state.att->payments[seat_index(actor)] = 3;
     }
+    if (const auto *space_setup = std::get_if<SpaceXSetup>(setup))
+      state.map.stations[node_index(space_setup->home)] =
+          GroundStation::starlink;
     if (const auto *scale_setup = std::get_if<ScaleSetup>(setup))
       next.setup_scale(*scale_setup);
     if (const auto *swarm_setup = std::get_if<SwarmSetup>(setup)) {
@@ -2432,6 +2587,24 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return status;
   } else if (open_link) {
     const auto status = next.open_link(actor, *open_link);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (const auto *space = std::get_if<SpaceXAction>(&action)) {
+    const auto status = next.spacex_action(actor, *space);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (const auto *access = std::get_if<OpenStarLink>(&action)) {
+    const auto status = next.open_starlink(actor, *access);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (const auto *source = std::get_if<DrawFromConstellation>(&action)) {
+    state.orbital_draw_preference[seat_index(actor)] = source->enabled;
+  } else if (const auto *spectrum = std::get_if<SpectrumAllocation>(&action)) {
+    const auto status = next.allocate_spectrum(actor, *spectrum);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (const auto *onboard = std::get_if<OrbitalSyncCompile>(&action)) {
+    const auto status = next.onboard_compile(actor, *onboard);
     if (status != CommandStatus::accepted)
       return status;
   } else if (scale_action) {
@@ -2656,9 +2829,12 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (compile) {
     const bool automated =
         state.turn && state.turn->phase_offer == Effect::build_automation;
+    const bool downlinked = state.downlink_card == compile->card;
+    if (downlinked)
+      state.downlink_card.reset();
     const auto status = next.compile(
         actor, *compile, compile_choice ? &compile_choice->choice : nullptr,
-        automated);
+        automated || downlinked);
     if (status != CommandStatus::accepted) {
       return status;
     }
@@ -2823,6 +2999,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != att_record_version &&
        record.version != botnet_record_version &&
        record.version != swarm_record_version &&
+       record.version != scale_record_version &&
        record.version != record_version) ||
       (record.factions && (record.version < roster_record_version ||
                            record.mode != MatchMode::standard ||
@@ -2896,6 +3073,13 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
              record.factions->end()) ||
         (record.draft &&
          std::ranges::find(record.draft->eligible, Faction::scale) !=
+             record.draft->eligible.end()))) ||
+      (record.version < spacex_record_version &&
+       ((record.factions &&
+         std::ranges::find(*record.factions, Faction::spacex) !=
+             record.factions->end()) ||
+        (record.draft &&
+         std::ranges::find(record.draft->eligible, Faction::spacex) !=
              record.draft->eligible.end()))) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;

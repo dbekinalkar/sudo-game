@@ -105,6 +105,8 @@ struct CampusLink {
   bool operator==(const CampusLink &) const = default;
 };
 
+enum class GroundStation { none, starlink, starshield };
+
 struct BoardMap {
   BoardMap();
   BoardMap(MapKind kind, std::mt19937 &random, OutageLayout outage = {});
@@ -112,6 +114,7 @@ struct BoardMap {
   MapKind kind = MapKind::campus;
   std::array<CampusNode, campus_node_count> nodes;
   std::array<bool, 24> opened_links{};
+  std::array<GroundStation, campus_node_count> stations{};
   std::optional<NodeId> relay;
   std::optional<NodeId> shuttle;
   std::array<std::optional<NodeId>,
@@ -124,6 +127,8 @@ struct BoardMap {
   std::optional<NodeId> opposite_corner(NodeId id) const;
   std::span<const CampusLink> links() const;
   std::span<const CampusLink> backbones() const;
+  bool touches_backbone(NodeId node) const;
+  bool backbone_connects(NodeId from, NodeId to) const;
   bool link_is_open(NodeId from, NodeId to) const;
   bool open_link(NodeId from, NodeId to);
   bool shuttle_can_reach(NodeId to) const;

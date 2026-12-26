@@ -142,7 +142,8 @@ enum class Casualty {
   payload,
   overload,
   first_sample,
-  last_sample = first_sample + scale_sample_count - 1
+  last_sample = first_sample + scale_sample_count - 1,
+  station
 };
 struct WormTerminate {
   std::optional<Casualty> target;
@@ -260,7 +261,13 @@ struct CompiledCardTrade {
   CardId gift;
   CardId take;
 };
-using CompileChoice = std::variant<NodeId, CompiledCardTrade>;
+using CompileChoice =
+    std::variant<NodeId, CompiledCardTrade, OrbitalForcedBattle, MoveProcesses>;
+struct OrbitalSyncCompile {
+  CardId card;
+  std::vector<NodeId> nodes;
+  std::optional<CompileChoice> choice;
+};
 struct CompileWithChoice {
   CompileModule compile;
   CompileChoice choice;
@@ -373,11 +380,12 @@ using Command = std::variant<
     StartTargetedBattle, TakeMonopoly, ActivateMonopoly, ClaimMonopoly,
     DraftFaction, TargetedAction, AwsAction, ChooseAwsOutage, UseAwsService,
     BuyAttService, AttAction, BotnetAction, ProbeBotnet, SwarmAction,
-    SwarmCompile, ScaleAction>;
+    SwarmCompile, ScaleAction, SpaceXAction, OpenStarLink,
+    DrawFromConstellation, SpectrumAllocation, OrbitalSyncCompile>;
 
-enum class ActionSuit { compute, storage, network, root };
-constexpr std::array<std::string_view, 4> action_suits{"Compute", "Storage",
-                                                       "Network", "Root"};
+enum class ActionSuit { compute, storage, network, root, orbital };
+constexpr std::array<std::string_view, 5> action_suits{
+    "Compute", "Storage", "Network", "Root", "Orbital"};
 
 struct AbstractionUse {
   CardId effect;
@@ -477,6 +485,8 @@ enum class CommandStatus {
   locked_out,
   invalid_swarm_action,
   invalid_scale_action,
+  invalid_spacex_action,
+  spacex_choice_required,
   scale_bounty_required,
   swarm_choice_required,
   aws_outage_required,
@@ -634,6 +644,14 @@ enum class EventKind {
   scale_scheduled,
   scale_crowded,
   scale_bounty,
+  orbit_station,
+  orbit_reinforced,
+  orbit_escalated,
+  orbit_deployed,
+  orbit_uplink,
+  orbit_disrupted,
+  orbit_drawn,
+  orbit_spectrum,
   service_built,
   license_issued,
   init_licenses_placed,
@@ -808,6 +826,9 @@ struct PlayerView {
   std::optional<BotnetView> botnet;
   std::optional<SwarmView> swarm;
   std::optional<ScaleView> scale;
+  std::optional<SpaceXView> spacex;
+  std::vector<std::string_view> onboard_suits;
+  std::optional<CardId> downlink_card;
   std::optional<Seat> swarm_fault_responder;
   bool operator==(const PlayerView &) const = default;
 };
@@ -1045,6 +1066,11 @@ private:
     std::optional<BotnetState> botnet;
     std::optional<SwarmView> swarm;
     std::optional<ScaleView> scale;
+    std::optional<SpaceXView> spacex;
+    std::array<bool, max_seats> orbital_draw_preference{};
+    std::vector<std::string_view> onboard_free_suits;
+    std::array<bool, campus_node_count> onboard_used{};
+    std::optional<CardId> downlink_card;
     std::array<bool, campus_node_count> scale_packed{};
     std::array<bool, campus_node_count> scale_deployed{};
     std::optional<ScaleExtract> scale_extraction;
@@ -1128,6 +1154,25 @@ private:
     void draw(Seat actor);
     void deal_starting_cards(std::size_t count);
     void begin_faction_draft();
+    std::vector<Casualty> casualty_targets(NodeId node, Seat victim,
+                                           bool include_adoption = true) const;
+    void remove_ground_station(NodeId node, Seat remover, bool in_battle);
+    void add_orbital_cards();
+    void start_spacex_init();
+    bool advance_spacex_phase();
+    SpaceXView view_spacex(Seat viewer) const;
+    CommandStatus check_spacex_phase(const Command &command) const;
+    CommandStatus spacex_action(Seat actor, const SpaceXAction &action);
+    CommandStatus open_starlink(Seat actor, const OpenStarLink &action);
+    void reinforce_stations(Seat actor);
+    void disrupt_starlinks(Seat enemy);
+    std::optional<Seat> orbital_defense(const BattlePrompt &battle) const;
+    void discard_interrupt(CardId card);
+    CommandStatus compile_orbital_effect(Seat actor, const Card &card,
+                                         const CompileChoice *choice);
+    CommandStatus allocate_spectrum(Seat actor,
+                                    const SpectrumAllocation &action);
+    CommandStatus onboard_compile(Seat actor, const OrbitalSyncCompile &action);
     void setup_scale(const ScaleSetup &setup);
     void start_scale_init();
     void start_scale_sync();
@@ -1319,10 +1364,11 @@ private:
     CommandStatus
     choose_battle_effects(Seat actor, const ChooseBattleEffects &command,
                           const std::optional<CardId> *aggressive = nullptr);
-    CommandStatus compile(Seat actor, const CompileModule &command,
-                          const CompileChoice *choice = nullptr,
-                          bool free = false,
-                          std::optional<bool> swarm_keep = {});
+    CommandStatus
+    compile(Seat actor, const CompileModule &command,
+            const CompileChoice *choice = nullptr, bool free = false,
+            std::optional<bool> swarm_keep = {},
+            std::optional<std::string_view> orbital_site_suit = {});
     bool can_compile_automatically(Seat actor) const;
     void finish_build_automation(Seat actor);
     void resolve_privilege_claim(Seat actor);

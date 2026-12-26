@@ -33,6 +33,13 @@ void MatchSession::Frame::discard_card(CardId card) {
   if (const auto effect = card_by_id(card).effect;
       effect && effect->effect == Effect::crash_dumps)
     state.crash_dump_processes.fill(0);
+  if (state.spacex && card_by_id(card).face.suit == "Orbital") {
+    if (card_by_id(card).monopoly)
+      state.available_monopolies.push_back(card);
+    else
+      state.spacex->constellation.push_back(card);
+    return;
+  }
   if (state.virus)
     state.virus->log.push_back(card);
   else
@@ -200,9 +207,9 @@ CommandStatus MatchSession::Frame::virus_run(const VirusRun &command) {
                       .actor = virus_seat,
                       .card = {},
                       .amount = 1});
-  } else if (!suit) {
-    return CommandStatus::invalid_virus_action;
   } else if (command.kind == VirusRunKind::score) {
+    if (!suit)
+      return CommandStatus::invalid_virus_action;
     const auto index = static_cast<std::size_t>(*suit);
     const auto hosts = virus_hosts()[index];
     if (command.node || hosts == 0 || virus.scored[index])
@@ -213,7 +220,7 @@ CommandStatus MatchSession::Frame::virus_run(const VirusRun &command) {
     score(points);
   } else {
     if (!command.node || node_index(*command.node) >= state.board.size() ||
-        state.map.node(*command.node).suit != face ||
+        !state.map.matches(*command.node, face) ||
         !can_place_at(virus_seat, *command.node))
       return CommandStatus::invalid_virus_action;
     auto &node = state.board[node_index(*command.node)];

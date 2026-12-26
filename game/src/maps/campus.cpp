@@ -476,6 +476,36 @@ std::span<const CampusLink> BoardMap::backbones() const {
   return {};
 }
 
+bool BoardMap::touches_backbone(NodeId node) const {
+  return std::ranges::any_of(backbones(), [node](CampusLink segment) {
+    return segment.first == node || segment.second == node;
+  });
+}
+
+bool BoardMap::backbone_connects(NodeId from, NodeId to) const {
+  if (from == to || node_index(from) >= nodes.size() ||
+      node_index(to) >= nodes.size())
+    return false;
+  std::vector<NodeId> pending{from};
+  std::array<bool, campus_node_count> visited{};
+  visited[node_index(from)] = true;
+  for (std::size_t index = 0; index < pending.size(); ++index) {
+    const auto here = pending[index];
+    for (const auto &segment : backbones()) {
+      const auto next = segment.first == here    ? segment.second
+                        : segment.second == here ? segment.first
+                                                 : NodeId::count;
+      if (next == to)
+        return true;
+      if (next != NodeId::count && !visited[node_index(next)]) {
+        visited[node_index(next)] = true;
+        pending.push_back(next);
+      }
+    }
+  }
+  return false;
+}
+
 bool BoardMap::link_is_open(NodeId from, NodeId to) const {
   const auto all = links();
   const auto found = std::ranges::find_if(
@@ -607,11 +637,18 @@ bool BoardMap::place_landmark(LandmarkKind kind, NodeId id, bool relocate) {
 }
 
 bool BoardMap::matches(NodeId id, std::string_view suit) const {
-  return node_index(id) < nodes.size() &&
-         (node(id).suit == suit ||
-          (suit == "Compute" && landmark(LandmarkKind::compute_hub) == id) ||
-          (suit == "Storage" && landmark(LandmarkKind::storage_hub) == id) ||
-          (suit == "Network" && landmark(LandmarkKind::network_hub) == id));
+  const auto index = node_index(id);
+  if (index >= nodes.size())
+    return false;
+  const auto station = stations[index];
+  if (suit == "Orbital")
+    return station != GroundStation::none;
+  if (station == GroundStation::starshield)
+    return false;
+  return node(id).suit == suit ||
+         (suit == "Compute" && landmark(LandmarkKind::compute_hub) == id) ||
+         (suit == "Storage" && landmark(LandmarkKind::storage_hub) == id) ||
+         (suit == "Network" && landmark(LandmarkKind::network_hub) == id);
 }
 
 bool BoardMap::movement_link(NodeId from, NodeId to) const {

@@ -27,7 +27,14 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
   const auto index = node_index(printed.id);
   const auto &node = view.board[index];
   std::ostringstream row;
-  row << printed.name << ' ' << printed.suit.front() << ' ';
+  const auto station = view.map.stations[index];
+  row << printed.name << ' ';
+  if (station == GroundStation::starlink)
+    row << printed.suit.front() << "+O ";
+  else
+    row << (station == GroundStation::starshield ? 'O' : printed.suit.front())
+        << ' ';
+
   for (std::size_t seat = 0; seat < view.turn_order.count; ++seat)
     row << (seat ? "/" : "") << node.processes[seat];
   row << "  ";
@@ -202,6 +209,8 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
     out << "  D Dist.  A Adopted";
   if (view.virus)
     out << "  I Infected Host";
+  if (view.spacex)
+    out << "  O Orbital  +O StarLink";
   if (view.scale)
     out << "  T Labeling Center  s Data Samples";
   if (view.swarm)
@@ -237,6 +246,12 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
           view.viewer == view.active)
         out << "sudo " << card.id << " PAYMENT_ID NODE COMMAND\n";
     }
+  }
+  if (view.spacex && view.active == view.viewer && view.turn && !view.winner) {
+    out << "constellation  |  deck-draw";
+    if (view.standard->faction_for(view.viewer) != Faction::spacex)
+      out << "  |  open-access NODE [CARD_ID]";
+    out << '\n';
   }
   if (view.botnet && view.turn && view.turn->phase != Phase::sync &&
       view.active == view.viewer && !view.botnet->payload_supply)
@@ -332,7 +347,8 @@ bool configure_terminal_match(MatchConfiguration &configuration,
            "opponent ibm|gnu|worm|virus  |  players 2|3|4\n"
            "factions FACTION FACTION [FACTION ...]\n"
            "draft 2|3|4 [ELIGIBLE_FACTION ...]\n"
-           "Factions: microsoft ibm gnu worm virus aws att botnet swarm scale\n"
+           "Factions: microsoft ibm gnu worm virus aws att botnet swarm scale "
+           "spacex\n"
            "rules standard|advanced  |  landmarks 0|1|2\n"
            "relocate-landmark yes|no (optional on Firewall or Switchboard)\n"
            "seed NUMBER|random  |  outage 10|11 6|8 12|13\n"

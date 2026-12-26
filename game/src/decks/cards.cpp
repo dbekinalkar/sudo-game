@@ -558,6 +558,45 @@ constexpr std::array full_decks{
 constexpr std::array<std::string_view, 3> deck_names{"base", "extensions",
                                                      "automation"};
 
+constexpr CardId first_orbital = first_monopoly + 3 * monopoly_count;
+
+constexpr Card orbit(CardId id, std::string_view name, Effect effect,
+                     std::array<std::string_view, 4> icons,
+                     bool persistent = true) {
+  return {id, {name, "Orbital"}, {}, EffectRecipe{effect, icons, persistent}};
+}
+
+constexpr std::array orbital{
+    orbit(first_orbital, "Spectrum Allocation", Effect::spectrum_allocation,
+          {"Orbital", "Any"}),
+    orbit(first_orbital + 1, "Spectrum Dispute", Effect::spectrum_dispute,
+          {"Orbital"}, false),
+    Card{
+        orbital_interrupt_card, {"Orbital Interrupt", "Orbital", true}, {}, {}},
+    orbit(first_orbital + 3, "Trade-In", Effect::trade_in, {"Any", "Any"},
+          false),
+    orbit(first_orbital + 4, "Roaming", Effect::roaming, {"Orbital", "Any"}),
+    Card{first_orbital + 5,
+         {"Global Coverage", "Orbital"},
+         {},
+         {},
+         Monopoly::global_coverage},
+    orbit(first_orbital + 6, "Onboard Processing", Effect::onboard_processing,
+          {"Compute"}),
+    orbit(first_orbital + 7, "Beamforming", Effect::beamforming, {"Orbital"}),
+    orbit(first_orbital + 8, "Phased Array", Effect::phased_array, {"Orbital"},
+          false),
+    orbit(first_orbital + 9, "Phased Array", Effect::phased_array, {"Orbital"},
+          false),
+    orbit(first_orbital + 10, "Onboard Storage", Effect::onboard_storage,
+          {"Storage"}),
+    orbit(first_orbital + 11, "Ground Relay", Effect::ground_relay,
+          {"Network"}),
+    orbit(first_orbital + 12, "User Terminal", Effect::user_terminal,
+          {"Orbital"}, false),
+    orbit(first_orbital + 13, "Downlink", Effect::downlink, {"Any"}, false),
+};
+
 }  // namespace
 
 std::optional<DeckKind> parse_deck_kind(std::string_view name) {
@@ -605,9 +644,15 @@ Card card_by_id(CardId id) {
     return extensions.at(id - 51);
   if (id < first_monopoly)
     return automation.at(id - 101);
+  if (id >= first_orbital)
+    return orbital.at(id - first_orbital);
   const auto offset = id - first_monopoly;
   return full_decks.at(offset / monopoly_count)
       .at(automation.size() + offset % monopoly_count);
+}
+
+std::span<const Card> orbital_cards() {
+  return orbital;
 }
 
 std::string_view module_name(Module module) {

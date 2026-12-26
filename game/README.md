@@ -136,6 +136,14 @@ In Init, use `scale deploy NODE CENTER front|back`, `scale pack CENTER`, and `sc
 
 Use `scale schedule CARD_ID COLUMN ...` to add cards or `scale shift FROM_COLUMN TASK TO_COLUMN` to move one card during Sync. The column names are `move`, `extract`, and `curate`. When an enemy removes a sample, use `scale bounty REGION` to return it off-grid.
 
+### SpaceX playtest
+
+Choose `factions spacex virus` in the interactive lobby. Use `setup-spacex NODE` at a backbone node. StarLink adds Orbital to the printed suit, and StarShield replaces it. In Init, compile at ground stations, then use `spacex reinforce` or `spacex reconnect [NODE ...]`.
+
+In Run, choose `spacex deploy NODE`, move from eligible origins with `spacex move FROM COUNT`, then enter `spacex finish station|battle|pass`. Use `spacex escalate NODE` to place or flip a StarShield and reinforce all StarShield stations. In Sync, resolve the listed Retaliation battles, then optionally spend a matching card with `spacex uplink CARD_ID`.
+
+Use `view` to inspect ground stations and the public Constellation. Enter `constellation` to take the next first draw from that pile if available, or `deck-draw` to use the deck. Other factions can submit `open-access NODE [CARD_ID]` to flip a StarShield where they have pieces.
+
 ### Maps
 
 Campus is the default. Prefix the play or server mode with `--map backbone` to use Backbone, for example `sudo_game --map backbone tui 42`. Enter numbered nodes on Backbone, such as `setup-microsoft 1 5 1 10` and `setup-ibm 3 compiler`. The seed fixes the four markers of each suit and the match record stores the map choice. Switchboard has a Shuttle. Use `shuttle FROM TO COUNT` to carry it on a move. On Firewall, use `open-link FROM TO CARD_ID` once during Run and score at Sync when you rule Relay. Partition keeps its Barrier and Bridge as separate movement links. For Outage, optionally select covered sites with `--map outage --outage 10 6 12`. The three choices are `10|11`, `6|8`, and `12|13`.

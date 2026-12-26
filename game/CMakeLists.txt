@@ -13,6 +13,7 @@ add_library(sudo_game_core STATIC
     src/factions/botnet.cpp
     src/factions/swarm.cpp
     src/factions/scale.cpp
+    src/factions/spacex.cpp
   src/factions/gnu.cpp
   src/factions/ibm.cpp
   src/factions/microsoft.cpp
@@ -59,6 +60,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
       tests/botnet_test.cpp
       tests/swarm_test.cpp
       tests/scale_test.cpp
+      tests/spacex_test.cpp
       tests/setup_test.cpp
     )
     target_link_libraries(sudo_game_tests PRIVATE sudo_game_core Catch2::Catch2WithMain)

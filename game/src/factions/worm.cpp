@@ -65,14 +65,32 @@ void MatchSession::Frame::setup_worm(const WormSetup &setup) {
     worm.deck.pop_back();
   }
 
-  std::array host_modules{M::ram, M::network_interface, M::compiler,
-                          M::exploit};
-  shuffle(host_modules, random);
+  stock_abandoned_hosts();
+}
+
+void MatchSession::Frame::stock_abandoned_hosts() {
+  if (state.hosts_stocked)
+    return;
+  std::array modules{M::ram, M::network_interface, M::compiler, M::exploit};
+  shuffle(modules, random);
   std::size_t next = 0;
-  for (const auto &node : state.map.nodes) {
+  for (const auto &node : state.map.nodes)
     if (node.abandoned_host)
-      worm.hosts[node_index(node.id)] = host_modules[next++];
-  }
+      state.host_modules[node_index(node.id)].push_back(modules.at(next++));
+  state.hosts_stocked = true;
+}
+
+std::optional<Module> MatchSession::Frame::take_host_module(NodeId node) {
+  auto &modules = state.host_modules[node_index(node)];
+  auto &slots = state.board[node_index(node)].slots;
+  const auto host = std::ranges::find(slots, ExpansionSlot{AbandonedHost{}});
+  if (modules.empty() || host == slots.end())
+    return std::nullopt;
+  const auto payload = modules.back();
+  modules.pop_back();
+  if (modules.empty())
+    *host = std::monostate{};
+  return payload;
 }
 
 void MatchSession::Frame::start_worm_init() {
@@ -192,20 +210,15 @@ CommandStatus MatchSession::Frame::scan_worm() {
   const auto *node = std::get_if<NodeId>(&*worm.view.pawn);
   if (!node)
     return CommandStatus::invalid_worm_action;
-  auto &hidden = worm.hosts[node_index(*node)];
-  if (!hidden || !exhaust_worm(M::scanner))
+  const auto module = take_host_module(*node);
+  if (!module || !exhaust_worm(M::scanner))
     return CommandStatus::invalid_worm_action;
-  worm.view.modules.push_back({*hidden});
+  worm.view.modules.push_back({*module});
   events.push_back({.kind = EventKind::worm_scanned,
                     .actor = worm_seat,
                     .card = {},
                     .location = *node,
-                    .module = *hidden});
-  hidden.reset();
-  auto &slots = state.board[node_index(*node)].slots;
-  const auto host = std::ranges::find(slots, ExpansionSlot{AbandonedHost{}});
-  if (host != slots.end())
-    *host = std::monostate{};
+                    .module = *module});
   SeatCounts points{};
   points[seat_index(worm_seat)] = 1;
   score(points);

@@ -28,9 +28,9 @@ void write_counts(std::ostream &out, const SeatCounts &counts,
     out << (index ? separator : "") << counts[index];
 }
 
-constexpr std::array<std::string_view, 9> casualty_names{
+constexpr std::array<std::string_view, 10> casualty_names{
     "slot1",    "slot2",   "slot3",    "license", "hq",
-    "adoption", "gateway", "exchange", "payload"};
+    "adoption", "gateway", "exchange", "payload", "overload"};
 
 constexpr std::array<std::string_view, 3> gnu_response_names{
     "restore", "copyleft", "repo"};
@@ -105,6 +105,7 @@ std::string render_view(const PlayerView &view) {
       case Faction::microsoft:
       case Faction::att:
       case Faction::botnet:
+      case Faction::swarm:
         out << process_reserve(view.board, seat, *faction) -
                    view.crash_dump_processes[index] - carrier_held -
                    (faction == Faction::microsoft ? restoring : 0);
@@ -157,6 +158,10 @@ std::string render_view(const PlayerView &view) {
                                    *view.draft->pending_placement->worm_profile)
                              : "thief|recycler|ranger")
               << " REGION.\n";
+          break;
+        case Faction::swarm:
+          out << "Use setup-swarm NODE to place the Orchestrator and GPU "
+                 "Cluster.\n";
           break;
         case Faction::botnet:
           out << "Use setup-botnet COMPUTE STORAGE NETWORK"
@@ -357,6 +362,23 @@ std::string render_view(const PlayerView &view) {
         out << ' ' << card.id << ' ' << card.face.name;
       out << '\n';
     }
+  }
+  if (view.swarm) {
+    const auto &swarm = *view.swarm;
+    out << "AI Swarm Objective: "
+        << swarm_objectives[static_cast<std::size_t>(swarm.objective)].name
+        << "\nOrchestrator: "
+        << (swarm.orchestrator ? view.map.node(*swarm.orchestrator).name
+                               : "Off map");
+    if (swarm.rolled_suit)
+      out << " | Last Overload roll: " << *swarm.rolled_suit;
+    out << "\nCommand " << swarm_track_level(swarm.command.size());
+    for (const auto module : swarm.command)
+      out << " | " << module_name(module);
+    out << "\nCapacity " << swarm_track_level(swarm.capacity.size());
+    for (const auto module : swarm.capacity)
+      out << " | " << module_name(module);
+    out << '\n';
   }
   if (view.botnet) {
     out << "Botnet Payloads in supply: " << view.botnet->supply << '\n';
@@ -1250,6 +1272,8 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
             << map.node(virus->home).name;
       } else if (const auto *aws = std::get_if<AwsSetup>(&*entry.setup)) {
         out << "AWS placed a Gateway at " << map.node(aws->home).name;
+      } else if (const auto *swarm = std::get_if<SwarmSetup>(&*entry.setup)) {
+        out << "AI Swarm garrisoned " << map.node(swarm->home).name;
       } else if (std::holds_alternative<BotnetSetup>(*entry.setup)) {
         out << "Botnet placed its starting pieces";
       } else if (std::holds_alternative<AttSetup>(*entry.setup)) {
@@ -1257,6 +1281,31 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
       } else {
         out << "GNU set up the Repo";
       }
+      break;
+    case EventKind::swarm_objective:
+      out << "selected " << swarm_objectives.at(entry.amount).name;
+      break;
+    case EventKind::swarm_overload:
+      out << "placed Overload at " << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::swarm_roll:
+      out << "rolled " << action_suits.at(entry.amount) << " for Overload";
+      break;
+    case EventKind::swarm_failover:
+      out << "restored the Orchestrator at "
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::swarm_footprint:
+      out << "scored " << entry.amount << " from Footprint";
+      break;
+    case EventKind::swarm_module_gained:
+      out << "installed " << module_name(*entry.module) << " on the Model Rack";
+      break;
+    case EventKind::swarm_module_removed:
+      out << "removed " << module_name(*entry.module) << " from the Model Rack";
+      break;
+    case EventKind::swarm_loot:
+      out << "looted " << module_name(*entry.module);
       break;
     case EventKind::botnet_planted:
       out << "planted a face-down Payload at "
@@ -1349,6 +1398,8 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
       if (*entry.service == ServiceType::data_center ||
           *entry.service == ServiceType::billing_center) {
         out << "AWS";
+      } else if (*entry.service == ServiceType::gpu_cluster) {
+        out << "AI Swarm";
       } else {
         out << (*entry.service == ServiceType::infected_host  ? "Virus"
                 : *entry.service == ServiceType::distribution ? "GNU"
@@ -1649,6 +1700,10 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_target:
     return "Choose a participating opponent for an action that accepts a "
            "target.";
+  case CommandStatus::invalid_swarm_action:
+    return "Choose an eligible AI Swarm action or payment.";
+  case CommandStatus::swarm_choice_required:
+    return "Resolve AI Swarm's current choice first.";
   case CommandStatus::locked_out:
     return "A face-up Lockout blocks moving from this node.";
   case CommandStatus::invalid_botnet_action:
@@ -1881,6 +1936,109 @@ static std::string execute_request(MatchSession &match, Seat viewer,
              "setup-aws NODE\n";
     }
     status = submit(*setup);
+  } else if (input.starts_with("setup-swarm ")) {
+    const auto node = map.find_node(input.substr(12));
+    if (!node)
+      return "Usage: setup-swarm NODE\n";
+    status = submit(SetupCommand{SwarmSetup{*node}});
+  } else if (input.starts_with("swarm compile ")) {
+    const auto body = input.substr(14);
+    const auto split = body.find(' ');
+    const auto choice = body.substr(0, split);
+    const auto compile = split == std::string_view::npos
+                             ? std::nullopt
+                             : parse_compile(body.substr(split + 1), map);
+    if (!compile || (choice != "keep" && choice != "score"))
+      return "Usage: swarm compile keep|score CARD_ID NODE ...\n";
+    if (const auto *selected = std::get_if<CompileWithChoice>(&*compile))
+      status = submit(
+          SwarmCompile{selected->compile, selected->choice, choice == "keep"});
+    else
+      status = submit(SwarmCompile{
+          std::get<CompileModule>(*compile), {}, choice == "keep"});
+  } else if (input.starts_with("swarm ")) {
+    std::istringstream fields{std::string(input.substr(6))};
+    std::string verb, arg, extra;
+    fields >> verb;
+    constexpr auto usage = "Enter help for AI Swarm actions.\n";
+    SwarmAction command;
+    if (verb == "objective") {
+      const auto objective = fields >> arg ? parse_card_id(arg) : std::nullopt;
+      if (!objective || *objective == 0 || *objective > swarm_objectives.size())
+        return usage;
+      command =
+          ChooseSwarmObjective{static_cast<SwarmObjective>(*objective - 1)};
+    } else if (verb == "grow" || verb == "failover" || verb == "advance" ||
+               verb == "battle" || verb == "loot") {
+      const auto node = fields >> arg ? map.find_node(arg) : std::nullopt;
+      if (!node)
+        return usage;
+      if (verb == "grow")
+        command = SwarmGrowOverload{*node};
+      else if (verb == "failover")
+        command = SwarmFailover{*node};
+      else if (verb == "advance") {
+        const auto count = fields >> arg ? parse_card_id(arg) : std::nullopt;
+        if (!count)
+          return usage;
+        command = SwarmAdvanceMove{*node, *count};
+      } else {
+        std::optional<Seat> defender;
+        if (fields >> arg) {
+          defender = parse_seat_number(arg, match.player_count());
+          if (!defender)
+            return usage;
+        }
+        command = SwarmBattle{*node, defender, verb == "loot"};
+      }
+    } else if (verb == "overload" || verb == "build") {
+      const auto card = fields >> arg ? parse_card_id(arg) : std::nullopt;
+      const auto node = fields >> arg ? map.find_node(arg) : std::nullopt;
+      if (!card || !node)
+        return usage;
+      command = verb == "overload"
+                    ? SwarmAction{SwarmPlaceOverload{*card, *node}}
+                    : SwarmAction{SwarmBuild{*card, *node}};
+    } else if (verb == "roll")
+      command = SwarmRollOverload{};
+    else if (verb == "next")
+      command = SwarmFinishAdvance{};
+    else if (verb == "fault") {
+      SwarmFaultTolerance response{};
+      if (!read_nodes(fields, response.nodes, map))
+        return usage;
+      command = std::move(response);
+    } else if (verb == "take" || verb == "allocate") {
+      std::vector<Module> modules;
+      while (fields >> arg) {
+        const auto index = parse_card_id(arg);
+        if (!index || *index < 1 || *index > module_index(Module::count))
+          return usage;
+        modules.push_back(static_cast<Module>(*index - 1));
+      }
+      if (modules.empty() || (verb == "take" && modules.size() != 1))
+        return usage;
+      command = verb == "take"
+                    ? SwarmAction{SwarmLootModule{modules.front()}}
+                    : SwarmAction{SwarmRackAllocation{std::move(modules)}};
+    } else if (verb == "replace") {
+      if (!(fields >> arg) || (arg != "command" && arg != "capacity"))
+        return usage;
+      const auto command_track = arg == "command";
+      if (fields >> arg) {
+        const auto index = parse_card_id(arg);
+        if (!index || *index == 0)
+          return usage;
+        command = SwarmRackReplacement{command_track, *index - 1};
+      } else {
+        command = SwarmRackReplacement{command_track, {}};
+      }
+    } else {
+      return usage;
+    }
+    if (fields >> extra)
+      return usage;
+    status = submit(command);
   } else if (input.starts_with("setup-botnet ")) {
     std::istringstream fields{std::string(input.substr(13))};
     BotnetSetup setup{};

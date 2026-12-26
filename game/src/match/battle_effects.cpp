@@ -61,6 +61,19 @@ CommandStatus MatchSession::Frame::play_exception_handler(
 }
 
 void MatchSession::Frame::offer_before_roll(const BattlePrompt &battle) {
+  if (state.swarm && !battle.swarm_fault_offered &&
+      state.swarm->objective == SwarmObjective::fault_tolerance &&
+      (swarm_at(battle.attacker, battle.node) ||
+       swarm_at(battle.defender, battle.node)) &&
+      std::ranges::any_of(state.map.nodes, [&](const auto &node) {
+        return state.swarm->overloads[node_index(node.id)] &&
+               (node.id == battle.node ||
+                state.map.link_is_open(node.id, battle.node));
+      })) {
+    state.swarm_fault_battle = battle;
+    state.swarm_fault_battle->swarm_fault_offered = true;
+    return;
+  }
   BeforeRollPrompt prompt{battle.node, {}, {}};
   for (const auto seat : {std::min(battle.attacker, battle.defender),
                           std::max(battle.attacker, battle.defender)}) {

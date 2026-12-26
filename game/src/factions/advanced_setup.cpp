@@ -241,6 +241,31 @@ bool StandardSetup::apply_advanced(Seat actor, const SetupCommand &command,
     homelands.push_back(choice->home);
     return true;
   }
+  if (const auto *choice = std::get_if<SwarmSetup>(&command)) {
+    if (faction != Faction::swarm || swarm_home)
+      return false;
+    candidates.clear();
+    for (const auto &node : map.nodes) {
+      if (map.edge(node.id) &&
+          std::ranges::find(homelands, node.id) == homelands.end() &&
+          std::ranges::any_of(std::span(board[node_index(node.id)].slots)
+                                  .first(node.expansion_slots),
+                              [](const auto &slot) {
+                                return std::holds_alternative<std::monostate>(
+                                    slot);
+                              }))
+        candidates.push_back(node.id);
+    }
+    const auto allowed = preferred_homelands(map, candidates, homelands, 2);
+    if (std::ranges::find(allowed, choice->home) == allowed.end() ||
+        !place_service(board, choice->home, {actor, ServiceType::gpu_cluster},
+                       map))
+      return false;
+    board[node_index(choice->home)].processes[seat] = 4;
+    swarm_home = choice->home;
+    homelands.push_back(choice->home);
+    return true;
+  }
   if (const auto *choice = std::get_if<BotnetSetup>(&command))
     return place_botnet(actor, *choice, board, map, true);
   if (const auto *choice = std::get_if<AttSetup>(&command))

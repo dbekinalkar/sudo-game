@@ -58,7 +58,8 @@ enum class ServiceType {
   distribution,
   infected_host,
   data_center,
-  billing_center
+  billing_center,
+  gpu_cluster
 };
 
 struct Service {

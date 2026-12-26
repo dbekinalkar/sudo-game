@@ -757,12 +757,52 @@ async function boardMarch() {
       await origin.evaluate(
         (node) => getComputedStyle(node, "::after").animationName,
       ),
-      "legal-target-sweep",
+      "action-ripple",
     );
     assert(
       await origin.evaluate((node) => node.closest(".board-surface") !== null),
     );
+    const ringStarts = () =>
+      page.locator(".match-shell").evaluate((shell) =>
+        shell
+          .getAnimations({ subtree: true })
+          .filter((animation) => animation.animationName === "action-ripple")
+          .map((animation) => animation.startTime),
+      );
+    const firstRings = await ringStarts();
+    assert(firstRings.length > 1, "Multiple legal clearings ripple");
+    assert(
+      firstRings.every((time) => time === 0),
+      "Rings share a clock",
+    );
     await origin.press("Enter");
+    await destination.waitFor();
+    const selectedOrigin = page.locator('[data-node="A2"]');
+    assert.equal(
+      await selectedOrigin.evaluate(
+        (node) => getComputedStyle(node, "::after").borderTopStyle,
+      ),
+      "double",
+    );
+    const retired = page
+      .locator('.board-surface [data-choice-state="unavailable"]')
+      .first();
+    await retired.waitFor();
+    assert.deepEqual(
+      await retired.evaluate((node) => {
+        const ring = getComputedStyle(node, "::after");
+        return [
+          ring.borderTopStyle,
+          ring.borderTopWidth,
+          node.hasAttribute("data-next-option"),
+        ];
+      }),
+      ["dashed", "3px", false],
+    );
+    assert(
+      (await ringStarts()).every((time) => time === 0),
+      "Rings stay in phase after a choice",
+    );
     await destination.click();
     await count.press("Enter");
     await page.locator(".match-effects .move-spark").waitFor();
@@ -772,6 +812,21 @@ async function boardMarch() {
       "Second-leg choices wait for the preview",
     );
     await page.locator("[data-submit-choice]").waitFor();
+    assert.equal(
+      await oneMove.evaluate(
+        (node) => getComputedStyle(node, "::after").animationName,
+      ),
+      "action-ripple",
+    );
+    await destination.waitFor();
+    assert.deepEqual(
+      await destination.evaluate((node) => [
+        getComputedStyle(node, "::after").borderTopStyle,
+        getComputedStyle(node, "::before").animationName,
+      ]),
+      ["double", "action-ripple"],
+      "A selected origin for the second leg is still selectable",
+    );
     assert.equal(call("view", 1).revision, revision, "Preview is seat-local");
     const a1 = call("view", 1).nodes.find((node) => node.id === "A1");
     assert(

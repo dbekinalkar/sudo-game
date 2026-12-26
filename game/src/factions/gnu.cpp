@@ -59,7 +59,7 @@ std::size_t MatchSession::Frame::gnu_reserve() const {
   constexpr std::size_t gnu_supply = 10;
   auto reserve = gnu_supply - state.gnu->maintainers -
                  state.crash_dump_processes[seat_index(gnu_seat)] -
-                 att_reserved(gnu_seat);
+                 att_reserved(gnu_seat) - held_as_asset(gnu_seat);
   for (const auto &node : state.board)
     reserve -= node.processes[seat_index(gnu_seat)];
   return reserve;

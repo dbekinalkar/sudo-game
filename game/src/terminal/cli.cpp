@@ -28,11 +28,12 @@ void write_counts(std::ostream &out, const SeatCounts &counts,
     out << (index ? separator : "") << counts[index];
 }
 
-constexpr std::array<std::string_view, 12 + scale_sample_count> casualty_names{
-    "slot1",   "slot2",    "slot3",    "license",  "hq",      "adoption",
-    "gateway", "exchange", "payload",  "overload", "sample1", "sample2",
-    "sample3", "sample4",  "sample5",  "sample6",  "sample7", "sample8",
-    "sample9", "sample10", "sample11", "sample12", "station", "endpoint"};
+constexpr std::array<std::string_view, 16 + scale_sample_count> casualty_names{
+    "slot1",       "slot2",    "slot3",    "license",  "hq",      "adoption",
+    "gateway",     "exchange", "payload",  "overload", "sample1", "sample2",
+    "sample3",     "sample4",  "sample5",  "sample6",  "sample7", "sample8",
+    "sample9",     "sample10", "sample11", "sample12", "station", "endpoint",
+    "persistence", "cell1",    "cell2",    "cell3"};
 
 constexpr std::array<std::string_view, 3> gnu_response_names{
     "restore", "copyleft", "repo"};
@@ -111,10 +112,19 @@ std::string render_view(const PlayerView &view) {
       case Faction::scale:
       case Faction::spacex:
       case Faction::crowdstrike:
+      case Faction::bears:
         out << process_reserve(view.board, seat, *faction) -
                    view.crash_dump_processes[index] - carrier_held -
+                   (view.bears ? std::ranges::count(view.bears->assets, seat,
+                                                    &BearsAsset::owner)
+                               : 0) -
                    (faction == Faction::crowdstrike ? view.crowdstrike->reserves
                                                     : 0) -
+                   (faction == Faction::bears
+                        ? std::accumulate(view.bears->operators.begin(),
+                                          view.bears->operators.end(),
+                                          std::size_t{})
+                        : 0) -
                    (faction == Faction::microsoft ? restoring : 0);
         break;
       }
@@ -165,6 +175,17 @@ std::string render_view(const PlayerView &view) {
                                    *view.draft->pending_placement->worm_profile)
                              : "thief|recycler|ranger")
               << " REGION.\n";
+          break;
+        case Faction::bears:
+          out << "Use setup-bears PROFILE REGION PROFILE REGION PROFILE "
+                 "REGION.\n";
+          if (view.draft) {
+            out << "Choose three dealt profiles:";
+            for (const auto profile : view.draft->pending_placement->cells)
+              out << ' '
+                  << cell_profiles[static_cast<std::size_t>(profile)].name;
+            out << '\n';
+          }
           break;
         case Faction::crowdstrike:
           out << "Use setup-crowdstrike HOME POST to place six processes.\n";
@@ -380,6 +401,38 @@ std::string render_view(const PlayerView &view) {
         out << ' ' << card.id << ' ' << card.face.name;
       out << '\n';
     }
+  }
+  if (view.bears) {
+    const auto &bears = *view.bears;
+    out << "Dancing Bears Cells\n";
+    for (std::size_t i = 0; i < bears.cells.size(); ++i) {
+      const auto &cell = bears.cells[i];
+      const auto &profile =
+          cell_profiles[static_cast<std::size_t>(cell.profile)];
+      out << i + 1 << ' ' << profile.name << " | "
+          << (bears.active == i ? "Active"
+              : cell.ready      ? "Ready"
+                                : "Retired");
+      if (cell.site)
+        out << " | " << view.map.location_name(*cell.site);
+      else
+        out << " | Off map";
+      out << " | " << profile.ability << '\n';
+    }
+    out << "Arsenal";
+    for (std::size_t i = 0; i < bears.arsenal.size(); ++i)
+      out << " | " << i + 1 << ' ' << module_name(bears.arsenal[i].type)
+          << (bears.arsenal[i].ready ? "" : " exhausted");
+    out << "\nOff-grid Operators";
+    for (std::size_t i = 0; i < view.map.region_count(); ++i)
+      if (bears.operators[i])
+        out << " | " << view.map.location_name(static_cast<RegionId>(i)) << ' '
+            << bears.operators[i];
+    out << "\nAssets";
+    for (const auto &asset : bears.assets)
+      out << " | " << faction_name(*view.standard->faction_for(asset.owner))
+          << " at " << view.map.location_name(asset.region);
+    out << '\n';
   }
   if (view.crowdstrike) {
     const auto &crowd = *view.crowdstrike;
@@ -1390,6 +1443,8 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
             << map.node(virus->home).name;
       } else if (const auto *aws = std::get_if<AwsSetup>(&*entry.setup)) {
         out << "AWS placed a Gateway at " << map.node(aws->home).name;
+      } else if (std::holds_alternative<BearsSetup>(*entry.setup)) {
+        out << "Dancing Bears placed three Cells and their Operators";
       } else if (const auto *crowd =
                      std::get_if<CrowdStrikeSetup>(&*entry.setup)) {
         out << "CrowdStrike set up at " << map.node(crowd->home).name << " and "
@@ -1408,6 +1463,40 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
       } else {
         out << "GNU set up the Repo";
       }
+      break;
+    case EventKind::bears_readied:
+      out << "readied Cell " << entry.amount + 1;
+      if (entry.location)
+        out << " at " << map.location_name(*entry.location);
+      break;
+    case EventKind::bears_retired:
+      out << "retired Cell " << entry.amount + 1;
+      break;
+    case EventKind::bears_moved:
+      out << "moved a Cell with " << entry.amount << " Operators to "
+          << map.location_name(*entry.location);
+      break;
+    case EventKind::bears_persistence:
+      out << "placed Persistence at " << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::bears_capture:
+      out << "captured an Asset at " << map.location_name(*entry.location);
+      break;
+    case EventKind::bears_release:
+      out << "recovered " << entry.amount << " Assets at "
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::bears_disperse:
+      out << "dispersed an Operator to " << map.location_name(*entry.location);
+      break;
+    case EventKind::bears_score:
+      out << "scored " << entry.amount << " from Assets and Persistence";
+      break;
+    case EventKind::bears_arsenal:
+      out << "added " << module_name(*entry.module) << " to the Arsenal";
+      break;
+    case EventKind::bears_reset:
+      out << "reset all Cell Profiles and Arsenal modules";
       break;
     case EventKind::crowd_revealed:
       out << "revealed ";
@@ -1919,6 +2008,10 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_target:
     return "Choose a participating opponent for an action that accepts a "
            "target.";
+  case CommandStatus::invalid_bears_action:
+    return "Choose an eligible Cell action, module, or destination.";
+  case CommandStatus::bears_choice_required:
+    return "Resolve the current Dancing Bears choice first.";
   case CommandStatus::invalid_crowd_action:
     return "Choose an eligible CrowdStrike card, Endpoint, or Reserve action.";
   case CommandStatus::crowd_response_required:
@@ -2169,6 +2262,132 @@ static std::string execute_request(MatchSession &match, Seat viewer,
              "setup-aws NODE\n";
     }
     status = submit(*setup);
+  } else if (input.starts_with("setup-bears ")) {
+    std::istringstream fields{std::string(input.substr(12))};
+    std::string word, extra;
+    BearsSetup setup{};
+    constexpr auto usage =
+        "Usage: setup-bears PROFILE REGION PROFILE REGION PROFILE REGION\n";
+    for (std::size_t i = 0; i < setup.profiles.size(); ++i) {
+      const auto profile =
+          fields >> word ? parse_cell_profile(word) : std::nullopt;
+      const auto region = fields >> word ? map.find_region(word) : std::nullopt;
+      if (!profile || !region)
+        return usage;
+      setup.profiles[i] = *profile;
+      setup.regions[i] = *region;
+    }
+    if (fields >> extra)
+      return usage;
+    status = submit(SetupCommand{setup});
+  } else if (input.starts_with("bears compile ")) {
+    const auto parsed = parse_compile(input.substr(14), map);
+    if (!parsed)
+      return "Usage: bears compile CARD_ID NODE ...\n";
+    if (const auto *choice = std::get_if<CompileWithChoice>(&*parsed))
+      status =
+          submit(BearsAction{BearsCompile{choice->compile, choice->choice}});
+    else
+      status = submit(
+          BearsAction{BearsCompile{std::get<CompileModule>(*parsed), {}}});
+  } else if (input.starts_with("bears ")) {
+    std::istringstream fields{std::string(input.substr(6))};
+    std::string verb, word, extra;
+    fields >> verb;
+    constexpr auto usage = "Enter help for Dancing Bears actions.\n";
+    BearsAction action;
+    if (verb == "ready") {
+      const auto cell = fields >> word ? parse_card_id(word) : std::nullopt;
+      if (!cell || *cell == 0)
+        return usage;
+      std::optional<RegionId> place;
+      if (fields >> word && !(place = map.find_region(word)))
+        return usage;
+      action = ReadyBearsCell{static_cast<std::size_t>(*cell - 1), place};
+    } else if (verb == "move") {
+      if (!(fields >> word))
+        return usage;
+      std::optional<CampusLocation> site;
+      if (const auto node = map.find_node(word))
+        site = *node;
+      else if (const auto region = map.find_region(word))
+        site = *region;
+      const auto count = fields >> word ? parse_card_id(word) : std::nullopt;
+      if (!site || !count)
+        return usage;
+      action = BearsMove{*site, *count};
+    } else if (verb == "battle") {
+      BearsBattle battle{};
+      if (fields >> word) {
+        if (word != "-" &&
+            !(battle.defender = parse_seat_number(word, match.player_count())))
+          return usage;
+        if (fields >> word && !(battle.escape = map.find_region(word)))
+          return usage;
+      }
+      action = battle;
+    } else if (verb == "take") {
+      const auto owner = fields >> word
+                             ? parse_seat_number(word, match.player_count())
+                             : std::nullopt;
+      const auto module = fields >> word ? parse_card_id(word) : std::nullopt;
+      if (!owner || !module || *module == 0 ||
+          *module > module_index(Module::count))
+        return usage;
+      action = BearsAcquireModule{*owner, static_cast<Module>(*module - 1)};
+    } else if (verb == "op") {
+      constexpr std::array names{"dash",     "assault", "skirmish", "escape",
+                                 "mobilize", "cache",   "bootstrap"};
+      if (!(fields >> word))
+        return usage;
+      const auto choice = std::ranges::find(names, word);
+      if (choice == names.end())
+        return usage;
+      StartBearsOperation operation{
+          static_cast<BearsOperation>(choice - names.begin()), {}};
+      while (fields >> word) {
+        const auto module = parse_card_id(word);
+        if (!module || *module == 0)
+          return usage;
+        operation.payments.push_back(*module - 1);
+      }
+      action = std::move(operation);
+    } else if (verb == "finish") {
+      action = FinishBearsOperation{};
+    } else if (verb == "recruit") {
+      const auto node = fields >> word ? map.find_node(word) : std::nullopt;
+      const auto card = fields >> word ? parse_card_id(word) : std::nullopt;
+      if (!node || !card)
+        return usage;
+      action = BearsRecruit{*node, *card};
+    } else if (verb == "release") {
+      std::optional<NodeId> node;
+      if (fields >> word && word != "pass" && !(node = map.find_node(word)))
+        return usage;
+      action = ReleaseBearsAssets{node};
+    } else if (verb == "release-seat") {
+      const auto owner = fields >> word
+                             ? parse_seat_number(word, match.player_count())
+                             : std::nullopt;
+      if (!owner)
+        return usage;
+      action = ChooseAssetRelease{*owner};
+    } else if (verb == "capture" || verb == "disperse") {
+      const auto region = fields >> word ? map.find_region(word) : std::nullopt;
+      if (!region)
+        return usage;
+      action = verb == "capture" ? BearsAction{ChooseBearsCapture{*region}}
+                                 : BearsAction{ResolveBearsDisperse{*region}};
+    } else if (verb == "ability") {
+      if (!(fields >> word) || (word != "use" && word != "pass"))
+        return usage;
+      action = ChooseBearsBattleAbility{word == "use"};
+    } else {
+      return usage;
+    }
+    if (fields >> extra)
+      return usage;
+    status = submit(action);
   } else if (input.starts_with("setup-crowdstrike ")) {
     std::istringstream fields{std::string(input.substr(18))};
     std::string word, extra;

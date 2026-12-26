@@ -31,6 +31,9 @@ AdvancedDraft::deal(const SeatOrder &order, std::span<const Faction> eligible,
     else if (order.count != 2)
       remaining.push_back(faction);
   }
+  if (included[static_cast<std::size_t>(Faction::bears)] &&
+      included[static_cast<std::size_t>(Faction::worm)])
+    return std::nullopt;
   if (militants.empty() ||
       militants.size() + remaining.size() < order.count + 1)
     return std::nullopt;
@@ -47,6 +50,13 @@ AdvancedDraft::deal(const SeatOrder &order, std::span<const Faction> eligible,
       constexpr std::array profiles{WormProfile::thief, WormProfile::recycler,
                                     WormProfile::ranger};
       card.worm_profile = profiles[bounded_draw(random, profiles.size())];
+    }
+    if (faction == Faction::bears) {
+      std::array<CellProfile, cell_profiles.size()> options{};
+      for (std::size_t index = 0; index < options.size(); ++index)
+        options[index] = static_cast<CellProfile>(index);
+      shuffle(options, random);
+      card.cells.assign(options.begin(), options.begin() + 4);
     }
     draft.pool_.push_back(card);
   }
@@ -241,6 +251,8 @@ bool StandardSetup::apply_advanced(Seat actor, const SetupCommand &command,
     homelands.push_back(choice->home);
     return true;
   }
+  if (const auto *choice = std::get_if<BearsSetup>(&command))
+    return place_bears(actor, *choice, map);
   if (const auto *choice = std::get_if<CrowdStrikeSetup>(&command)) {
     if (faction != Faction::crowdstrike || crowdstrike ||
         choice->home == choice->post ||

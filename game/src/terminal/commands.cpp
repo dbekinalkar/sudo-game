@@ -60,6 +60,9 @@ std::string available_commands(const PlayerView &view) {
                       " REGION");
     case Faction::virus:
       return only(seat, "setup-virus NODE Compute|Storage|Network");
+    case Faction::bears:
+      return only(seat,
+                  "setup-bears PROFILE REGION PROFILE REGION PROFILE REGION");
     case Faction::crowdstrike:
       return only(seat, "setup-crowdstrike HOME POST");
     case Faction::spacex:
@@ -85,6 +88,27 @@ std::string available_commands(const PlayerView &view) {
     return (*view.starting_hands_ready)[seat_index(view.viewer)]
                ? "Waiting for the remaining seats to select starting hands."
                : "keep CARD_ID CARD_ID CARD_ID";
+  }
+  if (view.bears) {
+    const auto &bears = *view.bears;
+    const auto owner = view.standard->seat_for(Faction::bears).value();
+    const auto regions = [&](std::string line,
+                             std::span<const RegionId> choices) {
+      for (const auto region : choices)
+        line += " | " + std::string(view.map.location_name(region));
+      return line;
+    };
+    if (bears.choosing_battle_ability)
+      return only(owner, "Cell ability | bears ability use|pass");
+    if (bears.disperse_responder)
+      return only(
+          *bears.disperse_responder,
+          regions("Disperse | bears disperse REGION", bears.disperse_regions));
+    if (!bears.capture_regions.empty())
+      return only(owner, regions("Capture | bears capture REGION",
+                                 bears.capture_regions));
+    if (bears.release)
+      return only(*bears.release, "Asset recovery | bears release NODE|pass");
   }
   if (view.crowdstrike && view.crowdstrike->exception)
     return only(*view.standard->seat_for(Faction::crowdstrike),
@@ -256,6 +280,35 @@ std::string available_commands(const PlayerView &view) {
     return "Onboard | onboard CARD_ID NODE ...  |  end to continue Sync";
   if (view.downlink_card)
     return "Downlink | compile " + std::to_string(*view.downlink_card);
+  if (faction == Faction::bears && view.bears) {
+    const auto &bears = *view.bears;
+    switch (view.turn->phase) {
+    case Phase::init:
+      return bears.active ? "end to begin Operations"
+                          : "bears ready CELL_INDEX [REGION] (see view)";
+    case Phase::run:
+      if (bears.operation == BearsOperation::bootstrap)
+        return "bears compile CARD_ID NODE ...  |  bears finish";
+      if (bears.operation == BearsOperation::dash)
+        return "bears move NODE|REGION OPERATORS  |  bears finish";
+      if (bears.operation)
+        return "bears battle [DEFENDER_SEAT [ESCAPE_REGION]]  |  bears move "
+               "NODE|REGION OPERATORS";
+      return "bears move NODE|REGION OPERATORS  |  bears battle "
+             "[DEFENDER_SEAT]\n"
+             "bears compile CARD_ID NODE ...  |  bears take SEAT MODULE_INDEX\n"
+             "bears op dash|assault|skirmish|escape|mobilize|cache|bootstrap "
+             "ARSENAL_INDEX ...  |  end";
+    case Phase::sync:
+      if (!bears.release_candidates.empty())
+        return "bears release-seat SEAT";
+      if (bears.sync == BearsSyncStep::recruit)
+        return "bears recruit NODE CARD_ID  |  end to Reset";
+      if (bears.sync == BearsSyncStep::reset)
+        return "end to resolve Reset";
+      return view.hand.size() > 5 ? "discard CARD_ID" : "end";
+    }
+  }
   if (faction == Faction::crowdstrike && view.crowdstrike) {
     const auto &crowd = *view.crowdstrike;
     switch (view.turn->phase) {

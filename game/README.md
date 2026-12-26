@@ -152,6 +152,14 @@ In Sync, use `crowd review CARD_ID return` or choose the eligible Evict, Enforce
 
 Other factions can use `exception NODE` to switch a Prevention Endpoint to Detection. CrowdStrike can answer with `crowd respond store`, `crowd respond COUNT`, or `crowd respond pass`. When CrowdStrike and Global Coverage both support a defense, the defender uses `support-losses CROWDSTRIKE_COUNT ORBITAL_COUNT` when prompted.
 
+### Dancing Bears playtest
+
+Choose `factions bears aws` in the interactive lobby. Place three different Cells with `setup-bears PROFILE REGION PROFILE REGION PROFILE REGION`. In Advanced Setup, choose three of the four dealt profiles shown in `view`.
+
+Ready a Cell with `bears ready CELL_INDEX [REGION]`. Use `bears move NODE|REGION OPERATORS` to escort it, `bears battle [DEFENDER_SEAT]` to attack, or `bears compile CARD_ID NODE ...` to Acquire. Use `bears op ACTION ARSENAL_INDEX ...` to spend Arsenal modules. The commands panel shows choices for Capture, Disperse, and profile abilities when they occur.
+
+After three Cells retire, Reset readies the profiles and modules. The eligible enemy can use `bears release NODE` to recover Assets from adjoining regions or `bears release pass`.
+
 ### Maps
 
 Campus is the default. Prefix the play or server mode with `--map backbone` to use Backbone, for example `sudo_game --map backbone tui 42`. Enter numbered nodes on Backbone, such as `setup-microsoft 1 5 1 10` and `setup-ibm 3 compiler`. The seed fixes the four markers of each suit and the match record stores the map choice. Switchboard has a Shuttle. Use `shuttle FROM TO COUNT` to carry it on a move. On Firewall, use `open-link FROM TO CARD_ID` once during Run and score at Sync when you rule Relay. Partition keeps its Barrier and Bridge as separate movement links. For Outage, optionally select covered sites with `--map outage --outage 10 6 12`. The three choices are `10|11`, `6|8`, and `12|13`.

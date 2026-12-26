@@ -939,11 +939,10 @@ void MatchSession::Frame::finish_sync_start() {
     }
     draws += (uncovered > 2) + (uncovered > 5);
   } else if (state.faction_for(state.active) == Faction::microsoft) {
-    constexpr std::size_t track_size = 6;
     const auto uncovered =
-        track_size -
+        microsoft_service_track_size -
         tracks[static_cast<std::size_t>(ServiceType::deployment_server)];
-    draws += (uncovered > 2) + (uncovered > 4);
+    draws += microsoft_extra_draws(uncovered);
   }
   if (!state.winner && !state.deck.empty() &&
       has_effect(state.active, Effect::interrupt_handler) &&

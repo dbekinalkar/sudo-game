@@ -540,7 +540,7 @@ async function reconnectBattle() {
       .click();
     assert(
       await ibm
-        .getByRole("heading", { name: "Virus · Public board" })
+        .getByRole("heading", { name: "Virus · Public information" })
         .isVisible(),
     );
     assert(
@@ -786,23 +786,29 @@ async function boardMarch() {
 }
 
 async function denseMaps() {
-  for (const [map, count, overlays, width = 1440] of [
-    ["campus", 4, 0],
-    ["backbone", 2, 0],
-    ["switchboard", 2, 0],
-    ["firewall", 2, 0],
-    ["partition", 2, 0],
-    ["outage", 2, 7],
-    ["campus", 4, 0, 1280],
-    ["outage", 2, 7, 1280],
-  ]) {
+  for (const [map, width, height] of [
+    "campus",
+    "backbone",
+    "switchboard",
+    "firewall",
+    "partition",
+    "outage",
+  ].flatMap((map) =>
+    [
+      [1280, 800],
+      [1366, 768],
+      [1440, 920],
+    ].map(([width, height]) => [map, width, height]),
+  )) {
+    const count = map === "campus" ? 4 : 2;
+    const overlays = map === "outage" ? 7 : 0;
     const roster = count === 4 ? "microsoft ibm gnu virus" : "microsoft ibm";
     assert.deepEqual(
       call("create", 42, map, "base", count, "standard", roster, 0, overlays),
       {},
     );
     const context = await browser.newContext({
-      viewport: { width, height: width === 1280 ? 800 : 920 },
+      viewport: { width, height },
     });
     try {
       const page = await attach(context, 1, false, (view) => {
@@ -834,6 +840,19 @@ async function denseMaps() {
           .locator(".network-map canvas")
           .evaluate((canvas) => canvas.width)) > 500,
       );
+      await page.waitForFunction(() => {
+        const graph = document.querySelector(".network-map");
+        const bounds = graph.getBoundingClientRect();
+        return [...graph.querySelectorAll(".clearing")].every((node) => {
+          const box = node.getBoundingClientRect();
+          return (
+            box.left >= bounds.left + 7 &&
+            box.right <= bounds.right - 7 &&
+            box.top >= bounds.top + 7 &&
+            box.bottom <= bounds.bottom - 7
+          );
+        });
+      });
       const routes = call("view", 1).links;
       const crossing = await page.evaluate(async (links) => {
         const { routeBetween, crossesBox } = await import("/routes.mjs");
@@ -929,6 +948,76 @@ async function feedbackControls() {
   }
 }
 
+async function matchInformation() {
+  const record = join(temporary, "information.sudo");
+  execFileSync(native, ["--record", record, "standard", "42"], {
+    input: "quit\n",
+  });
+  assert.deepEqual(call("restore", await readFile(record, "utf8")), {});
+  for (const [seat, action] of [
+    [1, "setup-microsoft A1 A2 A1 B1"],
+    [2, "setup-ibm D3 compiler"],
+    [1, "end"],
+  ]) {
+    assert.deepEqual(
+      call("action", seat, call("view", seat).revision, action),
+      {},
+    );
+  }
+  const context = await browser.newContext({
+    viewport: { width: 1366, height: 768 },
+  });
+  try {
+    const owner = await attach(context, 1);
+    const before = call("view", 1);
+    assert.deepEqual(before.moduleMarket, call("view", 2).moduleMarket);
+    assert.deepEqual(before.microsoftTracks, call("view", 2).microsoftTracks);
+    assert.equal(
+      before.microsoftTracks.server.filter((slot) => slot.placed).length,
+      1,
+    );
+    assert.equal(
+      before.microsoftTracks.update.filter((slot) => slot.draws).length,
+      2,
+    );
+    const battle = owner.getByRole("button", { name: "Battle", exact: true });
+    await battle.waitFor();
+    assert(await battle.isDisabled());
+    const rail = await owner.locator(".map-dock").boundingBox();
+    const hand = owner.locator(".hand-peek-card");
+    assert.equal(await hand.count(), before.hand.length);
+    await hand.first().focus();
+    await owner.keyboard.press("Enter");
+    assert(
+      await owner
+        .locator(`[data-card="${before.hand[0].id}"]`)
+        .evaluate((tile) => tile === document.activeElement),
+    );
+    assert.equal(
+      await owner.getByText("Compile cost", { exact: true }).count(),
+      before.hand.length,
+    );
+    for (const tab of ["Turn sheet", "Players", "Log", "Help", "Board"]) {
+      await owner.getByRole("tab", { name: tab, exact: true }).click();
+      assert.deepEqual(await owner.locator(".map-dock").boundingBox(), rail);
+      assert(await battle.isDisabled());
+    }
+    await owner.getByRole("tab", { name: "Players" }).click();
+    await owner.locator('[data-rival="1"]').click();
+    assert.equal(await owner.locator(".service-track li").count(), 18);
+    assert.equal(
+      await owner.locator(".service-track .service-placed").count(),
+      3,
+    );
+    assert.equal(
+      await owner.locator(".module-market tbody tr").count(),
+      before.moduleMarket.length,
+    );
+  } finally {
+    await context.close();
+  }
+}
+
 async function privateKeep() {
   assert.deepEqual(
     call(
@@ -1017,6 +1106,7 @@ try {
         "virus",
       ]);
     }
+    await matchInformation();
     await denseMaps();
     await boardMarch();
     await feedbackControls();

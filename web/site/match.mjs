@@ -1,3 +1,4 @@
+import { actionNames } from "./action-names.mjs";
 import {
   feedbackSettings,
   highlightResult,
@@ -7,7 +8,7 @@ import {
   resultPanel,
 } from "./results.mjs";
 import { soundMixer } from "./cues.mjs";
-import { info, operatorCards, turnSheet } from "./turn.mjs";
+import { currentStep, info, operatorCards, turnSheet } from "./turn.mjs";
 import { button, element as h, field, panel, titleCase } from "./ui.mjs";
 import {
   cardRule,
@@ -15,8 +16,11 @@ import {
   factionGuide,
   rules,
   suitClass,
+  suitBadge,
 } from "./rules.mjs";
-import { colorFactionText, mapPanel, mark, seatClass } from "./board.mjs";
+import { colorFactionText, mapPanel, mark } from "./board.mjs";
+import { factionClass, serviceIcons, suitIcons } from "./assets/icons.mjs";
+import { cues } from "./assets/sound.mjs";
 
 const tabs = ["Board", "Faction", "Hand", "Players", "Log", "Help"];
 const names = {
@@ -166,8 +170,17 @@ function history(view, frame) {
   );
 }
 
-function turnStrip(view) {
+function turnProgress(view) {
   const active = view.players[view.active - 1];
+  const progress =
+    view.progress ??
+    (active.faction === "IBM" && view.ibm?.running
+      ? view.response
+        ? "Job resolving"
+        : view.ibm.next
+          ? "Next job · " + view.ibm.next
+          : "Queue complete"
+      : null);
   return h(
     "section",
     { class: "turn-strip", "aria-label": "Turn progress" },
@@ -176,52 +189,61 @@ function turnStrip(view) {
       { class: "turn-head" },
       h(
         "strong",
-        { class: seatClass(active.seat) },
-        `${mark(active.seat, active.faction)} ${active.faction}`,
+        { class: factionClass(active) },
+        active.faction === "Unassigned"
+          ? "Seat " + active.seat
+          : active.faction,
       ),
       h(
         "span",
         {},
         view.turn ? `Round ${view.round} · Turn ${view.turn}` : "Setup",
       ),
-      h(
-        "span",
-        { class: "phase-track" },
-        phases.map((phase) =>
-          h(
-            "span",
-            {
-              class: phase === view.phase ? "current-phase" : null,
-              "aria-current": phase === view.phase ? "step" : null,
-            },
-            phase,
-          ),
-        ),
-      ),
-      h(
-        "span",
-        { class: "muted" },
-        view.phase && view.actionsSpent != null
-          ? (view.progress ??
-              (view.ibm?.running && active.faction === "IBM"
-                ? view.response
-                  ? "Job resolving"
-                  : view.ibm.next
-                    ? "Job queue · " + view.ibm.next
-                    : "Queue complete"
-                : `Actions ${view.actionsSpent}/${view.actionLimit}`))
-          : null,
-      ),
     ),
-    h(
-      "ul",
-      { class: "match-scores" },
-      view.players.map((player) =>
-        h(
-          "li",
-          { class: seatClass(player.seat) },
-          `${mark(player.seat, player.faction)} ${player.faction}${player.seat === view.seat ? " · You" : ""} · ${player.scoreRemoved ? "Marker removed" : player.score + " VP"}`,
-        ),
+    view.phase
+      ? h(
+          "div",
+          { class: "phase-track" },
+          phases.map((phase) =>
+            h(
+              "span",
+              {
+                class: phase === view.phase ? "current-phase" : null,
+                "aria-current": phase === view.phase ? "step" : null,
+              },
+              phase,
+            ),
+          ),
+        )
+      : null,
+    progress || currentStep(view)
+      ? h("small", { class: "muted" }, progress ?? currentStep(view))
+      : null,
+    active.faction === "Microsoft" && view.phase === "Run"
+      ? h(
+          "small",
+          { class: "muted" },
+          `Actions ${view.actionsSpent}/${view.actionLimit}`,
+        )
+      : null,
+  );
+}
+
+function scores(view) {
+  return h(
+    "ul",
+    { class: "match-scores", "aria-label": "Scores" },
+    view.players.map((player) =>
+      h(
+        "li",
+        { class: factionClass(player) },
+        h("span", { "aria-hidden": "true" }, mark(player.seat, player.faction)),
+        " " +
+          (player.faction === "Unassigned"
+            ? "Seat " + player.seat
+            : player.faction),
+        player.seat === view.seat ? " · You" : "",
+        " · " + (player.scoreRemoved ? "Marker removed" : player.score + " VP"),
       ),
     ),
   );
@@ -275,11 +297,27 @@ function queuePanel(view) {
                       suitClass(job.suit) + (resolving ? " resolving-job" : ""),
                   },
                   h("span", { class: "job-number" }, job.index),
-                  h("span", { class: "job-suit" }, job.suit),
+                  h(
+                    "span",
+                    {
+                      class: "job-suit",
+                      "aria-label": job.suit,
+                      role: "img",
+                      title: job.suit,
+                    },
+                    suitIcons[job.suit] ?? "◇",
+                  ),
                   h(
                     "span",
                     { class: "job-status" },
-                    resolving ? "Resolving" : job.done ? "Done" : "Queued",
+                    resolving
+                      ? "Resolving"
+                      : job.done
+                        ? [
+                            h("span", { "aria-hidden": "true" }, "✓"),
+                            h("span", { class: "screen-reader" }, "Complete"),
+                          ]
+                        : "Queued",
                   ),
                 );
               }),
@@ -290,11 +328,98 @@ function queuePanel(view) {
   );
 }
 
+function microsoftTracks(tracks) {
+  if (!tracks) return null;
+  return panel(
+    "Microsoft service tracks",
+    h(
+      "p",
+      { class: "muted" },
+      "Filled slots show services on the board. VP is awarded when placed. Draw bonuses repeat in Sync.",
+    ),
+    Object.entries(microsoftServices).map(([key, name]) =>
+      h(
+        "div",
+        { class: "service-track" },
+        h("h3", {}, serviceIcons[name] + " · " + name),
+        h(
+          "ol",
+          {},
+          tracks[key].map(({ placed, points, draws }, index) =>
+            h(
+              "li",
+              { class: placed ? "service-placed" : null },
+              h(
+                "span",
+                { class: "screen-reader" },
+                `Slot ${index + 1} · ${placed ? "Placed" : "Available"}`,
+              ),
+              placed ? h("span", { "aria-hidden": "true" }, "✓") : null,
+              points ? h("span", {}, `+${points} VP`) : null,
+              draws ? h("span", {}, "+1 draw") : null,
+              !points && !draws ? h("span", {}, "Setup") : null,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function moduleMarket(view) {
+  if (!view.moduleMarket) return null;
+  return panel(
+    "Modules",
+    h(
+      "table",
+      { class: "module-market" },
+      h(
+        "thead",
+        {},
+        h(
+          "tr",
+          {},
+          ["Module", "To compile", "Compiled owners", "Worm inventory"].map(
+            (name) => h("th", { scope: "col" }, name),
+          ),
+        ),
+      ),
+      h(
+        "tbody",
+        {},
+        view.moduleMarket.map((module) =>
+          h(
+            "tr",
+            {},
+            h("th", { scope: "row" }, module.name),
+            h("td", {}, module.available),
+            h(
+              "td",
+              {},
+              module.owners.some(Boolean)
+                ? module.owners.flatMap((count, index) =>
+                    count
+                      ? [
+                          h(
+                            "span",
+                            { class: factionClass(view.players[index]) },
+                            `${view.players[index].faction} ×${count}`,
+                          ),
+                        ]
+                      : [],
+                  )
+                : "—",
+            ),
+            h("td", {}, module.wormInventory || "—"),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 function opponent(view, rival, choose) {
   const player = view.players[rival - 1];
-  const sites = view.nodes.filter(
-    (n) => n.processes[rival - 1] || n.slots.some((s) => s?.owner === rival),
-  );
   return [
     panel(
       "Players",
@@ -306,7 +431,7 @@ function opponent(view, rival, choose) {
             `${mark(p.seat, p.faction)} ${p.faction}`,
             () => choose(p.seat),
             {
-              class: seatClass(p.seat),
+              class: factionClass(p),
               "data-rival": p.seat,
               "aria-pressed": String(p.seat === rival),
             },
@@ -315,11 +440,11 @@ function opponent(view, rival, choose) {
       ),
     ),
     panel(
-      `${player.faction} · Public board`,
+      `${player.faction} · Public information`,
       h(
         "p",
         {},
-        `${player.scoreRemoved ? "Score marker removed" : player.score + " VP"} · ${player.handCount} cards in hand · ${sites.reduce((sum, n) => sum + n.processes[rival - 1], 0)} processes deployed`,
+        `${player.scoreRemoved ? "Score marker removed" : player.score + " VP"} · ${player.handCount} cards in hand`,
       ),
       player.reserve != null
         ? h("p", {}, `${player.reserve} licenses in reserve`)
@@ -335,32 +460,7 @@ function opponent(view, rival, choose) {
         ? h("p", {}, `${player.processReserve} processes in reserve`)
         : null,
       player.samples != null ? h("p", {}, `${player.samples} Samples`) : null,
-      player.pawn
-        ? h(
-            "p",
-            {},
-            `Worm pawn at ${player.pawn} · ${titleCase(player.profile)} profile`,
-          )
-        : null,
-      h("h3", {}, "Deployed pieces"),
-      sites.length
-        ? h(
-            "ul",
-            { class: "compact-list" },
-            sites.map((node) =>
-              h(
-                "li",
-                {},
-                `${node.id} · ${node.processes[rival - 1]} processes${node.ruler === rival ? " · Rules" : ""}${node.slots
-                  .filter((s) => s?.owner === rival)
-                  .map(
-                    (s) => " · " + s.name + (s.activated ? " (activated)" : ""),
-                  )
-                  .join("")}`,
-              ),
-            ),
-          )
-        : h("p", {}, "No pieces deployed."),
+      player.pawn ? h("p", {}, `${titleCase(player.profile)} profile`) : null,
       h("h3", {}, "Public effects"),
       player.effects.length
         ? h(
@@ -371,6 +471,10 @@ function opponent(view, rival, choose) {
         : h("p", {}, "No public effects in play."),
     ),
     player.faction === "IBM" ? queuePanel(view) : null,
+    player.faction === "Microsoft"
+      ? microsoftTracks(view.microsoftTracks)
+      : null,
+    moduleMarket(view),
   ].filter(Boolean);
 }
 
@@ -471,13 +575,8 @@ export function createMatchScreen(root, submit, requestChoices) {
                   audition = event.target.value;
                 },
               },
-              [
-                ["response", "Response due"],
-                ["move", "Movement"],
-                ["battle", "Battle"],
-                ["victory", "Match complete"],
-              ].map(([id, text]) =>
-                h("option", { value: id, selected: audition === id }, text),
+              Object.entries(cues).map(([id, { label }]) =>
+                h("option", { value: id, selected: audition === id }, label),
               ),
             ),
           ),
@@ -523,10 +622,10 @@ export function createMatchScreen(root, submit, requestChoices) {
   let tab = "Board",
     mode = "graph",
     actions = [];
+  let loadingActions = true;
   let sending = false,
     epoch = 0,
-    promptKey = "",
-    shownTargets = "";
+    promptKey = "";
   const focus = (selector) =>
     main.querySelector(selector)?.focus({ preventScroll: true });
   const mapOption = (option) => Boolean(option.site || option.anchor);
@@ -672,6 +771,44 @@ export function createMatchScreen(root, submit, requestChoices) {
     }
   }
 
+  function visibleActions() {
+    if (view.winner) return [];
+    const expected = actionNames(view);
+    if (view.response) return actions;
+    const faction = view.players[view.active - 1].faction;
+    if (
+      faction === "Microsoft" &&
+      view.phase === "Run" &&
+      expected.includes("admin")
+    ) {
+      const regular = [
+        "use",
+        "admin",
+        "march",
+        "battle",
+        "build",
+        "issue",
+        "roll-out",
+        "end",
+      ];
+      return [
+        ...expected.filter((command) => !regular.includes(command)),
+        ...regular,
+      ];
+    }
+    if (
+      faction === "GNU" &&
+      view.phase === "Sync" &&
+      view.step === "maintainers" &&
+      expected.includes("end")
+    ) {
+      return [
+        ...new Set(["move", "battle", "recruit", "organize", ...expected]),
+      ];
+    }
+    return expected;
+  }
+
   function decisions() {
     const compileStep =
       view.phase === "Run" &&
@@ -770,7 +907,7 @@ export function createMatchScreen(root, submit, requestChoices) {
             )
           : null,
         draft.prefix.length
-          ? h("p", {}, `Selected · ${draft.labels.join(" → ")}`)
+          ? h("p", {}, `Selected → ${draft.labels.join(" / ")}`)
           : null,
         card &&
           ["compile", "interrupt", "submit", "use"].includes(draft.command)
@@ -785,7 +922,7 @@ export function createMatchScreen(root, submit, requestChoices) {
               "div",
               { class: "decision-term" },
               h("h3", {}, setupTerm ?? answer.label),
-              info(helpTerm, rules[helpTerm], true),
+              info(helpTerm, rules[helpTerm]),
             )
           : null,
         buildQuote
@@ -800,7 +937,7 @@ export function createMatchScreen(root, submit, requestChoices) {
                   {},
                   `${buildTerm} · ${licenseCount(buildQuote.licenses)} · +${buildQuote.points} VP`,
                 ),
-                info(buildTerm, rules[buildTerm], true),
+                info(buildTerm, rules[buildTerm]),
               ),
               draft.prefix.length >= 2
                 ? h(
@@ -883,7 +1020,7 @@ export function createMatchScreen(root, submit, requestChoices) {
                           "div",
                           { class: "decision-term" },
                           choice,
-                          info(service, rules[service], true),
+                          info(service, rules[service]),
                         ),
                         quote
                           ? h(
@@ -915,7 +1052,12 @@ export function createMatchScreen(root, submit, requestChoices) {
                     ? draft.prefix.length === 3
                       ? "Confirm one move"
                       : "Confirm both moves"
-                    : "Confirm " + label(draft.command).toLowerCase(),
+                    : "Confirm " +
+                      (draft.command === "job"
+                        ? label("job")
+                        : label(draft.command).replace(/^./, (letter) =>
+                            letter.toLowerCase(),
+                          )),
                 () => play(draft.command, draft.prefix),
                 {
                   class: "primary",
@@ -971,8 +1113,9 @@ export function createMatchScreen(root, submit, requestChoices) {
       h(
         "div",
         { class: "action-list" },
-        actions.map((command) =>
-          button(
+        visibleActions().map((command) => {
+          const legal = actions.includes(command);
+          return button(
             h(
               "span",
               { class: "action-text" },
@@ -983,11 +1126,24 @@ export function createMatchScreen(root, submit, requestChoices) {
                   ? "Pass compile"
                   : label(command),
               ),
-              actionDescription(command, view, localCompile)
+              (!legal && !loadingActions) ||
+                actionDescription(command, view, localCompile)
                 ? h(
                     "small",
                     { id: "action-effect-" + command },
-                    actionDescription(command, view, localCompile),
+                    !legal && !loadingActions
+                      ? view.players[view.seat - 1].faction === "Microsoft" &&
+                        view.actionsSpent >= view.actionLimit &&
+                        [
+                          "march",
+                          "battle",
+                          "build",
+                          "issue",
+                          "roll-out",
+                        ].includes(command)
+                        ? "Action limit reached."
+                        : "No legal choices right now."
+                      : actionDescription(command, view, localCompile),
                   )
                 : null,
             ),
@@ -1013,14 +1169,16 @@ export function createMatchScreen(root, submit, requestChoices) {
             },
             {
               "data-open-action": command,
-              disabled: sending,
+              disabled: sending || !legal,
               "aria-labelledby": "action-name-" + command,
-              "aria-describedby": actionDescription(command, view, localCompile)
-                ? "action-effect-" + command
-                : null,
+              "aria-describedby":
+                (!legal && !loadingActions) ||
+                actionDescription(command, view, localCompile)
+                  ? "action-effect-" + command
+                  : null,
             },
-          ),
-        ),
+          );
+        }),
       ),
       notice ? h("p", { role: "status" }, notice) : null,
       diagnostics
@@ -1102,15 +1260,11 @@ export function createMatchScreen(root, submit, requestChoices) {
       view.ibm &&
       view.players[view.active - 1].faction === "IBM" &&
       view.phase === "Run";
-    let content;
+    let content, boardDetail;
     main.classList.toggle("reduce-map-motion", feedback.reduced());
     if (tab === "Board") {
       const options =
         draft?.loading || sending ? [] : (draft?.choices?.options ?? []);
-      const targetKey = `${view.revision}/${actionKey}/${options
-        .filter(mapOption)
-        .map(({ value }) => value)
-        .join(" ")}`;
       const first = draft?.firstMove;
       const preview =
         first?.revision === view.revision &&
@@ -1153,76 +1307,84 @@ export function createMatchScreen(root, submit, requestChoices) {
           },
         },
       );
-      if (options.some(mapOption)) {
-        if (targetKey !== shownTargets) board.classList.add("sweep-targets");
-        shownTargets = targetKey;
-      } else {
-        shownTargets = "";
-      }
-      content = h(
-        "div",
-        { class: "board-workspace" },
-        board,
-        h(
-          "aside",
-          { class: "map-dock", "aria-label": "Play on the board" },
-          h(
-            "div",
-            { class: "action-scroll", "data-action-key": actionKey },
-            decisions(),
-          ),
-          h(
-            "section",
-            { class: "dock-detail" },
-            h(
+      const peek = h(
+        "section",
+        { class: "hand-peek", "aria-label": "Your hand" },
+        h("strong", {}, `Hand · ${view.hand.length}`),
+        view.hand.length
+          ? h(
               "div",
-              { class: "dock-tabs" },
-              [
-                ["clearing", "Clearing"],
-                ["result", "Latest result"],
-                ["queue", "IBM queue"],
-              ]
-                .filter(([key]) => key !== "queue" || activeQueue)
-                .map(([key, name]) =>
-                  button(
-                    name,
-                    () => {
-                      detail = key;
-                      render();
-                      focus("#dock-" + key);
-                    },
-                    {
-                      id: "dock-" + key,
-                      "aria-pressed": String(detail === key),
-                    },
-                  ),
-                ),
-            ),
-            detail === "result"
-              ? (resultPanel(
-                  result && { ...result, text: resultText(result, view) },
-                  (site) => {
-                    selected = site;
-                    detail = "clearing";
-                    render();
-                    focus(`[data-node="${site}"]`);
-                  },
+              { class: "hand-peek-cards" },
+              view.hand.map((card) =>
+                button(
+                  [suitBadge(card.suit), h("strong", {}, card.name)],
                   () => {
-                    logTarget = result.frame;
-                    selectTab("Log");
-                    main.querySelector("#result-log")?.focus();
+                    selectTab("Hand");
+                    const tile = main.querySelector(`[data-card="${card.id}"]`);
+                    tile?.focus({ preventScroll: true });
+                    tile?.scrollIntoView({ block: "nearest" });
                   },
-                  scoreChanges,
-                ) ??
-                  panel(
-                    "Latest result",
-                    h("p", {}, "Accepted actions will appear here."),
-                  ))
-              : detail === "queue" && activeQueue
-                ? queuePanel(view)
-                : inspector,
-          ),
+                  {
+                    class: "hand-peek-card",
+                    "aria-label": `Open ${card.name} in Hand`,
+                  },
+                ),
+              ),
+            )
+          : h("span", { class: "muted" }, "Empty"),
+      );
+      board.append(peek);
+      content = board;
+      boardDetail = h(
+        "section",
+        { class: "dock-detail" },
+        h(
+          "div",
+          { class: "dock-tabs" },
+          [
+            ["clearing", "Clearing"],
+            ["result", "Latest result"],
+            ["queue", "IBM queue"],
+          ]
+            .filter(([key]) => key !== "queue" || activeQueue)
+            .map(([key, name]) =>
+              button(
+                name,
+                () => {
+                  detail = key;
+                  render();
+                  focus("#dock-" + key);
+                },
+                {
+                  id: "dock-" + key,
+                  "aria-pressed": String(detail === key),
+                },
+              ),
+            ),
         ),
+        detail === "result"
+          ? (resultPanel(
+              result && { ...result, text: resultText(result, view) },
+              (site) => {
+                selected = site;
+                detail = "clearing";
+                render();
+                focus(`[data-node="${site}"]`);
+              },
+              () => {
+                logTarget = result.frame;
+                selectTab("Log");
+                main.querySelector("#result-log")?.focus();
+              },
+              scoreChanges,
+            ) ??
+              panel(
+                "Latest result",
+                h("p", {}, "Accepted actions will appear here."),
+              ))
+          : detail === "queue" && activeQueue
+            ? queuePanel(view)
+            : inspector,
       );
     } else {
       let section;
@@ -1244,7 +1406,9 @@ export function createMatchScreen(root, submit, requestChoices) {
             view.players[view.seat - 1].faction === "IBM"
               ? queuePanel(view)
               : null,
-            panel("Faction state", h("pre", {}, view.details)),
+            diagnostics
+              ? panel("Faction state", h("pre", {}, view.details))
+              : null,
           ];
           break;
         case "Log":
@@ -1253,6 +1417,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         case "Help":
           section = panel(
             "Game reference",
+            h("a", { href: "/" }, "Room home"),
             h(
               "p",
               {},
@@ -1273,9 +1438,8 @@ export function createMatchScreen(root, submit, requestChoices) {
       }
       content = h(
         "div",
-        { class: "match-workspace" },
-        h("div", {}, section),
-        h("aside", {}, decisions(), tab === "Faction" ? null : turnSheet(view)),
+        { class: "tab-scroll", tabindex: 0, "aria-label": tab },
+        section,
       );
     }
     main.dataset.revision = view.revision;
@@ -1284,7 +1448,7 @@ export function createMatchScreen(root, submit, requestChoices) {
       h(
         "header",
         { class: "match-nav" },
-        turnStrip(view),
+        scores(view),
         preferences(),
         h(
           "nav",
@@ -1335,7 +1499,27 @@ export function createMatchScreen(root, submit, requestChoices) {
           "aria-labelledby": `match-tab-${tab}`,
         },
         view.winner ? outcome(view) : null,
-        content,
+        h(
+          "div",
+          { class: "board-workspace" },
+          content,
+          h(
+            "aside",
+            { class: "map-dock", "aria-label": "Match actions" },
+            turnProgress(view),
+            h(
+              "div",
+              {
+                class: "action-scroll",
+                "data-action-key": actionKey,
+                tabindex: 0,
+                "aria-label": "Available actions",
+              },
+              decisions(),
+            ),
+            boardDetail,
+          ),
+        ),
       ),
     );
     for (const player of view.players)
@@ -1370,6 +1554,7 @@ export function createMatchScreen(root, submit, requestChoices) {
       const response = await requestChoices({ revision });
       if (view.revision !== revision) return;
       actions = response.actions;
+      loadingActions = false;
       render();
     } catch (error) {
       if (view.revision === revision) {
@@ -1436,6 +1621,7 @@ export function createMatchScreen(root, submit, requestChoices) {
           "Latest result. " + resultText(latest, view).trim().split("\n")[0];
       }
       actions = [];
+      loadingActions = true;
       notice = "";
       render();
       void loadActions(view.revision);

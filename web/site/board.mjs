@@ -1,28 +1,12 @@
+import { info } from "./turn.mjs";
 import { routeBetween } from "./routes.mjs";
 import { button, element as h, panel } from "./ui.mjs";
 import { landscapes } from "./positions.mjs";
 import { rules, suitBadge, suitClass, suitIcons } from "./rules.mjs";
 
-const serviceMark = {
-  "Build Server": "BS",
-  Mainframe: "MF",
-  "License Generator": "LG",
-  "Deployment Server": "DS",
-  Distribution: "D",
-  "Infected Host": "IH",
-  "Abandoned host": "AH",
-};
-const seatCode = ["✦", "☷", "⟐", "✿"];
-const factionCode = {
-  Microsoft: "▦",
-  IBM: "⛁",
-  GNU: "⚙",
-  Worm: "∿",
-  Virus: "✹",
-};
-export const mark = (seat, faction) =>
-  factionCode[faction] ?? seatCode[seat - 1] ?? "◇";
-export const seatClass = (seat) => "seat-" + seat;
+import { factionClass, factionIcon, serviceIcons } from "./assets/icons.mjs";
+
+export const mark = (seat, faction) => factionIcon(seat, faction).glyph;
 
 const factionTerms = {
   Microsoft: [
@@ -131,6 +115,10 @@ function draw(canvas, view, layout) {
     ctx.fillText(id, average(0), average(1));
   }
   const origin = canvas.getBoundingClientRect();
+  for (const control of canvas.parentElement.querySelectorAll(".clearing")) {
+    control.style.setProperty("--edge-x", control.offsetWidth / 2 + 10 + "px");
+    control.style.setProperty("--edge-y", control.offsetHeight / 2 + 10 + "px");
+  }
   const boxes = new Map(
     [...canvas.parentElement.querySelectorAll(".clearing[data-node]")].map(
       (control) => {
@@ -211,7 +199,7 @@ function clearing(view, node, selected, option, anchored, pick, coords) {
           h(
             "span",
             {
-              class: "piece-mark " + seatClass(index + 1),
+              class: "piece-mark " + factionClass(view.players[index]),
               title: `${view.players[index].faction} · ${count} processes`,
             },
             h(
@@ -224,20 +212,23 @@ function clearing(view, node, selected, option, anchored, pick, coords) {
         ]
       : [],
   );
-  const services = node.slots
-    .filter(Boolean)
-    .map((slot) =>
-      h(
-        "span",
-        { class: "service-mark " + seatClass(slot.owner), title: slot.name },
-        serviceMark[slot.name] ?? "▣",
-      ),
-    );
+  const services = node.slots.filter(Boolean).map((slot) =>
+    h(
+      "span",
+      {
+        class:
+          "service-mark " +
+          (slot.owner ? factionClass(view.players[slot.owner - 1]) : ""),
+        title: slot.name,
+      },
+      serviceIcons[slot.name] ?? "▣",
+    ),
+  );
   for (const player of view.players.filter((player) => player.pawn === node.id))
     pieces.push(
       h(
         "span",
-        { class: "piece-mark " + seatClass(player.seat), title: "Worm pawn" },
+        { class: "piece-mark " + factionClass(player), title: "Worm pawn" },
         `${mark(player.seat, player.faction)}W`,
       ),
     );
@@ -273,7 +264,10 @@ function clearing(view, node, selected, option, anchored, pick, coords) {
       node.ruler
         ? h(
             "span",
-            { class: seatClass(node.ruler), title: "Ruler" },
+            {
+              class: factionClass(view.players[node.ruler - 1]),
+              title: "Ruler",
+            },
             mark(node.ruler, view.players[node.ruler - 1].faction),
           )
         : null,
@@ -407,16 +401,6 @@ export function mapPanel(view, selected, options, mode, callbacks) {
     event.preventDefault();
     graph.querySelector(`[data-node="${next.id}"]`)?.focus();
   });
-  const legend = h(
-    "div",
-    { class: "map-legend" },
-    h(
-      "span",
-      { class: "legend-suits" },
-      ["Compute", "Storage", "Network", "Root"].map(suitBadge),
-    ),
-    "Solid route · dashed closed · dotted backbone · teal bridge · banded barrier",
-  );
   return {
     board: h(
       "section",
@@ -424,29 +408,48 @@ export function mapPanel(view, selected, options, mode, callbacks) {
       h(
         "header",
         { class: "board-tools" },
-        h("h2", {}, "Board · " + view.map),
-        button(isList ? "Show map" : "Show node list", callbacks.toggleList, {
-          id: "board-mode",
-        }),
-      ),
-      graph,
-      h(
-        "footer",
-        { class: "board-footer" },
-        legend,
+        h("strong", {}, view.map),
         h(
-          "details",
-          { class: "region-reference" },
-          h("summary", {}, "Off-grid regions"),
-          h(
-            "ul",
-            {},
-            view.regions.map((region) =>
-              h("li", {}, `${region.id} · ${region.adjacent.join(", ")}`),
+          "div",
+          { class: "board-controls" },
+          button(isList ? "Show map" : "Show node list", callbacks.toggleList, {
+            id: "board-mode",
+          }),
+          info(
+            "Map key",
+            h(
+              "div",
+              {},
+              h(
+                "div",
+                { class: "legend-suits" },
+                ["Compute", "Storage", "Network", "Root", "Orbital"].map(
+                  suitBadge,
+                ),
+              ),
+              h(
+                "p",
+                {},
+                "Solid route · dashed closed · dotted backbone · teal bridge · banded barrier",
+              ),
+              view.regions.length
+                ? h(
+                    "ul",
+                    { class: "compact-list" },
+                    view.regions.map((region) =>
+                      h(
+                        "li",
+                        {},
+                        region.id + " · " + region.adjacent.join(", "),
+                      ),
+                    ),
+                  )
+                : null,
             ),
           ),
         ),
       ),
+      graph,
     ),
     inspector: node
       ? panel(
@@ -454,9 +457,8 @@ export function mapPanel(view, selected, options, mode, callbacks) {
           h(
             "p",
             { class: "inspector-selection " + suitClass(node.suit) },
-            "Selected on board · " + node.id,
+            `Selected → ${node.id} · ${node.suit}`,
           ),
-          suitBadge(node.suit),
           h(
             "p",
             {},
@@ -472,7 +474,7 @@ export function mapPanel(view, selected, options, mode, callbacks) {
                 ? [
                     h(
                       "li",
-                      { class: seatClass(index + 1) },
+                      { class: factionClass(view.players[index]) },
                       `${mark(index + 1, view.players[index].faction)} ${view.players[index].faction} · ${count} processes`,
                     ),
                   ]

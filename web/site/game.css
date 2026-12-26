@@ -1,3 +1,5 @@
+@import "./assets/colors.css";
+
 :root {
   color-scheme: light;
   font:
@@ -457,21 +459,6 @@ body:has(.match-app) .status {
 .seat-4 {
   color: #c9ee95 !important;
 }
-.suit-compute {
-  --suit: #ff989f;
-}
-.suit-storage {
-  --suit: #ffb989;
-}
-.suit-network {
-  --suit: #fce082;
-}
-.suit-root {
-  --suit: #9ec9ff;
-}
-.suit-orbital {
-  --suit: #d9b7ff;
-}
 .suit-tag {
   display: inline-block;
   font-size: 0.75rem;
@@ -667,13 +654,6 @@ body:has(.match-app) .status {
   flex-wrap: wrap;
 }
 
-.match-app {
-  --faction-microsoft: #80e0d4;
-  --faction-ibm: #c0ccff;
-  --faction-gnu: #f9da86;
-  --faction-worm: #c9ee95;
-  --faction-virus: #f3b5ff;
-}
 .match-app .seat-1 {
   color: var(--seat-1) !important;
 }
@@ -685,21 +665,6 @@ body:has(.match-app) .status {
 }
 .match-app .seat-4 {
   color: var(--seat-4) !important;
-}
-.faction-microsoft {
-  color: var(--faction-microsoft);
-}
-.faction-ibm {
-  color: var(--faction-ibm);
-}
-.faction-gnu {
-  color: var(--faction-gnu);
-}
-.faction-worm {
-  color: var(--faction-worm);
-}
-.faction-virus {
-  color: var(--faction-virus);
 }
 .board-workspace {
   display: grid;
@@ -1002,35 +967,11 @@ body:has(.match-app) .status {
 @keyframes legal-target-sweep {
   to {
     --target-angle: 360deg;
-    opacity: 0;
   }
 }
 .match-app .clearing.legal-site,
 .match-app .region-target.legal-site {
-  border-color: #ffdc67;
   z-index: 3;
-}
-.sweep-targets .legal-site::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  padding: 3px;
-  border-radius: inherit;
-  background: conic-gradient(
-    from var(--target-angle),
-    transparent 47%,
-    #ffdc67 88%,
-    transparent
-  );
-  mask:
-    linear-gradient(#000 0 0) content-box exclude,
-    linear-gradient(#000 0 0);
-  animation: legal-target-sweep 800ms ease-out both;
-  pointer-events: none;
-}
-.reduce-map-motion .sweep-targets .legal-site::after {
-  animation: none;
-  background: none;
 }
 .clearing-list .clearing,
 .clearing-list .region-target {
@@ -1053,7 +994,7 @@ body:has(.match-app) .status {
   flex-wrap: wrap;
   gap: 0.3rem;
   z-index: 4;
-  border: 1px solid #ffdc67;
+  border: 1px solid var(--target-color);
   border-radius: 0.55rem;
   padding: 0.32rem 0.42rem;
   background: #292e2a;
@@ -1120,7 +1061,7 @@ body:has(.match-app) .masthead a {
 }
 .match-app .clearing:focus-visible {
   outline: 2px dashed #fff5d8;
-  outline-offset: 5px;
+  outline-offset: 7px;
   z-index: 4;
 }
 .match-app .clearing.response-site {
@@ -1299,5 +1240,235 @@ body:has(.match-app) .masthead a {
   position: absolute;
   height: 2px;
   transform-origin: left center;
-  background: #ffdc67;
+  background: var(--target-color);
+}
+
+/* Match chrome shares its grid across tabs. The map and rail have fixed tracks. */
+body:has(.match-app) .masthead {
+  display: none;
+}
+.match-nav .match-scores {
+  flex-basis: 100%;
+  margin: 0 0 4px;
+}
+.map-dock {
+  grid-template-rows: auto minmax(0, 1.55fr) minmax(0, 1fr);
+}
+.map-dock:not(:has(.dock-detail)) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.map-dock .turn-strip {
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 8px 12px;
+}
+.turn-strip > small + small::before {
+  content: " · ";
+}
+.tab-scroll {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 8px;
+}
+.board-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.board-surface {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.board-surface .network-map .clearing {
+  left: clamp(var(--edge-x, 3.5rem), var(--x), 100% - var(--edge-x, 3.5rem));
+  top: clamp(var(--edge-y, 2.75rem), var(--y), 100% - var(--edge-y, 2.75rem));
+}
+.legal-site::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--target-angle),
+    var(--target-color) 0%,
+    #a88d37 30%,
+    #74632d 68%,
+    var(--target-color) 100%
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  animation: legal-target-sweep 1.25s linear infinite;
+  pointer-events: none;
+}
+.reduce-map-motion .legal-site::after {
+  animation: none;
+  background: var(--target-color);
+}
+@media (min-width: 1000px) {
+  .board-workspace {
+    height: calc(100dvh - 6rem);
+  }
+}
+
+.board-surface {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.hand-peek {
+  display: flex;
+  align-items: end;
+  min-width: 0;
+  gap: 12px;
+  padding: 0 12px;
+  border-top: 1px solid var(--line);
+  font-size: 0.82rem;
+}
+.hand-peek > strong,
+.hand-peek > .muted {
+  align-self: center;
+  white-space: nowrap;
+}
+.hand-peek-cards {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  overflow: auto hidden;
+  align-items: end;
+  height: 48px;
+}
+.match-app .hand-peek-card {
+  flex: 0 0 116px;
+  display: grid;
+  text-align: left;
+  padding: 4px 8px;
+  margin: 0;
+  transform: translateY(12px);
+  transition: transform 140ms ease-out;
+  border-top: 2px solid var(--suit);
+}
+.hand-peek-card .suit-tag {
+  line-height: 16px;
+}
+.hand-peek-card strong {
+  font-size: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.match-app .hand-peek-card:is(:hover, :focus-visible) {
+  transform: translateY(0);
+}
+.reduce-map-motion .hand-peek-card {
+  transition: none;
+}
+.card-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 8px;
+  margin: 8px 0;
+  font-size: 0.82rem;
+}
+.card-facts dt {
+  color: var(--quiet);
+}
+.card-facts dd {
+  margin: 0;
+}
+.compile-cost {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.compile-cost span[aria-hidden] {
+  color: var(--suit, currentColor);
+}
+.term-popover {
+  overflow: auto;
+}
+
+.service-track ol {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 56px));
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+}
+.service-track li {
+  display: grid;
+  place-content: center;
+  text-align: center;
+  aspect-ratio: 1;
+  color: var(--quiet);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font:
+    0.73rem/1.2 system-ui,
+    sans-serif;
+}
+.service-track .service-placed {
+  border-color: var(--faction-microsoft);
+  background: #263d37;
+  color: var(--faction-microsoft);
+}
+.module-market {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.module-market :is(th, td) {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.module-market td span {
+  display: inline-block;
+  margin-inline-end: 8px;
+}
+.job-suit {
+  color: var(--suit, currentColor);
+}
+.job-column li,
+.dock-detail .job-column li {
+  display: grid;
+  grid-template-columns: 24px 24px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-app .build-service-choice .decision-term > button {
+  flex: 1 1 auto;
+  border: 1px solid #85743b;
+  background: #363122;
+  padding: 4px 8px;
+  text-align: left;
+}
+.match-app .build-service-choice .decision-term > button:hover:not(:disabled) {
+  border-color: var(--target-color);
+  box-shadow: 0 0 0 1px var(--target-color);
+}
+.match-app .action-footer .primary {
+  color: #24251e;
+  background: #eadbae;
+}
+.match-app .action-footer .primary:hover:not(:disabled) {
+  background: #fff2cc;
+}
+.match-app .action-footer .primary .faction-text {
+  color: inherit;
+}
+.match-app .action-footer .primary:disabled {
+  background: #42423c;
+  color: #c7c7bb;
+  opacity: 1;
+}
+
+.match-app .build-quote {
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--target-color);
 }

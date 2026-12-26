@@ -455,9 +455,45 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
           << ",\"points\":" << quote->points << '}';
       first = false;
     }
+    out << "},\"microsoftTracks\":{";
+    first = true;
+    for (const auto &[name, service] : services) {
+      json_text(out << (first ? "" : ","), name) << ":[";
+      const auto remaining =
+          view.standard->service_tracks[static_cast<std::size_t>(service)];
+      for (std::size_t slot = 0; slot < microsoft_service_track_size; ++slot) {
+        const auto on_track = microsoft_service_track_size - slot;
+        const auto quote = microsoft_build_quote(service, on_track).value();
+        const auto extra_draws =
+            service == ServiceType::deployment_server
+                ? microsoft_extra_draws(slot + 1) - microsoft_extra_draws(slot)
+                : 0;
+        out << (slot ? "," : "")
+            << "{\"placed\":" << (on_track > remaining ? "true" : "false")
+            << ",\"points\":" << quote.points << ",\"draws\":" << extra_draws
+            << '}';
+      }
+      out << ']';
+      first = false;
+    }
     out << '}';
   }
-  json_text(out << ",\"map\":", map_name(view.map.kind));
+  out << ",\"moduleMarket\":[";
+  for (std::size_t index = 0; index < module_index(Module::count); ++index) {
+    const auto type = static_cast<Module>(index);
+    json_text(out << (index ? "," : "") << "{\"name\":", module_name(type))
+        << ",\"available\":" << view.module_market[index] << ",\"owners\":[";
+    for (std::size_t player = 0; player < match->player_count(); ++player)
+      out << (player ? "," : "") << view.compiled_modules[player][index];
+    const auto worm_count =
+        view.worm ? std::ranges::count_if(view.worm->modules,
+                                          [type](const auto &module) {
+                                            return module.type == type;
+                                          })
+                  : 0;
+    out << "],\"wormInventory\":" << worm_count << '}';
+  }
+  json_text(out << "],\"map\":", map_name(view.map.kind));
   out << ",\"players\":[";
   for (std::size_t index = 0; index < match->player_count(); ++index) {
     if (index)

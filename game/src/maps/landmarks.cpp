@@ -60,6 +60,9 @@ bool MatchSession::Frame::faction_present(Seat actor, NodeId node) const {
     return microsoft_present(node);
   if (faction == Faction::worm && worm_at(node))
     return true;
+  if (faction == Faction::spacex &&
+      state.map.stations[index] != GroundStation::none)
+    return true;
   if (faction == Faction::scale && scale_samples_at(node))
     return true;
   if (swarm_at(actor, node) || (faction == Faction::swarm && state.swarm &&

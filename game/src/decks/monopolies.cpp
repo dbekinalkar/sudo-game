@@ -95,6 +95,13 @@ bool MatchSession::Frame::monopoly_wins_at_init(Seat actor) const {
              ruler_at(*opposite) == actor;
     });
   }
+  if (card.monopoly == Monopoly::global_coverage)
+    return std::ranges::count_if(state.map.nodes, [&](const auto &node) {
+             return state.map.stations[node_index(node.id)] !=
+                        GroundStation::none &&
+                    state.map.touches_backbone(node.id) &&
+                    rules_at(actor, node.id);
+           }) >= 2;
   return std::ranges::count_if(state.map.nodes, [&](const auto &node) {
            return state.map.matches(node.id, card.face.suit) &&
                   ruler_at(node.id) == actor;

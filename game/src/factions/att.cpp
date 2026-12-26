@@ -17,33 +17,6 @@ bool att_valid_prices(const AttPrices &prices) {
       prices, [](auto price) { return price >= 1 && price <= 4; });
 }
 
-bool att_touches_backbone(const BoardMap &map, NodeId node) {
-  return std::ranges::any_of(map.backbones(), [node](CampusLink segment) {
-    return segment.first == node || segment.second == node;
-  });
-}
-
-bool att_backbone_connects(const BoardMap &map, NodeId from, NodeId to) {
-  std::vector<NodeId> pending{from};
-  std::array<bool, campus_node_count> visited{};
-  visited[node_index(from)] = true;
-  for (std::size_t index = 0; index < pending.size(); ++index) {
-    const auto here = pending[index];
-    for (const auto &segment : map.backbones()) {
-      const auto next = segment.first == here    ? segment.second
-                        : segment.second == here ? segment.first
-                                                 : NodeId::count;
-      if (next == to)
-        return true;
-      if (next != NodeId::count && !visited[node_index(next)]) {
-        visited[node_index(next)] = true;
-        pending.push_back(next);
-      }
-    }
-  }
-  return false;
-}
-
 std::size_t MatchSession::Frame::att_reserved(Seat actor) const {
   if (!state.att)
     return 0;
@@ -271,7 +244,7 @@ CommandStatus MatchSession::Frame::att_action(Seat actor,
   if (const auto *recruit = std::get_if<AttRecruit>(&command)) {
     const auto index = seat_index(recruit->payment);
     if (index >= state.turn_order.count || !carrier.balance[index] ||
-        !att_touches_backbone(state.map, recruit->node) ||
+        !state.map.touches_backbone(recruit->node) ||
         !can_place_at(actor, recruit->node))
       return CommandStatus::invalid_att_action;
     --carrier.balance[index];

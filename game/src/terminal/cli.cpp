@@ -28,11 +28,11 @@ void write_counts(std::ostream &out, const SeatCounts &counts,
     out << (index ? separator : "") << counts[index];
 }
 
-constexpr std::array<std::string_view, 10 + scale_sample_count> casualty_names{
+constexpr std::array<std::string_view, 11 + scale_sample_count> casualty_names{
     "slot1",   "slot2",    "slot3",    "license",  "hq",      "adoption",
     "gateway", "exchange", "payload",  "overload", "sample1", "sample2",
     "sample3", "sample4",  "sample5",  "sample6",  "sample7", "sample8",
-    "sample9", "sample10", "sample11", "sample12"};
+    "sample9", "sample10", "sample11", "sample12", "station"};
 
 constexpr std::array<std::string_view, 3> gnu_response_names{
     "restore", "copyleft", "repo"};
@@ -109,6 +109,7 @@ std::string render_view(const PlayerView &view) {
       case Faction::botnet:
       case Faction::swarm:
       case Faction::scale:
+      case Faction::spacex:
         out << process_reserve(view.board, seat, *faction) -
                    view.crash_dump_processes[index] - carrier_held -
                    (faction == Faction::microsoft ? restoring : 0);
@@ -161,6 +162,10 @@ std::string render_view(const PlayerView &view) {
                                    *view.draft->pending_placement->worm_profile)
                              : "thief|recycler|ranger")
               << " REGION.\n";
+          break;
+        case Faction::spacex:
+          out << "Use setup-spacex NODE to place the first StarLink ground "
+                 "station.\n";
           break;
         case Faction::scale:
           out << "Use setup-scale HOME EDGE_NODE for the two Scale AI "
@@ -369,6 +374,23 @@ std::string render_view(const PlayerView &view) {
         out << ' ' << card.id << ' ' << card.face.name;
       out << '\n';
     }
+  }
+  if (view.spacex) {
+    out << "SpaceX ground stations";
+    for (const auto &node : view.map.nodes) {
+      const auto station = view.map.stations[node_index(node.id)];
+      if (station != GroundStation::none)
+        out << " | " << node.name << ' '
+            << (station == GroundStation::starlink ? "StarLink" : "StarShield");
+    }
+    out << "\nConstellation (" << view.spacex->constellation.size() << ')';
+    for (auto id = view.spacex->constellation.rbegin();
+         id != view.spacex->constellation.rend(); ++id)
+      out << " | " << *id << ' ' << card_by_id(*id).face.name;
+    out << "\nNext draw: "
+        << (view.spacex->draw_constellation ? "Constellation if available"
+                                            : "Deck")
+        << '\n';
   }
   if (view.scale) {
     const auto &scale = *view.scale;
@@ -1074,6 +1096,24 @@ std::optional<Command> parse_compile(std::string_view input,
   }
   CompileModule command{*card, {}};
   for (std::string name; fields >> name;) {
+    if (name == "move") {
+      const auto move = read_move(fields, map);
+      std::string extra;
+      if (!move || fields >> extra)
+        return std::nullopt;
+      return CompileWithChoice{std::move(command), *move};
+    }
+    if (name == "battle") {
+      std::string target, seat, extra;
+      if (!(fields >> target >> seat) || fields >> extra)
+        return std::nullopt;
+      const auto node = map.find_node(target);
+      const auto defender = parse_seat_number(seat, max_seats);
+      if (!node || !defender)
+        return std::nullopt;
+      return CompileWithChoice{std::move(command),
+                               OrbitalForcedBattle{*node, *defender}};
+    }
     if (name == "at" || name == "trade") {
       std::string target, take, extra;
       if (!(fields >> target))
@@ -1328,6 +1368,8 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
             << map.node(virus->home).name;
       } else if (const auto *aws = std::get_if<AwsSetup>(&*entry.setup)) {
         out << "AWS placed a Gateway at " << map.node(aws->home).name;
+      } else if (const auto *space = std::get_if<SpaceXSetup>(&*entry.setup)) {
+        out << "SpaceX established StarLink at " << map.node(space->home).name;
       } else if (const auto *scale = std::get_if<ScaleSetup>(&*entry.setup)) {
         out << "Scale AI garrisoned " << map.node(scale->home).name << " and "
             << map.node(scale->site).name;
@@ -1340,6 +1382,31 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
       } else {
         out << "GNU set up the Repo";
       }
+      break;
+    case EventKind::orbit_station:
+      out << "set StarLink at " << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::orbit_escalated:
+    case EventKind::orbit_disrupted:
+      out << "set StarShield at " << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::orbit_reinforced:
+      out << "reinforced the ground station at "
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::orbit_deployed:
+      out << "began deploying to " << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::orbit_uplink:
+      out << "scored " << entry.amount << " points through Uplink";
+      break;
+    case EventKind::orbit_drawn:
+      out << "drew ";
+      write_card(out, *entry.card);
+      out << " from the Constellation";
+      break;
+    case EventKind::orbit_spectrum:
+      out << "allocated " << action_suits.at(entry.amount) << " spectrum";
       break;
     case EventKind::scale_deployed:
       out << "deployed a " << scale_sample_types.at(entry.amount)
@@ -1797,6 +1864,10 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_target:
     return "Choose a participating opponent for an action that accepts a "
            "target.";
+  case CommandStatus::invalid_spacex_action:
+    return "Choose an eligible SpaceX action, station, or payment.";
+  case CommandStatus::spacex_choice_required:
+    return "Resolve the current SpaceX or Orbital choice first.";
   case CommandStatus::invalid_scale_action:
     return "Choose an eligible Scale AI task, sample, site, or payment.";
   case CommandStatus::scale_bounty_required:
@@ -2037,6 +2108,107 @@ static std::string execute_request(MatchSession &match, Seat viewer,
              "setup-aws NODE\n";
     }
     status = submit(*setup);
+  } else if (input.starts_with("setup-spacex ")) {
+    const auto node = map.find_node(input.substr(13));
+    if (!node)
+      return "Usage: setup-spacex NODE\n";
+    status = submit(SetupCommand{SpaceXSetup{*node}});
+  } else if (input == "constellation" || input == "deck-draw") {
+    status = submit(DrawFromConstellation{input == "constellation"});
+  } else if (input.starts_with("open-access ")) {
+    std::istringstream fields{std::string(input.substr(12))};
+    std::string word, extra;
+    const auto node = fields >> word ? map.find_node(word) : std::nullopt;
+    std::optional<CardId> payment;
+    if (!node || (fields >> word && !(payment = parse_card_id(word))) ||
+        fields >> extra)
+      return "Usage: open-access NODE [CARD_ID]\n";
+    status = submit(OpenStarLink{*node, payment});
+  } else if (input.starts_with("spectrum ")) {
+    const auto suit = std::ranges::find(action_suits, input.substr(9));
+    if (suit - action_suits.begin() >= 3)
+      return "Usage: spectrum Compute|Storage|Network\n";
+    status = submit(SpectrumAllocation{
+        static_cast<std::size_t>(suit - action_suits.begin())});
+  } else if (input.starts_with("onboard ")) {
+    const auto action = parse_compile(input.substr(8), map);
+    if (!action)
+      return "Usage: onboard CARD_ID NODE ...\n";
+    if (const auto *choice = std::get_if<CompileWithChoice>(&*action))
+      status = submit(OrbitalSyncCompile{
+          choice->compile.card, choice->compile.nodes, choice->choice});
+    else {
+      const auto &compile = std::get<CompileModule>(*action);
+      status = submit(OrbitalSyncCompile{compile.card, compile.nodes, {}});
+    }
+  } else if (input.starts_with("spacex ")) {
+    std::istringstream fields{std::string(input.substr(7))};
+    std::string verb, word, extra;
+    fields >> verb;
+    constexpr auto usage = "Enter help for SpaceX actions.\n";
+    SpaceXAction action;
+    if (verb == "reinforce") {
+      action = SpaceXReinforce{};
+    } else if (verb == "reconnect") {
+      SpaceXReconnect reconnect{};
+      if (!read_nodes(fields, reconnect.nodes, map))
+        return usage;
+      action = std::move(reconnect);
+    } else if (verb == "uplink") {
+      const auto card = fields >> word ? parse_card_id(word) : std::nullopt;
+      if (!card)
+        return usage;
+      std::optional<std::size_t> suit;
+      if (fields >> word) {
+        const auto selected = std::ranges::find(action_suits, word);
+        if (selected - action_suits.begin() >= 3)
+          return usage;
+        suit = selected - action_suits.begin();
+      }
+      action = SpaceXUplink{*card, suit};
+    } else if (verb == "finish") {
+      if (!(fields >> word))
+        return usage;
+      constexpr std::array choices{"pass", "station", "battle"};
+      const auto choice = std::ranges::find(choices, word);
+      if (choice == choices.end())
+        return usage;
+      std::optional<Seat> defender;
+      if (fields >> word) {
+        defender = parse_seat_number(word, match.player_count());
+        if (!defender)
+          return usage;
+      }
+      action = SpaceXFinishDeploy{
+          static_cast<SpaceXDeployResult>(choice - choices.begin()), defender};
+    } else {
+      const auto node = fields >> word ? map.find_node(word) : std::nullopt;
+      if (!node)
+        return usage;
+      if (verb == "escalate")
+        action = SpaceXEscalate{*node};
+      else if (verb == "deploy")
+        action = SpaceXDeploy{*node};
+      else if (verb == "move") {
+        const auto count = fields >> word ? parse_card_id(word) : std::nullopt;
+        if (!count)
+          return usage;
+        action = SpaceXDeployMove{*node, *count};
+      } else if (verb == "retaliate") {
+        std::optional<Seat> defender;
+        if (fields >> word) {
+          defender = parse_seat_number(word, match.player_count());
+          if (!defender)
+            return usage;
+        }
+        action = SpaceXRetaliate{*node, defender};
+      } else {
+        return usage;
+      }
+    }
+    if (fields >> extra)
+      return usage;
+    status = submit(action);
   } else if (input.starts_with("setup-scale ")) {
     std::istringstream fields{std::string(input.substr(12))};
     std::string word, extra;

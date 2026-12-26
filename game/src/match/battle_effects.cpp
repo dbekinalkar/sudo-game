@@ -201,6 +201,8 @@ void MatchSession::Frame::offer_battle_effects(
           (effect == Effect::brute_force && seat == battle.attacker) ||
           (effect == Effect::intrusion_prevention && seat != battle.attacker) ||
           effect == Effect::speculative_execution ||
+          (effect == Effect::beamforming &&
+           state.map.matches(battle.node, "Orbital")) ||
           (state.map.matches(battle.node, exploit_suit(effect)))) {
         prompt.available[index].push_back(card);
       }
@@ -293,12 +295,14 @@ CommandStatus MatchSession::Frame::choose_battle_effects(
         refill_deck();
       }
       break;
+    case Effect::beamforming:
     case Effect::compute_exploit:
     case Effect::storage_exploit:
     case Effect::network_exploit: {
       ++battle.modifiers.extra_hits[index];
       std::erase_if(state.hands[index], [&](CardId discarded) {
-        if (card_by_id(discarded).face.suit == exploit_suit(effect))
+        if (card_by_id(discarded).face.suit ==
+            (effect == Effect::beamforming ? "Orbital" : exploit_suit(effect)))
           return false;
         discard_card(discarded);
         events.push_back({EventKind::discarded, actor, discarded});

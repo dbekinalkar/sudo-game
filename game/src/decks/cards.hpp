@@ -10,7 +10,7 @@ namespace sudo_game {
 
 using CardId = std::uint16_t;
 enum class DeckKind { base, extensions, automation };
-enum class Monopoly { superuser, compute, storage, network };
+enum class Monopoly { superuser, compute, storage, network, global_coverage };
 
 enum class Module {
   network_interface,
@@ -90,6 +90,17 @@ enum class Effect {
   pipeline,
   abstraction,
   sudo_override,
+  spectrum_allocation,
+  spectrum_dispute,
+  trade_in,
+  roaming,
+  onboard_processing,
+  beamforming,
+  phased_array,
+  onboard_storage,
+  ground_relay,
+  user_terminal,
+  downlink,
 };
 
 struct EffectRecipe {
@@ -122,6 +133,8 @@ std::optional<DeckKind> parse_deck_kind(std::string_view name);
 std::string_view deck_name(DeckKind kind);
 Card base_card(CardId id);
 Card card_by_id(CardId id);
+std::span<const Card> orbital_cards();
+inline constexpr CardId orbital_interrupt_card = 165;
 std::string_view module_name(Module module);
 ModuleCounts starting_module_market();
 

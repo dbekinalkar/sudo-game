@@ -25,8 +25,13 @@ MatchSession::Frame::prepare_modifiers(Seat actor,
     const bool in_repo =
         state.faction_for(actor) == Faction::gnu && state.gnu &&
         std::ranges::find(state.gnu->repo, use.card) != state.gnu->repo.end();
-    if (target >= action_suits.size() || state.used_abstraction[index] ||
-        !compiled(use.effect, Effect::abstraction) ||
+    const bool roaming = compiled(use.effect, Effect::roaming);
+    if (target >= action_suits.size() ||
+        (target == static_cast<std::size_t>(ActionSuit::orbital) &&
+         !state.spacex) ||
+        (roaming ? in_repo
+                 : state.used_abstraction[index] ||
+                       !compiled(use.effect, Effect::abstraction)) ||
         (!in_repo && std::ranges::find(hand, use.card) == hand.end()))
       return CommandStatus::invalid_effect;
     const auto printed = card_by_id(use.card).face.suit;
@@ -69,7 +74,13 @@ std::string_view MatchSession::Frame::action_suit(Seat actor, CardId card) {
     return card_by_id(card).face.suit;
   if (!abstraction_used) {
     abstraction_used = true;
-    state.used_abstraction[seat_index(actor)] = true;
+    if (card_by_id(abstraction->effect).effect->effect == Effect::roaming) {
+      std::erase(state.play_areas[seat_index(actor)], abstraction->effect);
+      discard_card(abstraction->effect);
+      refill_deck();
+    } else {
+      state.used_abstraction[seat_index(actor)] = true;
+    }
     events.push_back({.kind = EventKind::effect_used,
                       .actor = actor,
                       .card = abstraction->effect});

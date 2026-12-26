@@ -241,6 +241,29 @@ bool StandardSetup::apply_advanced(Seat actor, const SetupCommand &command,
     homelands.push_back(choice->home);
     return true;
   }
+  if (const auto *choice = std::get_if<SpaceXSetup>(&command)) {
+    if (faction != Faction::spacex || spacex_home)
+      return false;
+    candidates.clear();
+    for (const auto &node : map.nodes)
+      if (std::ranges::find(homelands, node.id) == homelands.end() &&
+          map.touches_backbone(node.id))
+        candidates.push_back(node.id);
+    if (candidates.empty())
+      for (const auto &node : map.nodes)
+        if (std::ranges::find(homelands, node.id) == homelands.end() &&
+            std::ranges::any_of(map.nodes, [&](const auto &backbone) {
+              return map.touches_backbone(backbone.id) &&
+                     map.link_is_open(node.id, backbone.id);
+            }))
+          candidates.push_back(node.id);
+    if (std::ranges::find(candidates, choice->home) == candidates.end())
+      return false;
+    board[node_index(choice->home)].processes[seat] = 5;
+    spacex_home = choice->home;
+    homelands.push_back(choice->home);
+    return true;
+  }
   if (const auto *choice = std::get_if<ScaleSetup>(&command)) {
     if (faction != Faction::scale || scale)
       return false;

@@ -37,9 +37,8 @@ bool StandardSetup::place_att(Seat actor, const AttSetup &setup,
       !att_valid_prices(setup.prices))
     return false;
   for (const auto node : setup.nodes) {
-    if (!att_touches_backbone(map, node) ||
-        (microsoft && !headquarters_destroyed &&
-         microsoft->headquarters == node))
+    if (!map.touches_backbone(node) || (microsoft && !headquarters_destroyed &&
+                                        microsoft->headquarters == node))
       return false;
   }
   for (const auto node : setup.nodes)
@@ -100,16 +99,16 @@ FactionRoster legacy_roster(MatchMode mode) {
 }
 
 std::string_view faction_name(Faction faction) {
-  constexpr std::array names{"Microsoft", "IBM",     "GNU",  "Worm",
-                             "Virus",     "AWS",     "AT&T", "Botnet",
-                             "AI Swarm",  "Scale AI"};
+  constexpr std::array names{"Microsoft", "IBM",      "GNU",   "Worm",
+                             "Virus",     "AWS",      "AT&T",  "Botnet",
+                             "AI Swarm",  "Scale AI", "SpaceX"};
   return names.at(static_cast<std::size_t>(faction));
 }
 
 std::optional<Faction> parse_faction(std::string_view name) {
-  constexpr std::array<std::string_view, 10> names{
-      "microsoft", "ibm", "gnu",    "worm",  "virus",
-      "aws",       "att", "botnet", "swarm", "scale"};
+  constexpr std::array<std::string_view, 11> names{
+      "microsoft", "ibm",    "gnu",   "worm",  "virus", "aws",
+      "att",       "botnet", "swarm", "scale", "spacex"};
   const auto found = std::ranges::find(names, name);
   if (found == names.end())
     return std::nullopt;
@@ -117,7 +116,7 @@ std::optional<Faction> parse_faction(std::string_view name) {
 }
 
 std::size_t faction_reach(Faction faction) {
-  constexpr std::array<std::size_t, 10> reach{10, 7, 3, 5, 2, 8, 5, 3, 9, 8};
+  constexpr std::array<std::size_t, 11> reach{10, 7, 3, 5, 2, 8, 5, 3, 9, 8, 7};
   return reach.at(static_cast<std::size_t>(faction));
 }
 
@@ -128,7 +127,7 @@ std::optional<Faction> StandardSetup::faction_for(Seat seat) const {
 bool militant_faction(Faction faction) {
   return faction == Faction::microsoft || faction == Faction::ibm ||
          faction == Faction::aws || faction == Faction::swarm ||
-         faction == Faction::scale;
+         faction == Faction::scale || faction == Faction::spacex;
 }
 
 std::optional<Seat> StandardSetup::seat_for(Faction faction) const {
@@ -151,7 +150,8 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
                    virus ? std::optional{virus->home} : std::nullopt,
                    aws_home,
                    swarm_home,
-                   scale ? std::optional{scale->home} : std::nullopt};
+                   scale ? std::optional{scale->home} : std::nullopt,
+                   spacex_home};
   const auto open_corner = [&](NodeId node) {
     return map.opposite_corner(node).has_value() &&
            std::ranges::find(homes, node) == homes.end();
@@ -247,6 +247,13 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
         candidate[node_index(node.id)].processes[player] = 2;
     }
     aws_home = choice->home;
+  } else if (const auto *choice = std::get_if<SpaceXSetup>(&command)) {
+    if (faction != Faction::spacex || spacex_home ||
+        !map.touches_backbone(choice->home) ||
+        (microsoft && microsoft->headquarters == choice->home))
+      return false;
+    candidate[node_index(choice->home)].processes[player] = 5;
+    spacex_home = choice->home;
   } else if (const auto *choice = std::get_if<ScaleSetup>(&command)) {
     if (faction != Faction::scale || scale || !preferred_corner(choice->home) ||
         !map.edge(choice->site) ||
@@ -287,7 +294,8 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
            (assigned == Faction::att && att) ||
            (assigned == Faction::botnet && botnet) ||
            (assigned == Faction::swarm && swarm_home) ||
-           (assigned == Faction::scale && scale);
+           (assigned == Faction::scale && scale) ||
+           (assigned == Faction::spacex && spacex_home);
   };
   waiting = std::ranges::all_of(order.participating(), ready)
                 ? std::nullopt

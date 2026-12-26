@@ -60,6 +60,8 @@ std::string available_commands(const PlayerView &view) {
                       " REGION");
     case Faction::virus:
       return only(seat, "setup-virus NODE Compute|Storage|Network");
+    case Faction::spacex:
+      return only(seat, "setup-spacex NODE");
     case Faction::scale:
       return only(seat, "setup-scale HOME EDGE_NODE");
     case Faction::swarm:
@@ -193,6 +195,8 @@ std::string available_commands(const PlayerView &view) {
            "draw  |  discard CARD_ID  |  end";
   if (view.turn->phase_offer) {
     switch (*view.turn->phase_offer) {
+    case Effect::spectrum_allocation:
+      return "Spectrum Allocation | spectrum Compute|Storage|Network";
     case Effect::privilege_claim:
       return "Privilege Claim | claim-monopoly CARD_ID [activate]";
     case Effect::build_automation:
@@ -234,6 +238,41 @@ std::string available_commands(const PlayerView &view) {
       prompt +=
           "  |  buy-att lease (" + std::to_string(carrier.prices[2]) + ")";
     return prompt + "  |  end to continue Init";
+  }
+  if (!view.onboard_suits.empty())
+    return "Onboard | onboard CARD_ID NODE ...  |  end to continue Sync";
+  if (view.downlink_card)
+    return "Downlink | compile " + std::to_string(*view.downlink_card);
+  if (faction == Faction::spacex && view.spacex) {
+    const auto &space = *view.spacex;
+    switch (view.turn->phase) {
+    case Phase::init:
+      if (space.init == SpaceXInitStep::compile)
+        return "compile CARD_ID NODE ...  |  end";
+      if (space.init == SpaceXInitStep::reinforce_or_reconnect)
+        return "spacex reinforce  |  spacex reconnect [NODE ...]";
+      return "end to begin Run";
+    case Phase::run:
+      if (space.deployment)
+        return "spacex move FROM COUNT  |  spacex finish pass|station|battle "
+               "[DEFENDER_SEAT]";
+      return view.turn->actions_spent >= 3
+                 ? "end to begin Sync"
+                 : "spacex deploy NODE  |  spacex escalate NODE  |  end";
+    case Phase::sync:
+      if (space.sync == SpaceXSyncStep::retaliate) {
+        if (space.retaliation_sites.empty())
+          return "end to begin Uplink";
+        std::string choices = "spacex retaliate NODE [DEFENDER_SEAT]";
+        for (const auto site : space.retaliation_sites)
+          choices += " | " + std::string(view.map.node(site).name);
+        return choices;
+      }
+      if (space.sync == SpaceXSyncStep::uplink)
+        return "spacex uplink CARD_ID [Compute|Storage|Network]  |  end to "
+               "draw";
+      return view.hand.size() > 5 ? "discard CARD_ID" : "end";
+    }
   }
   if (faction == Faction::scale && view.scale) {
     const auto &scale = *view.scale;

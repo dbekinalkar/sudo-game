@@ -59,7 +59,5 @@ struct AttView : AttState {
 };
 
 bool att_valid_prices(const AttPrices &prices);
-bool att_touches_backbone(const BoardMap &map, NodeId node);
-bool att_backbone_connects(const BoardMap &map, NodeId from, NodeId to);
 
 }  // namespace sudo_game

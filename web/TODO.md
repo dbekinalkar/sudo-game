@@ -218,6 +218,41 @@ Polish checklist informed by [unslop by Damir Sokolovsky](https://heydamir.desig
 - [x] Start a fresh game in four independent guest browsers and use the unslop skill at each button press and visible game update. Play through a win or the end of turn 20.
 - [x] Commit findings in `web/UNSLOP-TODO.md` before fixing them. Verify and commit each fix, then repeat from a fresh lobby. Close the milestone after a full run flags no remaining issues.
 
+## 5.22. Bring lobby and placement up to date
+
+- [ ] Expose the expanded human-playable roster, Worm packs, and two Worm slots where eligible. Share engine eligibility and Reach guidance with the lobby. Explain excluded combinations before readiness, including Worm and Dancing Bears eligibility and the two-seat draft requirement for three eligible militants.
+- [ ] Label the three setup paths clearly. Standard uses fixed factions and Standard placement. Advanced with a fixed roster adds the Advanced starting hand and optional landmarks while retaining Standard placement. Advanced draft applies each dealt faction card's placement rules. Show and confirm the core's Standard fallback when a two-seat pool is too small.
+- [ ] Show draft pick order, locks, dealt profiles, placement progress, and private keep-three. Restore the acting seat and its unfinished step after reconnect.
+- [ ] Use engine-provided legal choices for each placement step, including partial selections, open slots, off-grid regions, and homeland distance fallback. Highlight legal map targets and offer the same choices in the keyboard-accessible node list.
+- [ ] Resolve the known Microsoft Advanced placement mismatch in the core before enabling the affected choices. Apply the prescribed adjacency preference to HQ placement and verify that a legal connected group can be chosen without maximizing the number of non-adjacent homelands across the map. [Advanced placement rules](../design/game/ADVANCED_SETUP.md#advanced-setup-cards)
+
+## 5.23. Verify variant maps and landmarks at every seat count
+
+- [ ] Exercise all six maps with two to four seats in the browser. Expose Outage's legal overlay combinations and Relay or Shuttle relocation where supported. Compare rendered suits, links, off-grid regions, hosts, and landmark sites against the engine.
+- [ ] Guide opening Firewall links, Shuttle travel, Hub effects, and landmark responses with legal targets and clear feedback. Keep ordinary links, backbones, the Partition Bridge, and the Barrier visually distinct at desktop sizes.
+
+## 5.24. Add the expansion faction panels and actions
+
+Use the existing turn sheet, public information tabs, map targeting, Info popups, and asset library for each faction. Cover setup, a full turn, scoring, and response prompts. [Core faction roadmap](../game/TODO.md#7-later-faction-content)
+
+- [ ] **AWS and AT&T.** Show the Private Cloud, managed services, quotas, and outages. Show AT&T's public hand, Credits, Exchanges, Payments, and Balance, with guided Data, Transit, and Lease purchases.
+- [ ] **Botnet and AI Swarm.** Separate public payload locations from owner-only types and Probe results. Show Objectives, Model Rack, Overload, Cascade, and Loot choices.
+- [ ] **Scale AI and SpaceX.** Show Workflow columns, public sample types and authorized values, and Bounty prompts. Show station modes, Orbital matching, and Constellation draw and discard routing.
+- [ ] **CrowdStrike and Dancing Bears.** Show Endpoints, Reserves, Exception, Audit, and shared-defense choices. Show Cell rotation, Arsenal, Persistence, and Asset capture and release.
+- [ ] Extend the WASM and Worker contracts for each faction's typed actions, legal prefixes, viewer-specific state, and pending responses. Update the storyboard and add named icons, rules help, and result feedback for the new pieces and actions.
+
+## 5.25. Support expansion Worm profiles and two-Worm matches
+
+- [ ] Show each pack's available profiles and explain starting modules and special abilities before selection. Guide all nine expansion abilities, including out-of-turn battle choices, damage selection, and Coerce payments.
+- [ ] Distinguish the two Worms by seat and profile on the board, Modules tab, turn controls, and log. Show independent pawns, inventories, and relationships alongside the shared Subroutine market.
+- [ ] Guide abandoned-host selection for two Worms and AI Swarm. Keep face-down module options private to the responder and reveal acquisitions as the rules allow. Verify reconnect during the choice and when both Worms have pending damage.
+
+## 5.26. Verify expansion matches in the browser
+
+- [ ] Run seeded Standard and Advanced draft fixtures at two, three, and four seats. Compare seat views, logs, legal choices, and outcomes against native fixtures. Verify existing records and new expansion records across Worker restart and reconnect.
+- [ ] Replay SpaceX and CrowdStrike sharing a defense, Virus Log and Constellation routing, and AT&T Transit and Lease across variant maps. Verify that private prompts and values stay out of observers' payloads and rendered views.
+- [ ] Play a desktop sample for every added faction and exercise each Worm profile. Record and fix regressions in action explanations, map targeting, layout stability, and result feedback. Repeat the four-player unslop loop through victory or turn 20 using an expansion roster. [Audit ledger](UNSLOP-TODO.md)
+
 ## 6. Release hosted guest play
 
 - [ ] Set up a staging deployment, smoke and browser checks in CI, and a deploy and rollback procedure that preserves saved rooms. Document configuration, retention, and recovery.
@@ -234,4 +269,4 @@ Polish checklist informed by [unslop by Damir Sokolovsky](https://heydamir.desig
 
 - **Phone layout.** Adapt the desktop playability redesign for narrow screens and touch after the desktop milestones.
 - **Local browser practice.** If added, run the local authority in WASM and use a private handoff screen for shared devices. Verify undo, redo, and undo followed by the same action, including identical random results and the correct per-seat log.
-- **Expanded content.** Keep bots and hirelings deferred until their expanded rulesets are ready. Follow the core roadmap for later factions and play above four seats.
+- **Expanded content.** Keep bots and hirelings deferred until their expanded rulesets are ready. Follow the core roadmap for play above four seats.

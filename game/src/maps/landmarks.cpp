@@ -15,12 +15,12 @@ void MatchSession::Frame::deal_starting_cards(std::size_t count) {
   }
 }
 
-void MatchSession::Frame::draft_landmarks(std::size_t count) {
+void MatchSession::Frame::draft_landmarks(std::size_t count, bool relocate) {
   std::vector<LandmarkKind> available;
   for (std::size_t i = 0; i < static_cast<std::size_t>(LandmarkKind::count);
        ++i) {
     const auto kind = static_cast<LandmarkKind>(i);
-    if (!state.map.landmark(kind))
+    if (!state.map.landmark(kind) || relocate)
       available.push_back(kind);
   }
   shuffle(available, random);
@@ -33,7 +33,8 @@ CommandStatus
 MatchSession::Frame::place_landmark(const PlaceLandmark &command) {
   auto &setup = *state.landmark_setup;
   const auto kind = setup.pending.back();
-  if (!state.map.place_landmark(kind, command.node))
+  if (!state.map.place_landmark(kind, command.node,
+                                state.map.landmark(kind).has_value()))
     return CommandStatus::invalid_landmark;
   events.push_back({.kind = EventKind::landmark_placed,
                     .actor = setup.placer,

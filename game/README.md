@@ -112,7 +112,7 @@ Use `sudo_game --advanced tui 42` to draw five cards per seat with Standard fact
 
 After placement, each seat enters `keep CARD_ID CARD_ID CARD_ID`. The two returned cards stay private and are shuffled into the deck after every seat has chosen.
 
-Use `--landmarks 1` or `--landmarks 2` to add optional landmarks before faction setup. The assigned seat uses `place-landmark NODE` before the first cards are dealt. Use `board` for landmark locations. Run actions include `black-market CARD_ID CARD_ID`, `network-hub CARD_ID`, and `peering-hub CARD_ID NODE`. At a Storage Hub prompt, enter `storage-hub` to place the offered processes or `pass`. If both seats have losses, the active seat first enters `storage-order 1` or `storage-order 2`.
+Use `--landmarks 1` or `--landmarks 2` to add optional landmarks before faction setup. On Firewall or Switchboard, add `--relocate-landmark` to include the printed Relay or Shuttle in that draw. In interactive setup, use `relocate-landmark yes`. The assigned seat uses `place-landmark NODE` before the first cards are dealt. Use `board` for landmark locations. Run actions include `black-market CARD_ID CARD_ID`, `network-hub CARD_ID`, and `peering-hub CARD_ID NODE`. At a Storage Hub prompt, enter `storage-hub` to place the offered processes or `pass`. If both seats have losses, the active seat first enters `storage-order 1` or `storage-order 2`.
 
 Use `--deck extensions` or `--deck automation` before the mode, or choose the deck during interactive setup. For Zero-Day Exploit, Interrupt Handler, and Data Broker, enter `effect-cards EFFECT_ID CARD_ID ...` at the prompt. Peer-to-Peer Exchange uses `use CARD_ID` followed by `gift CARD_ID`.
 

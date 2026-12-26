@@ -555,9 +555,12 @@ std::optional<NodeId> BoardMap::landmark(LandmarkKind kind) const {
   return landmarks.at(static_cast<std::size_t>(kind));
 }
 
-bool BoardMap::place_landmark(LandmarkKind kind, NodeId id) {
-  if (static_cast<std::size_t>(kind) >= landmarks.size() || landmark(kind) ||
-      node_index(id) >= nodes.size() || relay == id || shuttle == id ||
+bool BoardMap::place_landmark(LandmarkKind kind, NodeId id, bool relocate) {
+  const bool can_relocate = relocate && (kind == LandmarkKind::relay ||
+                                         kind == LandmarkKind::shuttle);
+  if (static_cast<std::size_t>(kind) >= landmarks.size() ||
+      (landmark(kind) && !can_relocate) || node_index(id) >= nodes.size() ||
+      relay == id || shuttle == id ||
       std::ranges::find(landmarks, std::optional{id}) != landmarks.end())
     return false;
   const auto neighbors = [&] {
@@ -567,12 +570,12 @@ bool BoardMap::place_landmark(LandmarkKind kind, NodeId id) {
   };
   switch (kind) {
   case LandmarkKind::relay:
-    if (relay || neighbors() < 3)
+    if (neighbors() < 3)
       return false;
     relay = id;
     break;
   case LandmarkKind::shuttle:
-    if (shuttle || std::ranges::none_of(backbones(), [id](CampusLink link) {
+    if (std::ranges::none_of(backbones(), [id](CampusLink link) {
           return link.first == id || link.second == id;
         }))
       return false;

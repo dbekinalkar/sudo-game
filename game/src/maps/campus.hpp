@@ -124,7 +124,7 @@ struct BoardMap {
   bool open_link(NodeId from, NodeId to);
   bool shuttle_can_reach(NodeId to) const;
   std::optional<NodeId> landmark(LandmarkKind kind) const;
-  bool place_landmark(LandmarkKind kind, NodeId id);
+  bool place_landmark(LandmarkKind kind, NodeId id, bool relocate = false);
   bool matches(NodeId id, std::string_view suit) const;
   bool movement_link(NodeId from, NodeId to) const;
   bool edge(NodeId id) const;

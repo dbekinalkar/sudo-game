@@ -717,6 +717,7 @@ struct MatchRecord {
   std::size_t landmarks = 0;
   std::optional<FactionRoster> factions;
   std::optional<AdvancedSeats> draft;
+  bool relocate_preplaced_landmark = false;
 };
 
 struct MatchConfiguration {
@@ -728,6 +729,7 @@ struct MatchConfiguration {
   std::size_t landmarks = 0;
   std::optional<FactionRoster> factions;
   std::optional<AdvancedSeats> draft;
+  bool relocate_preplaced_landmark = false;
 };
 
 class MatchSession {
@@ -1004,7 +1006,7 @@ private:
     void begin_faction_draft();
     void initialize_faction(Faction faction);
     CommandStatus draft_faction(Seat actor, const DraftFaction &command);
-    void draft_landmarks(std::size_t count);
+    void draft_landmarks(std::size_t count, bool relocate);
     CommandStatus place_landmark(const PlaceLandmark &command);
     CommandStatus use_landmark(Seat actor, const UseLandmark &command,
                                std::optional<Seat> defender);

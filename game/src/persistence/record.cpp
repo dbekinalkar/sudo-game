@@ -18,6 +18,7 @@ constexpr std::string_view landmark_magic = "SUDO-MATCH-2";
 constexpr std::string_view magic = "SUDO-MATCH-3";
 constexpr std::string_view roster_magic = "SUDO-MATCH-4";
 constexpr std::string_view draft_magic = "SUDO-MATCH-5";
+constexpr std::string_view relocation_magic = "SUDO-MATCH-6";
 constexpr std::size_t max_vector_size = 100000;
 constexpr std::size_t max_values = 4000000;
 
@@ -239,32 +240,43 @@ private:
 bool write_match_record(std::ostream &output, MatchRecord record) {
   if (record.factions && record.draft)
     return false;
-  output << (record.draft      ? draft_magic
-             : record.factions ? roster_magic
-                               : magic)
+  output << (record.relocate_preplaced_landmark ? relocation_magic
+             : record.draft                     ? draft_magic
+             : record.factions                  ? roster_magic
+                                                : magic)
          << '\n';
   RecordStream<false> archive(output);
-  return archive.value(record) && archive.value(record.landmarks) &&
-         (!record.factions || archive.value(*record.factions)) &&
-         (!record.draft || archive.value(*record.draft)) &&
-         static_cast<bool>(output << '\n');
+  if (!archive.value(record) || !archive.value(record.landmarks))
+    return false;
+  if (record.relocate_preplaced_landmark) {
+    if (!archive.value(record.factions) || !archive.value(record.draft))
+      return false;
+  } else if ((record.factions && !archive.value(*record.factions)) ||
+             (record.draft && !archive.value(*record.draft))) {
+    return false;
+  }
+  return static_cast<bool>(output << '\n');
 }
 
 std::optional<MatchRecord> read_match_record(std::istream &input) {
   std::string header;
   input.width(24);
   if (!(input >> header) ||
-      (header != draft_magic && header != roster_magic && header != magic &&
-       header != landmark_magic && header != old_magic))
+      (header != relocation_magic && header != draft_magic &&
+       header != roster_magic && header != magic && header != landmark_magic &&
+       header != old_magic))
     return std::nullopt;
   MatchRecord record{};
-  RecordStream<true> archive(input, header == draft_magic ||
-                                        header == roster_magic ||
-                                        header == magic);
+  record.relocate_preplaced_landmark = header == relocation_magic;
+  RecordStream<true> archive(
+      input, record.relocate_preplaced_landmark || header == draft_magic ||
+                 header == roster_magic || header == magic);
   if (!archive.value(record) ||
       (header != old_magic && !archive.value(record.landmarks)) ||
       (header == roster_magic && !archive.value(record.factions.emplace())) ||
-      (header == draft_magic && !archive.value(record.draft.emplace())))
+      (header == draft_magic && !archive.value(record.draft.emplace())) ||
+      (record.relocate_preplaced_landmark &&
+       (!archive.value(record.factions) || !archive.value(record.draft))))
     return std::nullopt;
   input >> std::ws;
   if (!input.eof() || input.bad())

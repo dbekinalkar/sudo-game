@@ -71,6 +71,9 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 
 ## Synchronized action feedback
 
-- [ ] At 1280×800, Campus/Base Standard, Microsoft chooses A3 for HQ. Its former alternatives D1 and D3 get a dashed ring for the next placement step. The dashes touch the suit strokes, making the left edge look broken. Leave a gap between the dashed ring and the original suit border.
-- [ ] At the same placement step, the action rail names Virus above **Place Microsoft**. The seeded first turn belongs to Virus, while placement belongs to Microsoft. Use the setup heading and the placement step to identify the decision until turns begin.
-- [ ] Microsoft placement can offer an HQ clearing again for the next service. The selected clearing shows its double border but loses the ripple even though it is still a legal target. Show the double border and an outward ripple together when the next step can use the same clearing.
+- [x] At 1280×800, Campus/Base Standard, Microsoft chooses A3 for HQ. Its former alternatives D1 and D3 get a dashed ring for the next placement step. The dashes touch the suit strokes, making the left edge look broken. Leave a gap between the dashed ring and the original suit border.
+- [x] At the same placement step, the action rail names Virus above **Place Microsoft**. The seeded first turn belongs to Virus, while placement belongs to Microsoft. Use the setup heading and the placement step to identify the decision until turns begin.
+- [x] Microsoft placement can offer an HQ clearing again for the next service. The selected clearing shows its double border but loses the ripple even though it is still a legal target. Show the double border and an outward ripple together when the next step can use the same clearing.
+
+- **Retest** Rendered Microsoft placement at 1280×800. The inactive clearing ring sits outside the suit border, and the placement panel identifies the acting faction below the Setup heading. The March replay verifies that a selected site still ripples when it is available for the second leg.
+- **Interrupted pass** The first room reached IBM's job selection at turn 14, revision 104. The checkpoint timed out with no enabled next choice and no connection block. It recorded 310 activations and 5,895 observations without a visual rule violation. Later runs log whether a stopped draft is still loading or has choices in the DOM.

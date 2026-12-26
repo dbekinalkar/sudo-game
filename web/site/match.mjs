@@ -168,6 +168,12 @@ function playerName(view, seat) {
 }
 
 function turnProgress(view) {
+  if (!view.turn)
+    return h(
+      "section",
+      { class: "turn-strip", "aria-label": "Turn progress" },
+      h("div", { class: "turn-head" }, h("strong", {}, "Setup")),
+    );
   const active = view.players[view.active - 1];
   const progress =
     view.progress ??
@@ -189,11 +195,7 @@ function turnProgress(view) {
         { class: factionClass(active) },
         playerName(view, active.seat),
       ),
-      h(
-        "span",
-        {},
-        view.turn ? `Round ${view.round} · Turn ${view.turn}` : "Setup",
-      ),
+      h("span", {}, `Round ${view.round} · Turn ${view.turn}`),
     ),
     view.phase
       ? h(
@@ -525,6 +527,7 @@ export function createMatchScreen(root, submit, requestChoices) {
   const effects = h("div", { class: "match-effects", "aria-hidden": "true" });
   root.replaceChildren(live, main, effects);
   let view, selected, rival, draft, boardObserver, notice;
+  let actionsLoaded = false;
   let result,
     scoreChanges = [],
     animateNext = false,
@@ -691,7 +694,10 @@ export function createMatchScreen(root, submit, requestChoices) {
         return;
       activeDraft.prefix = prefix;
       activeDraft.labels.length = prefix.length;
+      activeDraft.sites.length = prefix.length;
       activeDraft.choices = reply;
+      for (const option of reply.options)
+        if (option.site) activeDraft.offeredSites.add(option.site);
       if (reply.options.some(mapOption)) tab = "Board";
       const march = activeDraft.command === "march" && prefix.length >= 3;
       if (!march) activeDraft.firstMove = null;
@@ -739,6 +745,8 @@ export function createMatchScreen(root, submit, requestChoices) {
         (value) =>
           view.hand.find((card) => String(card.id) === value)?.name ?? value,
       ),
+      sites: prefix.map(() => null),
+      offeredSites: new Set(),
       choices: null,
     };
     notice = "";
@@ -765,6 +773,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         : null) ?? option.label,
     );
     draft.prefix.push(value);
+    draft.sites.push(option.site ?? null);
     void queryDraft();
   }
 
@@ -796,7 +805,8 @@ export function createMatchScreen(root, submit, requestChoices) {
   function visibleActions() {
     if (view.winner) return [];
     const expected = actionNames(view);
-    if (view.response) return actions;
+    if (view.response)
+      return view.response.responder === view.seat ? actions : [];
     const faction = view.players[view.active - 1].faction;
     if (
       faction === "Microsoft" &&
@@ -927,7 +937,14 @@ export function createMatchScreen(root, submit, requestChoices) {
             )
           : null,
         draft.prefix.length
-          ? h("p", {}, `Selected → ${draft.labels.join(" / ")}`)
+          ? h(
+              "p",
+              { class: "choice-trail" },
+              "Selected",
+              draft.labels.map((name) =>
+                h("span", { "data-choice-state": "selected" }, name),
+              ),
+            )
           : null,
         card && ["compile", "interrupt", "use"].includes(draft.command)
           ? cardTile(card)
@@ -997,6 +1014,7 @@ export function createMatchScreen(root, submit, requestChoices) {
                 ? answer?.options
                 : null,
               chooseOption,
+              sending || draft.loading,
             )
           : null,
         h(
@@ -1024,6 +1042,7 @@ export function createMatchScreen(root, submit, requestChoices) {
                     () => chooseOption(option.value),
                     {
                       "data-next-option": draft.loading ? null : option.value,
+                      "data-choice-state": "selectable",
                       class: option.abend
                         ? "abend-option"
                         : option.suit
@@ -1092,6 +1111,7 @@ export function createMatchScreen(root, submit, requestChoices) {
                 {
                   class: "primary " + factionClass(view.players[view.seat - 1]),
                   "data-submit-choice": !draft.loading,
+                  "data-choice-state": "selectable",
                   disabled: sending || draft.loading,
                 },
               )
@@ -1102,6 +1122,7 @@ export function createMatchScreen(root, submit, requestChoices) {
                 () => {
                   draft.prefix.pop();
                   draft.labels.pop();
+                  draft.sites.pop();
                   void queryDraft();
                 },
                 { id: "back-draft", disabled: sending || draft.loading },
@@ -1199,7 +1220,12 @@ export function createMatchScreen(root, submit, requestChoices) {
             },
             {
               "data-open-action": command,
-              disabled: sending || !legal,
+              "data-choice-state": legal
+                ? "selectable"
+                : actionsLoaded
+                  ? "unavailable"
+                  : null,
+              disabled: sending || loadingActions || !legal,
               "aria-labelledby": "action-name-" + command,
               "aria-describedby":
                 (!legal && !loadingActions) ||
@@ -1281,8 +1307,13 @@ export function createMatchScreen(root, submit, requestChoices) {
                 cardTile(
                   card,
                   actions.includes("compile") && cardRule(card)?.cost !== "—"
-                    ? button("Check compile choices", () =>
-                        open("compile", [String(card.id)]),
+                    ? button(
+                        "Check compile choices",
+                        () => open("compile", [String(card.id)]),
+                        {
+                          "data-choice-state": "selectable",
+                          disabled: sending || loadingActions,
+                        },
                       )
                     : null,
                 ),
@@ -1294,8 +1325,7 @@ export function createMatchScreen(root, submit, requestChoices) {
     let boardView = view;
     main.classList.toggle("reduce-map-motion", feedback.reduced());
     if (tab === "Board") {
-      const options =
-        draft?.loading || sending ? [] : (draft?.choices?.options ?? []);
+      const options = draft?.choices?.options ?? [];
       const first = draft?.firstMove;
       const preview =
         first?.revision === view.revision &&
@@ -1323,6 +1353,9 @@ export function createMatchScreen(root, submit, requestChoices) {
         deselect: deselectNode,
         choose: chooseOption,
         choiceLabel: draft?.choices?.label,
+        choicePending: Boolean(draft?.loading || sending),
+        selectedSites: draft ? new Set(draft.sites) : null,
+        offeredSites: draft?.offeredSites,
         toggleList: () => {
           mode = mode === "graph" ? "list" : "graph";
           render();
@@ -1504,6 +1537,10 @@ export function createMatchScreen(root, submit, requestChoices) {
       ),
     );
     drawBoard?.();
+    // Match renders replace controls. Keep every ring on the same timeline,
+    // including an unchanged control that was just recreated or revealed.
+    for (const animation of main.getAnimations({ subtree: true }))
+      if (animation.animationName === "action-ripple") animation.startTime = 0;
     for (const player of view.players)
       main.style.setProperty(
         `--seat-${player.seat}`,
@@ -1540,6 +1577,7 @@ export function createMatchScreen(root, submit, requestChoices) {
       const response = await requestChoices({ revision });
       if (view.revision !== revision) return;
       actions = response.actions;
+      actionsLoaded = true;
       loadingActions = false;
       render();
     } catch (error) {
@@ -1598,13 +1636,19 @@ export function createMatchScreen(root, submit, requestChoices) {
           ? `${view.response.step} at ${view.response.node}. ${playerName(view, view.response.responder)} responds.`
           : view.winner
             ? `Match complete. ${playerName(view, view.winner)} wins.`
-            : `${playerName(view, view.active)} · ${view.phase ?? "Setup"}.`;
+            : view.phase
+              ? `${playerName(view, view.active)} · ${view.phase}.`
+              : "Match setup.";
         promptKey = key;
       } else if (fresh && previous && latest.text.trim()) {
         live.textContent =
           "Latest result. " + resultText(latest, view).trim().split("\n")[0];
       }
-      actions = [];
+      if (
+        view.commands.startsWith("Waiting") ||
+        (view.response && view.response.responder !== view.seat)
+      )
+        actions = [];
       loadingActions = true;
       notice = "";
       render();

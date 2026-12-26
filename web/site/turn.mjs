@@ -320,7 +320,7 @@ export function info(title, description) {
   return h("span", { class: "term-help" }, trigger, popup);
 }
 
-export function operatorCards(view, options, choose) {
+export function operatorCards(view, options, choose, busy = false) {
   const available = options
     ? new Set(options.map((option) => option.value))
     : null;
@@ -344,8 +344,11 @@ export function operatorCards(view, options, choose) {
               "button",
               {
                 type: "button",
-                "data-next-option": available.has(id) ? id : null,
-                disabled: !available.has(id),
+                "data-next-option": available.has(id) && !busy ? id : null,
+                "data-choice-state": available.has(id)
+                  ? "selectable"
+                  : "unavailable",
+                disabled: busy || !available.has(id),
                 onclick: () => choose(id),
               },
               available.has(id) ? "Choose " + titleCase(id) : "Unavailable",

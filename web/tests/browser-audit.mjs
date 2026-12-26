@@ -206,6 +206,14 @@ async function play(page, command, revision) {
       enabledChoices: document.querySelectorAll(
         "button[data-next-option]:enabled",
       ).length,
+      queuedChoices: document.querySelectorAll(
+        '[data-choice-state="selectable"]',
+      ).length,
+      loadingChoices: Boolean(
+        Array.from(
+          document.querySelectorAll(".decision-grid [role=status]"),
+        ).some((status) => status.textContent === "Finding legal choices…"),
+      ),
       confirm: Boolean(
         document.querySelector("button[data-submit-choice]:enabled"),
       ),
@@ -262,6 +270,53 @@ try {
         }
         if (rail && rail.getBoundingClientRect().bottom > innerHeight + 1)
           issues.push("Action rail extends below viewport");
+        if (shell) {
+          const progress = shell.querySelector(".turn-strip");
+          if (
+            progress?.textContent.includes("Setup") &&
+            progress.textContent.trim() !== "Setup"
+          )
+            issues.push("Setup names the seeded first player during placement");
+          const states = shell.querySelectorAll("[data-choice-state]");
+          const reduced = shell.classList.contains("reduce-map-motion");
+          for (const control of states) {
+            const state = control.dataset.choiceState;
+            const ring = getComputedStyle(control, "::after");
+            if (
+              state === "selectable" &&
+              ring.animationName !== (reduced ? "none" : "action-ripple")
+            )
+              issues.push("Selectable controls use inconsistent motion");
+            if (state === "selected" && ring.borderTopStyle !== "double")
+              issues.push("A selected item is missing its double border");
+            if (
+              state === "selected" &&
+              control.hasAttribute("data-next-option") &&
+              (!control.hasAttribute("data-choice-available") ||
+                getComputedStyle(control, "::before").animationName !==
+                  (reduced ? "none" : "action-ripple"))
+            )
+              issues.push("A selected item that is still legal has no ripple");
+            if (
+              state === "unavailable" &&
+              (ring.borderTopStyle !== "dashed" ||
+                parseFloat(ring.borderTopWidth) < 3)
+            )
+              issues.push("An unavailable choice is missing its dashed border");
+            if (
+              state === "unavailable" &&
+              control.classList.contains("clearing") &&
+              parseFloat(ring.insetInlineStart) >=
+                -parseFloat(ring.borderInlineStartWidth)
+            )
+              issues.push("The dashed ring touches the clearing suit border");
+          }
+          const rings = shell
+            .getAnimations({ subtree: true })
+            .filter((animation) => animation.animationName === "action-ripple");
+          if (rings.some((ring) => ring.startTime !== rings[0].startTime))
+            issues.push("Action rings are out of sync");
+        }
         if (
           footer &&
           rail &&

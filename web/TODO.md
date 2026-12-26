@@ -255,9 +255,9 @@ Use the existing turn sheet, public information tabs, map targeting, Info popups
 
 ## 5.27. Unify action selection feedback
 
-- [ ] Replace spinning borders with a synchronized ring that ripples outward from every selectable action button, confirmation, and map target. Show a steady ring with reduced motion.
-- [ ] Use a double border for selected items and a thick dashed border for choices that become unavailable. Keep the original appearance and animation phase for controls whose status stays the same. Keep suit borders and keyboard focus distinct.
-- [ ] Check action-to-target transitions, backtracking, submission, observer views, and reconnect. Verify that the rings do not shift controls, clip at desktop sizes, or imply that a disabled control can be activated.
+- [x] Replace spinning borders with a synchronized ring that ripples outward from every selectable action button, confirmation, and map target. Show a steady ring with reduced motion.
+- [x] Use a double border for selected items and a thick dashed border for choices that become unavailable. Keep the original appearance and animation phase for controls whose status stays the same. Keep suit borders and keyboard focus distinct.
+- [x] Check action-to-target transitions, backtracking, submission, observer views, and reconnect. Verify that the rings do not shift controls, clip at desktop sizes, or imply that a disabled control can be activated.
 
 ## 5.28. Run the action feedback unslop loop
 

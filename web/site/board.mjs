@@ -213,9 +213,9 @@ function linkKind(edge, layout) {
     : (layout.special[[edge.from, edge.to].sort().join("-")] ?? edge.kind);
 }
 
-function clearing(view, node, selected, option, anchored, pick, coords) {
+function clearing(view, node, selected, option, state, pending, pick, coords) {
   const capture = view.response?.node === node.id;
-  const legal = Boolean(option || anchored);
+  const legal = Boolean(option);
   const slots = node.slots.filter(Boolean).length;
   const pieces = node.processes.flatMap((count, index) =>
     count
@@ -271,9 +271,11 @@ function clearing(view, node, selected, option, anchored, pick, coords) {
       type: "button",
       class: `clearing ${suitClass(node.suit)}${capture ? " response-site" : ""}${legal ? " legal-site" : ""}`,
       "data-node": node.id,
-      "data-next-option": option?.value,
-      "aria-pressed": selected === node.id ? "true" : "false",
-      "aria-label": `${node.id} ${node.suit}, ${node.ruler ? "ruled by seat " + node.ruler : "unruled"}${legal ? ", legal target" : ""}${tokens.map((token) => ", " + tokenLabel(token)).join("")}`,
+      "data-next-option": pending ? null : option?.value,
+      "data-choice-state": state,
+      "data-choice-available": state === "selected" && legal,
+      "aria-pressed": String(selected === node.id || state === "selected"),
+      "aria-label": `${node.id} ${node.suit}, ${node.ruler ? "ruled by seat " + node.ruler : "unruled"}${legal ? ", legal target" : state === "unavailable" ? ", unavailable as a target" : ""}${tokens.map((token) => ", " + tokenLabel(token)).join("")}`,
       onclick: () => pick(node.id),
     },
     h(
@@ -366,6 +368,16 @@ export function mapPanel(view, selected, options, mode, callbacks) {
   );
   const anchored = options.filter((item) => item.anchor);
   const anchor = anchored[0]?.anchor;
+  const choiceState = (id) => {
+    if (
+      callbacks.selectedSites?.has(id) ||
+      (!callbacks.selectedSites && id === selected)
+    )
+      return "selected";
+    if (legal.has(id)) return "selectable";
+    if (callbacks.offeredSites?.has(id)) return "unavailable";
+    return null;
+  };
   const coordinates = { ...layout.points };
   if (!isList) {
     graph.append(canvas);
@@ -391,13 +403,14 @@ export function mapPanel(view, selected, options, mode, callbacks) {
         site,
         selected,
         legal.get(site.id),
-        anchor === site.id,
+        choiceState(site.id),
+        callbacks.choicePending,
         callbacks.pick,
         isList ? null : layout.points[site.id],
       ),
     );
   for (const region of view.regions.filter(
-    ({ id }) => id === selected || legal.has(id),
+    ({ id }) => id === selected || choiceState(id),
   )) {
     const option = legal.get(region.id);
     const boundary =
@@ -414,9 +427,14 @@ export function mapPanel(view, selected, options, mode, callbacks) {
       button(region.id, () => callbacks.pick(region.id), {
         class: "region-target" + (option ? " legal-site" : ""),
         "aria-label": `Off-grid region ${region.id}${option ? ", legal target" : ""}`,
-        "aria-pressed": String(region.id === selected),
+        "aria-pressed": String(
+          region.id === selected || choiceState(region.id) === "selected",
+        ),
         "data-node": region.id,
-        "data-next-option": option?.value,
+        "data-next-option": callbacks.choicePending ? null : option?.value,
+        "data-choice-state": choiceState(region.id),
+        "data-choice-available":
+          choiceState(region.id) === "selected" && Boolean(option),
         style: isList ? null : `--x:${coords[0]}%;--y:${coords[1]}%`,
       }),
     );
@@ -436,7 +454,9 @@ export function mapPanel(view, selected, options, mode, callbacks) {
         h("strong", {}, `${callbacks.choiceLabel} · ${anchor}`),
         anchored.map((option) =>
           button(option.label, () => callbacks.choose(option.value), {
-            "data-next-option": option.value,
+            "data-next-option": callbacks.choicePending ? null : option.value,
+            "data-choice-state": "selectable",
+            disabled: callbacks.choicePending,
           }),
         ),
       ),

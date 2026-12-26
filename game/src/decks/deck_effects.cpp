@@ -460,8 +460,10 @@ bool MatchSession::Frame::battle_pending() const {
 bool MatchSession::Frame::battle_responses_pending() const {
   return state.battle || state.before_roll || state.after_roll ||
          state.swarm_fault_battle || !state.scale_bounties.empty() ||
-         state.damage || state.storage_hub || state.restore ||
-         (state.aws && !state.aws->outage.empty()) || !gnu_responses().empty();
+         state.bears_ability || state.bears_capture ||
+         !state.bears_dispersals.empty() || state.damage || state.storage_hub ||
+         state.restore || (state.aws && !state.aws->outage.empty()) ||
+         !gnu_responses().empty();
 }
 
 bool MatchSession::Frame::can_take_battle(Seat attacker, NodeId node,

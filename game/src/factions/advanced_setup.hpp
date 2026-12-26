@@ -11,6 +11,7 @@ struct DraftCard {
   Faction faction;
   std::optional<WormProfile> worm_profile;
   bool locked = false;
+  std::vector<CellProfile> cells;
   bool operator==(const DraftCard &) const = default;
 };
 

@@ -82,6 +82,25 @@ bool StandardSetup::place_botnet(Seat actor, const BotnetSetup &setup,
   return true;
 }
 
+bool StandardSetup::place_bears(Seat actor, const BearsSetup &setup,
+                                const BoardMap &map) {
+  if (faction_for(actor) != Faction::bears || bears)
+    return false;
+  std::array<bool, cell_profiles.size()> profiles{};
+  std::array<bool, static_cast<std::size_t>(RegionId::count)> regions{};
+  for (std::size_t i = 0; i < setup.profiles.size(); ++i) {
+    const auto profile = static_cast<std::size_t>(setup.profiles[i]);
+    const auto region = static_cast<std::size_t>(setup.regions[i]);
+    if (profile >= profiles.size() || region >= map.region_count() ||
+        profiles[profile] || regions[region])
+      return false;
+    profiles[profile] = true;
+    regions[region] = true;
+  }
+  bears = true;
+  return true;
+}
+
 FactionRoster legacy_roster(MatchMode mode) {
   switch (mode) {
   case MatchMode::prototype:
@@ -99,16 +118,17 @@ FactionRoster legacy_roster(MatchMode mode) {
 }
 
 std::string_view faction_name(Faction faction) {
-  constexpr std::array names{"Microsoft", "IBM",      "GNU",    "Worm",
-                             "Virus",     "AWS",      "AT&T",   "Botnet",
-                             "AI Swarm",  "Scale AI", "SpaceX", "CrowdStrike"};
+  constexpr std::array names{
+      "Microsoft", "IBM",         "GNU",          "Worm",     "Virus",
+      "AWS",       "AT&T",        "Botnet",       "AI Swarm", "Scale AI",
+      "SpaceX",    "CrowdStrike", "Dancing Bears"};
   return names.at(static_cast<std::size_t>(faction));
 }
 
 std::optional<Faction> parse_faction(std::string_view name) {
-  constexpr std::array<std::string_view, 12> names{
-      "microsoft", "ibm",    "gnu",   "worm",  "virus",  "aws",
-      "att",       "botnet", "swarm", "scale", "spacex", "crowdstrike"};
+  constexpr std::array<std::string_view, 13> names{
+      "microsoft", "ibm",   "gnu",   "worm",   "virus",       "aws",  "att",
+      "botnet",    "swarm", "scale", "spacex", "crowdstrike", "bears"};
   const auto found = std::ranges::find(names, name);
   if (found == names.end())
     return std::nullopt;
@@ -249,6 +269,9 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
         candidate[node_index(node.id)].processes[player] = 2;
     }
     aws_home = choice->home;
+  } else if (const auto *choice = std::get_if<BearsSetup>(&command)) {
+    if (!place_bears(actor, *choice, map))
+      return false;
   } else if (const auto *choice = std::get_if<CrowdStrikeSetup>(&command)) {
     if (faction != Faction::crowdstrike || crowdstrike ||
         !map.opposite_corner(choice->home) || choice->home == choice->post ||
@@ -308,7 +331,8 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
            (assigned == Faction::swarm && swarm_home) ||
            (assigned == Faction::scale && scale) ||
            (assigned == Faction::spacex && spacex_home) ||
-           (assigned == Faction::crowdstrike && crowdstrike);
+           (assigned == Faction::crowdstrike && crowdstrike) ||
+           (assigned == Faction::bears && bears);
   };
   waiting = std::ranges::all_of(order.participating(), ready)
                 ? std::nullopt
@@ -347,6 +371,8 @@ std::size_t process_reserve(const CampusBoard &board, Seat seat,
          faction == Faction::scale)
           ? 15
           : 20;
+  if (faction == Faction::bears)
+    reserve = 10;
   for (const auto &node : board)
     reserve -= node.processes[index];
   return reserve;

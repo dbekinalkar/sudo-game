@@ -19,6 +19,7 @@ struct DamageLosses {
   bool overload = false;
   bool station = false;
   bool endpoint = false;
+  bool persistence = false;
   std::vector<std::size_t> scale_samples;
 };
 
@@ -49,6 +50,10 @@ DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
       break;
     case Casualty::adoption:
       losses.adoption = true;
+      ++losses.tokens;
+      break;
+    case Casualty::persistence:
+      losses.persistence = true;
       ++losses.tokens;
       break;
     case Casualty::endpoint:
@@ -145,6 +150,10 @@ MatchSession::Frame::casualty_targets(NodeId node, Seat victim,
           options.push_back(static_cast<Casualty>(
               static_cast<std::size_t>(Casualty::first_sample) + id));
       break;
+    case Faction::bears:
+      if (state.bears->persistence[index])
+        return Casualty::persistence;
+      break;
     case Faction::crowdstrike:
       if (state.crowdstrike->endpoints[index] != EndpointMode::none)
         return Casualty::endpoint;
@@ -201,6 +210,8 @@ CommandStatus MatchSession::Frame::terminate_worm(const WormTerminate &command,
     remove_ground_station(*id, worm, false);
   if (loss.endpoint)
     remove_endpoint(*id, true);
+  if (loss.persistence)
+    remove_persistence(*id, worm);
   if (!loss.scale_samples.empty())
     queue_scale_bounties(worm, loss.scale_samples);
   if (loss.adoption) {
@@ -310,6 +321,8 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
       remove_ground_station(command.node, gnu, false);
     if (losses.endpoint)
       remove_endpoint(command.node, true);
+    if (losses.persistence)
+      remove_persistence(command.node, gnu);
     if (!losses.scale_samples.empty())
       queue_scale_bounties(gnu, losses.scale_samples);
     const auto total = losses.processes + losses.services + losses.tokens;
@@ -402,6 +415,8 @@ void MatchSession::Frame::remove_enemy_node_pieces(
         remove_ground_station(printed.id, actor, false);
       if (losses.endpoint)
         remove_endpoint(printed.id, true);
+      if (losses.persistence)
+        remove_persistence(printed.id, actor);
       if (!losses.scale_samples.empty())
         queue_scale_bounties(actor, losses.scale_samples);
       if (losses.exchange)
@@ -449,6 +464,7 @@ void MatchSession::Frame::advance_immediate_effect() {
   auto &pending = *state.immediate_effect;
   if (!state.winner &&
       (state.copyleft || repo_trim_count() || !state.scale_bounties.empty() ||
+       !state.bears_dispersals.empty() ||
        (state.aws && !state.aws->outage.empty()) ||
        (state.worm && state.worm->view.damage_required)))
     return;
@@ -504,6 +520,13 @@ void MatchSession::Frame::begin_damage(
         continuation->battle.scale_redundancy_used = true;
     }
   }
+  if (combat.bears_skirmish_protected && !combat.bears_skirmish_used &&
+      hits[seat_index(combat.attacker)]) {
+    --hits[seat_index(combat.attacker)];
+    combat.bears_skirmish_used = true;
+    if (continuation)
+      continuation->battle.bears_skirmish_used = true;
+  }
   state.damage = PendingDamage{combat,
                                BattleResult{battle.node, rolls, 0, 0},
                                hits,
@@ -526,9 +549,10 @@ void MatchSession::Frame::advance_damage() {
   const auto crowd_count =
       crowd && crowd != orbital ? node.processes[seat_index(*crowd)] : 0;
   const auto orbital_count = orbital ? node.processes[seat_index(*orbital)] : 0;
-  const auto front = damage.battle.evict_to
-                         ? node.processes[seat_index(defender)]
-                         : battle_processes(defender, attacker, id);
+  const auto front =
+      damage.battle.evict_to
+          ? node.processes[seat_index(defender)] + bears_cells_at(defender, id)
+          : battle_processes(defender, attacker, id);
   const auto defender_hits = damage.hits[seat_index(defender)];
   const auto unassigned = defender_hits - std::min(defender_hits, front);
   const auto support_hits = std::min(unassigned, crowd_count + orbital_count);
@@ -583,6 +607,28 @@ void MatchSession::Frame::advance_damage() {
                            : damage.battle.attacker;
     const auto hits =
         damage.hits[seat] - (victim == defender ? support_hits : 0);
+    if (state.faction_for(victim) == Faction::bears &&
+        !damage.cell_losses[seat]) {
+      const auto cells = bears_cells_at(victim, id);
+      const auto operators = battle_processes(victim, rival, id) - cells;
+      const auto required = std::min(cells, hits - std::min(hits, operators));
+      std::vector<std::size_t> removed;
+      std::vector<Casualty> choices;
+      for (std::size_t index = 0; required && index < state.bears->cells.size();
+           ++index) {
+        if (state.bears->cells[index].site == CampusLocation{id}) {
+          removed.push_back(index);
+          choices.push_back(static_cast<Casualty>(
+              static_cast<std::size_t>(Casualty::first_cell) + index));
+        }
+      }
+      if (required && required < choices.size()) {
+        damage.prompt =
+            CasualtyPrompt{id, victim, required, std::move(choices)};
+        return;
+      }
+      damage.cell_losses[seat] = std::move(removed);
+    }
     const auto after_processes =
         hits - std::min(hits, battle_processes(victim, rival, id));
     const auto required = std::min(after_processes, options.size());
@@ -644,8 +690,24 @@ void MatchSession::Frame::advance_damage() {
                       .battle_node = id,
                       .amount = attacking_support});
   }
-  if (resolved.battle.evict_to)
-    evict(defender, std::min(defender_hits, front));
+  if (resolved.battle.evict_to) {
+    const auto operators =
+        std::min(node.processes[defender_index], defender_hits);
+    const auto cells =
+        std::min(defender_hits - operators, bears_cells_at(defender, id));
+    evict(defender, operators);
+    if (cells && !botnet_lockout(defender, id)) {
+      auto remaining = cells;
+      for (auto &cell : state.bears->cells) {
+        if (!remaining)
+          break;
+        if (cell.site == CampusLocation{id}) {
+          cell.site = *resolved.battle.evict_to;
+          --remaining;
+        }
+      }
+    }
+  }
   const auto attack_lease_losses =
       leased_losses(attacker, defender, id, resolved.hits[attacker_index]);
   const auto defend_lease_losses =
@@ -671,15 +733,44 @@ void MatchSession::Frame::advance_damage() {
       defender, resolved.battle.evict_to
                     ? 0
                     : defender_hits - defend_lease_losses - support_hits);
+  const bool active_bears_attacked =
+      state.bears && state.bears->active &&
+      state.faction_for(attacker) == Faction::bears &&
+      state.bears->cells[*state.bears->active].site == CampusLocation{id};
+  bool lost_active_cell = false;
+  const auto remove_cells = [&](Seat seat) {
+    const auto &cells = resolved.cell_losses[seat_index(seat)];
+    if (!cells)
+      return std::size_t{0};
+    for (const auto index : *cells) {
+      auto &cell = state.bears->cells[index];
+      const auto active = state.bears->active == index;
+      lost_active_cell |= active;
+      if (active && seat == attacker &&
+          resolved.battle.bears_operation == BearsOperation::escape &&
+          !botnet_lockout(seat, id)) {
+        const auto regions = bears_regions(id, false);
+        if (!regions.empty()) {
+          cell.site = resolved.battle.bears_escape.value_or(regions.front());
+          continue;
+        }
+      }
+      cell.site.reset();
+    }
+    return cells->size();
+  };
+  const auto removed_attack_cells = remove_cells(attacker);
+  const auto removed_defend_cells = remove_cells(defender);
   const auto attacker_losses = remove_pieces(
       node, id, attacker, *state.standard,
-      resolved.hits[attacker_index] - attack_lease_losses - attacking_support,
+      resolved.hits[attacker_index] - attack_lease_losses - attacking_support -
+          removed_attack_cells,
       *resolved.chosen[attacker_index], state.aws ? &*state.aws : nullptr);
   const auto defender_losses = remove_pieces(
       node, id, defender, *state.standard,
-      resolved.battle.evict_to
-          ? 0
-          : defender_hits - defend_lease_losses - support_hits,
+      resolved.battle.evict_to ? 0
+                               : defender_hits - defend_lease_losses -
+                                     support_hits - removed_defend_cells,
       *resolved.chosen[defender_index], state.aws ? &*state.aws : nullptr);
   if (resolved.worm_modules)
     damage_worm_modules(*resolved.worm_modules);
@@ -691,6 +782,8 @@ void MatchSession::Frame::advance_damage() {
     remove_botnet_payload(id);
   if (attacker_losses.endpoint || defender_losses.endpoint)
     remove_endpoint(id, true);
+  if (attacker_losses.persistence || defender_losses.persistence)
+    remove_persistence(id, attacker_losses.persistence ? defender : attacker);
   if (attacker_losses.station)
     remove_ground_station(id, defender, true);
   if (defender_losses.station)
@@ -721,9 +814,10 @@ void MatchSession::Frame::advance_damage() {
   }
   auto result = resolved.result;
   result.attacker_losses = attacker_losses.processes + attack_lease_losses +
-                           attack_orchestrator + attacking_support;
+                           attack_orchestrator + attacking_support +
+                           removed_attack_cells;
   result.defender_losses = defender_losses.processes + defend_lease_losses +
-                           defend_orchestrator +
+                           defend_orchestrator + removed_defend_cells +
                            (resolved.battle.evict_to ? 0 : support_hits);
   result.attacker_services_lost = attacker_losses.services;
   result.defender_services_lost = defender_losses.services;
@@ -758,11 +852,22 @@ void MatchSession::Frame::advance_damage() {
   }
   score(points);
 
+  std::size_t captured = 0;
+  if (active_bears_attacked && !resolved.continuation && !state.winner) {
+    const auto limit =
+        resolved.battle.bears_operation == BearsOperation::assault
+            ? defender_losses.processes
+            : std::size_t{1};
+    captured = std::min(
+        {defender_losses.processes, limit, bears_regions(id, true).size()});
+  }
+  if (!resolved.continuation && state.faction_for(attacker) == Faction::bears)
+    finish_bears_combat(resolved.battle, captured, lost_active_cell);
   SeatCounts losses{};
   losses[attacker_index] = attacker_losses.processes;
-  losses[defender_index] = defender_losses.processes;
+  losses[defender_index] = defender_losses.processes - captured;
   const auto virus_samples =
-      defender_faction == Faction::virus ? defender_losses.processes : 0;
+      defender_faction == Faction::virus ? losses[defender_index] : 0;
   const auto hub = state.map.landmark(LandmarkKind::storage_hub);
   if (!state.winner && hub && *hub != id && state.map.matches(id, "Storage")) {
     auto eligible = losses;
@@ -862,7 +967,18 @@ MatchSession::Frame::choose_casualties(const ChooseCasualties &command) {
       return CommandStatus::choose_casualties;
     options.erase(position);
   }
-  state.damage->chosen[seat_index(prompt.victim)] = command.pieces;
+  if (!command.pieces.empty() &&
+      command.pieces.front() >= Casualty::first_cell &&
+      command.pieces.front() <= Casualty::last_cell) {
+    std::vector<std::size_t> cells;
+    for (const auto piece : command.pieces)
+      cells.push_back(static_cast<std::size_t>(piece) -
+                      static_cast<std::size_t>(Casualty::first_cell));
+    state.damage->cell_losses[seat_index(prompt.victim)] = std::move(cells);
+    state.damage->prompt.reset();
+  } else {
+    state.damage->chosen[seat_index(prompt.victim)] = command.pieces;
+  }
   advance_damage();
   return CommandStatus::accepted;
 }

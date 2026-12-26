@@ -144,7 +144,10 @@ enum class Casualty {
   first_sample,
   last_sample = first_sample + scale_sample_count - 1,
   station,
-  endpoint
+  endpoint,
+  persistence,
+  first_cell,
+  last_cell = first_cell + 2
 };
 struct WormTerminate {
   std::optional<Casualty> target;
@@ -373,6 +376,20 @@ using CrowdAction =
     std::variant<CrowdRecruit, CrowdInstall, CrowdBattle, CrowdMove,
                  CrowdReview, CrowdSecure, CrowdReleaseReserves>;
 
+struct BearsCompile {
+  CompileModule compile;
+  std::optional<CompileChoice> choice;
+};
+
+using BearsAction =
+    std::variant<ReadyBearsCell, BearsMove, BearsBattle, BearsAcquireModule,
+                 StartBearsOperation, FinishBearsOperation, BearsRecruit,
+                 BearsCompile, ChooseAssetRelease, ReleaseBearsAssets,
+                 ResolveBearsDisperse, ChooseBearsCapture,
+                 ChooseBearsBattleAbility>;
+
+enum class BearsCompileMode { acquire, bootstrap };
+
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
     CompileModule, SetupCommand, March, RunAsAdministrator, BuildService,
@@ -392,7 +409,7 @@ using Command = std::variant<
     BuyAttService, AttAction, BotnetAction, ProbeBotnet, SwarmAction,
     SwarmCompile, ScaleAction, SpaceXAction, OpenStarLink,
     DrawFromConstellation, SpectrumAllocation, OrbitalSyncCompile, CrowdAction,
-    CrowdException, CrowdRespondException, ChooseDefenseSupport>;
+    CrowdException, CrowdRespondException, ChooseDefenseSupport, BearsAction>;
 
 enum class ActionSuit { compute, storage, network, root, orbital };
 constexpr std::array<std::string_view, 5> action_suits{
@@ -498,6 +515,8 @@ enum class CommandStatus {
   invalid_scale_action,
   invalid_spacex_action,
   invalid_crowd_action,
+  invalid_bears_action,
+  bears_choice_required,
   crowd_response_required,
   defense_support_required,
   spacex_choice_required,
@@ -519,6 +538,11 @@ struct BattlePrompt {
   bool swarm_hardening_used = false;
   bool scale_redundancy_used = false;
   std::optional<NodeId> evict_to;
+  std::optional<BearsOperation> bears_operation;
+  std::optional<RegionId> bears_escape;
+  std::optional<bool> bears_battle_ability;
+  bool bears_skirmish_used = false;
+  bool bears_skirmish_protected = false;
 
   Seat responder() const {
     return window == BattleWindow::defender_interrupt ? defender : attacker;
@@ -673,6 +697,16 @@ enum class EventKind {
   crowd_audit,
   crowd_evicted,
   crowd_support_losses,
+  bears_readied,
+  bears_retired,
+  bears_moved,
+  bears_persistence,
+  bears_capture,
+  bears_release,
+  bears_disperse,
+  bears_score,
+  bears_arsenal,
+  bears_reset,
   service_built,
   license_issued,
   init_licenses_placed,
@@ -849,6 +883,7 @@ struct PlayerView {
   std::optional<ScaleView> scale;
   std::optional<SpaceXView> spacex;
   std::optional<CrowdStrikeView> crowdstrike;
+  std::optional<BearsView> bears;
   std::optional<DefenseSupportPrompt> defense_support;
   std::vector<std::string_view> onboard_suits;
   std::optional<CardId> downlink_card;
@@ -955,6 +990,7 @@ private:
     std::optional<std::vector<std::size_t>> worm_modules;
     std::optional<DefenseSupportPrompt> defense_support;
     std::optional<ChooseDefenseSupport> support_losses;
+    SeatArray<std::optional<std::vector<std::size_t>>> cell_losses;
   };
 
   struct BattleModifiers {
@@ -1046,6 +1082,18 @@ private:
     std::vector<LandmarkKind> pending;
   };
 
+  struct PendingBearsAbility {
+    BattlePrompt battle;
+    std::array<std::size_t, 2> rolls;
+    BattleModifiers modifiers;
+  };
+
+  struct PendingBearsCapture {
+    Seat defender;
+    NodeId node;
+    std::size_t count;
+  };
+
   struct GameState {
     std::uint32_t record_version = 0;
     Seat active = Seat::one;
@@ -1093,6 +1141,11 @@ private:
     std::optional<ScaleView> scale;
     std::optional<SpaceXView> spacex;
     std::optional<CrowdStrikeView> crowdstrike;
+    std::optional<BearsView> bears;
+    std::optional<PendingBearsAbility> bears_ability;
+    std::optional<PendingBearsCapture> bears_capture;
+    std::vector<std::pair<Seat, NodeId>> bears_dispersals;
+    bool bears_moving_from_region = false;
     std::array<bool, max_seats> orbital_draw_preference{};
     std::vector<std::string_view> onboard_free_suits;
     std::array<bool, campus_node_count> onboard_used{};
@@ -1180,6 +1233,22 @@ private:
     void draw(Seat actor);
     void deal_starting_cards(std::size_t count);
     void begin_faction_draft();
+    void setup_bears(const BearsSetup &setup);
+    void start_bears_init();
+    void start_bears_sync(Seat actor);
+    bool advance_bears_phase();
+    BearsView view_bears() const;
+    CommandStatus check_bears_phase(const Command &command) const;
+    CommandStatus bears_action(Seat actor, const BearsAction &action);
+    CommandStatus bears_move(Seat actor, const BearsMove &action);
+    CommandStatus bears_battle(Seat actor, const BearsBattle &action);
+    bool place_persistence(Seat actor, NodeId node, bool in_battle = false);
+    void remove_persistence(NodeId node, Seat remover);
+    std::size_t bears_cells_at(Seat actor, NodeId node) const;
+    std::size_t held_as_asset(Seat actor) const;
+    std::vector<RegionId> bears_regions(NodeId node, bool empty_assets) const;
+    void finish_bears_combat(const BattlePrompt &battle, std::size_t captured,
+                             bool lost_active_cell);
     void start_crowd_init();
     void stand_down_endpoints(Seat actor);
     bool advance_crowd_phase();
@@ -1408,7 +1477,8 @@ private:
     compile(Seat actor, const CompileModule &command,
             const CompileChoice *choice = nullptr, bool free = false,
             std::optional<bool> swarm_keep = {},
-            std::optional<std::string_view> orbital_site_suit = {});
+            std::optional<std::string_view> orbital_site_suit = {},
+            std::optional<BearsCompileMode> bears_compile = {});
     bool can_compile_automatically(Seat actor) const;
     void finish_build_automation(Seat actor);
     void resolve_privilege_claim(Seat actor);

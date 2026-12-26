@@ -1,4 +1,5 @@
 #include "match/match.hpp"
+#include <numeric>
 
 #include "match/random.hpp"
 
@@ -59,6 +60,9 @@ bool MatchSession::Frame::faction_present(Seat actor, NodeId node) const {
   if (faction == Faction::microsoft)
     return microsoft_present(node);
   if (faction == Faction::worm && worm_at(node))
+    return true;
+  if (faction == Faction::bears &&
+      (bears_cells_at(actor, node) || state.bears->persistence[index]))
     return true;
   if (faction == Faction::crowdstrike && state.crowdstrike &&
       state.crowdstrike->endpoints[index] != EndpointMode::none)
@@ -121,7 +125,12 @@ std::size_t MatchSession::Frame::available_processes(Seat actor) const {
     return virus_reserve();
   return process_reserve(state.board, actor, faction) -
          state.crash_dump_processes[seat_index(actor)] - att_reserved(actor) -
-         (faction == Faction::crowdstrike ? state.crowdstrike->reserves : 0);
+         (faction == Faction::crowdstrike ? state.crowdstrike->reserves : 0) -
+         held_as_asset(actor) -
+         (faction == Faction::bears
+              ? std::accumulate(state.bears->operators.begin(),
+                                state.bears->operators.end(), std::size_t{})
+              : 0);
 }
 
 CommandStatus MatchSession::Frame::use_landmark(Seat actor,

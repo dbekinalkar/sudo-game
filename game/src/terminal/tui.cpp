@@ -64,6 +64,17 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
   } else {
     row << "      ";
   }
+  if (view.bears) {
+    const auto cells =
+        std::ranges::count_if(view.bears->cells, [&](const auto &cell) {
+          return cell.site == CampusLocation{printed.id};
+        });
+    if (cells)
+      row << 'c' << cells;
+    else
+      row << "  ";
+    row << (view.bears->persistence[index] ? "^ " : "  ");
+  }
   if (view.crowdstrike) {
     const auto mode = view.crowdstrike->endpoints[index];
     row << (mode == EndpointMode::detection    ? "eD"
@@ -215,6 +226,8 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
     out << "  D Dist.  A Adopted";
   if (view.virus)
     out << "  I Infected Host";
+  if (view.bears)
+    out << "  c Cell  ^ Persistence";
   if (view.crowdstrike)
     out << "  eD Detection  eP Prevention";
   if (view.spacex)

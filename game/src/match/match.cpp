@@ -68,7 +68,8 @@ constexpr std::uint32_t swarm_record_version = 55;
 constexpr std::uint32_t scale_record_version = 56;
 constexpr std::uint32_t spacex_record_version = 57;
 constexpr std::uint32_t crowd_record_version = 58;
-constexpr std::uint32_t record_version = crowd_record_version;
+constexpr std::uint32_t bears_record_version = 59;
+constexpr std::uint32_t record_version = bears_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 
@@ -84,6 +85,9 @@ std::size_t roster_size(const FactionRoster &roster) {
     used[index] = true;
     ++count;
   }
+  if (used[static_cast<std::size_t>(Faction::worm)] &&
+      used[static_cast<std::size_t>(Faction::bears)])
+    return 0;
   return count;
 }
 
@@ -300,7 +304,8 @@ MatchSession::Frame::battle_defender(Seat actor, NodeId node,
         faction == Faction::worm || faction == Faction::aws ||
         faction == Faction::att || faction == Faction::botnet ||
         faction == Faction::swarm || faction == Faction::scale ||
-        faction == Faction::spacex || faction == Faction::crowdstrike;
+        faction == Faction::spacex || faction == Faction::crowdstrike ||
+        faction == Faction::bears;
     if (!state.board[index].occupied_by(seat) &&
         !(tokens_targetable && faction_present(seat, node)))
       continue;
@@ -384,6 +389,20 @@ void MatchSession::Frame::resolve_rolled_battle(
     const BattlePrompt &prompt, std::array<std::size_t, 2> rolls,
     const BattleModifiers &modifiers) {
   auto &node = state.board[node_index(prompt.node)];
+  const auto bears_profile =
+      state.bears && state.bears->active &&
+              state.faction_for(prompt.attacker) == Faction::bears
+          ? std::optional{state.bears->cells[*state.bears->active].profile}
+          : std::nullopt;
+  const bool arbiter = bears_profile == CellProfile::arbiter &&
+                       prompt.bears_operation == BearsOperation::assault;
+  const bool shield = bears_profile == CellProfile::shield &&
+                      prompt.bears_operation == BearsOperation::escape;
+  if ((arbiter || shield) && !prompt.bears_battle_ability) {
+    state.bears_ability = PendingBearsAbility{prompt, rolls, modifiers};
+    return;
+  }
+  const auto exchange_hits = prompt.bears_battle_ability.value_or(false);
   const auto attacker_index = seat_index(prompt.attacker);
   const auto defender_index = seat_index(prompt.defender);
   const bool worm_attacker =
@@ -419,23 +438,29 @@ void MatchSession::Frame::resolve_rolled_battle(
   const bool aggressive =
       swarm_at(prompt.attacker, prompt.node) &&
       state.swarm->objective == SwarmObjective::aggressive_optimization;
-  const auto attack_hits = (loot || modifiers.firewall[defender_index]
-                                ? 0
-                                : std::min(rolls[0], attacker + allied_hits)) +
-                           (defender == 0) + strike + aggressive +
-                           modifiers.brute_force +
-                           modifiers.extra_hits[attacker_index];
+  auto attack_hits = (loot || modifiers.firewall[defender_index]
+                          ? 0
+                          : std::min(rolls[0], attacker + allied_hits)) +
+                     (defender == 0) + strike + aggressive +
+                     modifiers.brute_force +
+                     modifiers.extra_hits[attacker_index];
   const auto &payload = state.botnet
                             ? state.botnet->payloads[node_index(prompt.node)]
                             : std::optional<BotnetToken>{};
   const bool backdoor = state.faction_for(prompt.defender) == Faction::botnet &&
                         payload && !payload->face_up;
-  const auto defend_hits =
-      (prompt.evict_to || modifiers.firewall[attacker_index]
-           ? 0
-           : std::min(rolls[1], defender)) +
-      modifiers.intrusion_prevention + modifiers.extra_hits[defender_index] +
-      backdoor;
+  if (arbiter && exchange_hits)
+    ++attack_hits;
+  if (shield && exchange_hits && attack_hits)
+    --attack_hits;
+  auto rolled_defense = prompt.evict_to || modifiers.firewall[attacker_index]
+                            ? 0
+                            : std::min(rolls[1], defender);
+  if (shield && exchange_hits && rolled_defense)
+    --rolled_defense;
+  const auto defend_hits = rolled_defense + modifiers.intrusion_prevention +
+                           modifiers.extra_hits[defender_index] + backdoor +
+                           (arbiter && exchange_hits);
   if (state.manual_casualties) {
     SeatCounts hits{};
     hits[seat_index(prompt.attacker)] = defend_hits;
@@ -482,6 +507,9 @@ void MatchSession::Frame::finish_interrupt(
              state.map.stations[node_index(prompt.node)] ==
                  GroundStation::starlink) {
     disrupt_starlinks(prompt.attacker);
+  } else if (state.bears &&
+             state.faction_for(prompt.attacker) == Faction::bears) {
+    finish_bears_combat(prompt, 0, true);
   }
 }
 
@@ -668,6 +696,10 @@ std::optional<Seat> MatchSession::Frame::ruler_at(NodeId node) const {
   const auto priority =
       state.ibm_queue ? standard.seat_for(Faction::ibm) : std::nullopt;
   auto position = state.board[index];
+  if (state.bears) {
+    const auto seat = state.standard->seat_for(Faction::bears).value();
+    position.processes[seat_index(seat)] += bears_cells_at(seat, node);
+  }
   if (state.swarm && state.swarm->orchestrator == node)
     ++position.processes[seat_index(*standard.seat_for(Faction::swarm))];
   if (att_buyer_has_lease(state.active)) {
@@ -716,6 +748,10 @@ bool MatchSession::Frame::rules_at(Seat actor, NodeId node) const {
 
 void MatchSession::Frame::finish_init_start() {
   const auto faction = state.faction_for(state.active);
+  if (faction == Faction::bears) {
+    start_bears_init();
+    return;
+  }
   if (faction == Faction::crowdstrike) {
     start_crowd_init();
     return;
@@ -801,6 +837,8 @@ bool MatchSession::Frame::before_turn_cleanup() const {
     return state.spacex->sync != SpaceXSyncStep::cleanup;
   case Faction::crowdstrike:
     return state.crowdstrike->sync != CrowdSyncStep::cleanup;
+  case Faction::bears:
+    return state.bears->sync != BearsSyncStep::cleanup;
   case Faction::att:
     return state.hands[seat_index(state.active)].size() > hand_limit;
   default:
@@ -914,9 +952,14 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
   if (std::holds_alternative<CrowdException>(command))
     return state.crowdstrike &&
                    state.faction_for(state.active) != Faction::crowdstrike &&
+                   state.faction_for(state.active) != Faction::bears &&
                    before_turn_cleanup()
                ? CommandStatus::accepted
                : CommandStatus::wrong_phase;
+  if (state.faction_for(state.active) == Faction::bears)
+    return check_bears_phase(command);
+  if (std::holds_alternative<BearsAction>(command))
+    return CommandStatus::wrong_phase;
   if (state.faction_for(state.active) == Faction::crowdstrike)
     return check_crowd_phase(command);
   if (std::holds_alternative<CrowdAction>(command))
@@ -1111,6 +1154,15 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
       finish_sync_start();
     return CommandStatus::accepted;
   }
+  if (state.faction_for(state.active) == Faction::bears) {
+    if ((turn.phase == Phase::init && !state.bears->active) ||
+        state.bears->operation ||
+        (turn.phase == Phase::sync &&
+         state.bears->sync == BearsSyncStep::release))
+      return CommandStatus::bears_choice_required;
+    if (advance_bears_phase())
+      return CommandStatus::accepted;
+  }
   if (state.faction_for(state.active) == Faction::crowdstrike) {
     if (turn.phase == Phase::sync &&
         state.crowdstrike->sync == CrowdSyncStep::review &&
@@ -1212,6 +1264,8 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
     return CommandStatus::accepted;
   }
   turn.phase = Phase::sync;
+  if (state.faction_for(state.active) == Faction::bears)
+    start_bears_sync(state.active);
   if (state.faction_for(state.active) == Faction::scale)
     start_scale_sync();
   if (state.faction_for(state.active) == Faction::botnet)
@@ -1245,6 +1299,7 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
            state.faction_for(state.active) != Faction::scale &&
            state.faction_for(state.active) != Faction::spacex &&
            state.faction_for(state.active) != Faction::crowdstrike &&
+           state.faction_for(state.active) != Faction::bears &&
            state.onboard_free_suits.empty() &&
            (!state.gnu_distributions ||
             state.faction_for(state.active) != Faction::gnu))
@@ -1297,7 +1352,8 @@ void MatchSession::Frame::finish_sync_start() {
       state.faction_for(state.active) == Faction::swarm ||
       state.faction_for(state.active) == Faction::scale ||
       state.faction_for(state.active) == Faction::spacex ||
-      state.faction_for(state.active) == Faction::crowdstrike)
+      state.faction_for(state.active) == Faction::crowdstrike ||
+      state.faction_for(state.active) == Faction::bears)
     return;
   if (state.faction_for(state.active) == Faction::aws) {
     draws += aws_centers(state.active, ServiceType::billing_center);
@@ -1346,10 +1402,12 @@ void MatchSession::Frame::finish_sync_start() {
   draw_sync_cards(draws);
 }
 
-CommandStatus MatchSession::Frame::compile(
-    Seat actor, const CompileModule &command, const CompileChoice *choice,
-    bool free, std::optional<bool> swarm_keep,
-    std::optional<std::string_view> orbital_site_suit) {
+CommandStatus
+MatchSession::Frame::compile(Seat actor, const CompileModule &command,
+                             const CompileChoice *choice, bool free,
+                             std::optional<bool> swarm_keep,
+                             std::optional<std::string_view> orbital_site_suit,
+                             std::optional<BearsCompileMode> bears_compile) {
   auto &hand = state.hands[seat_index(actor)];
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end()) {
@@ -1549,10 +1607,33 @@ CommandStatus MatchSession::Frame::compile(
   std::vector<BotnetToken *> payloads;
   std::vector<NodeId> stations;
   std::vector<NodeId> endpoints;
+  std::vector<NodeId> persistence;
   const bool gnu = state.gnu && state.faction_for(actor) == Faction::gnu;
   const bool worm = state.worm && state.faction_for(actor) == Faction::worm;
   const bool virus = state.virus && state.faction_for(actor) == Faction::virus;
   for (const auto node : command.nodes) {
+    if (bears_compile) {
+      auto &bears = *state.bears;
+      const auto destination = bears.cells[*bears.active].site;
+      const auto *at =
+          destination ? std::get_if<NodeId>(&*destination) : nullptr;
+      const auto index = node_index(node);
+      if (!at)
+        return CommandStatus::invalid_compilation_pieces;
+      if (*bears_compile == BearsCompileMode::acquire) {
+        if (*at != node || command.nodes.size() != 1)
+          return CommandStatus::invalid_compilation_pieces;
+      } else {
+        const auto shares = std::ranges::any_of(action_suits, [&](auto suit) {
+          return state.map.matches(node, suit) && state.map.matches(*at, suit);
+        });
+        if (!bears.persistence[index] || !shares || bears.activated[index] ||
+            std::ranges::find(persistence, node) != persistence.end())
+          return CommandStatus::invalid_compilation_pieces;
+        persistence.push_back(node);
+      }
+      continue;
+    }
     if (!orbital_site_suit &&
         state.faction_for(actor) == Faction::crowdstrike) {
       const auto index = node_index(node);
@@ -1628,6 +1709,8 @@ CommandStatus MatchSession::Frame::compile(
     state.gnu->activated[node_index(node)] = true;
   for (auto *payload : payloads)
     payload->activated = true;
+  for (const auto node : persistence)
+    state.bears->activated[node_index(node)] = true;
   for (const auto node : endpoints)
     state.crowdstrike->activated[node_index(node)] = true;
   if (state.faction_for(actor) == Faction::crowdstrike &&
@@ -1659,7 +1742,9 @@ CommandStatus MatchSession::Frame::compile(
   if (swarm) {
     if (swarm_keep.value_or(true))
       gain_swarm_module(actor, recipe->module);
-  } else if (worm)
+  } else if (state.faction_for(actor) == Faction::bears)
+    state.bears->arsenal.push_back({recipe->module});
+  else if (worm)
     state.worm->view.modules.push_back({recipe->module});
   else
     ++state.compiled_modules[seat_index(actor)][module_index(recipe->module)];
@@ -1670,9 +1755,11 @@ CommandStatus MatchSession::Frame::compile(
                               state.ibm_queue.has_value()
                         : !selected.empty() &&
                               selected.front()->type == ServiceType::mainframe;
-  const auto base_points = swarm && swarm_keep.value_or(true) ? 0
-                           : ibm && !compiler_operator        ? 1
-                                                              : recipe->points;
+  const auto base_points = (swarm && swarm_keep.value_or(true)) ||
+                                   bears_compile == BearsCompileMode::acquire
+                               ? 0
+                           : ibm && !compiler_operator ? 1
+                                                       : recipe->points;
   const auto cluster = state.map.landmark(LandmarkKind::build_cluster);
   auto &cluster_used = state.used_landmarks[static_cast<std::size_t>(
       LandmarkKind::build_cluster)];
@@ -1988,6 +2075,9 @@ void MatchSession::Frame::initialize_faction(Faction faction) {
   case Faction::virus:
     state.virus.emplace();
     break;
+  case Faction::bears:
+    state.bears.emplace();
+    break;
   case Faction::crowdstrike:
     state.crowdstrike.emplace();
     break;
@@ -2119,6 +2209,8 @@ PlayerView MatchSession::view_for(Seat viewer) const {
   view.aws = state.aws;
   view.swarm = state.swarm;
   view.crowdstrike = state.crowdstrike;
+  if (state.bears)
+    view.bears = frames_[cursor_].view_bears();
   if (state.damage)
     view.defense_support = state.damage->defense_support;
   if (state.spacex) {
@@ -2356,6 +2448,13 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *copyleft = std::get_if<CopyleftResponse>(&action);
   const auto *trim_repo = std::get_if<TrimRepo>(&action);
   const auto *gnu_order = std::get_if<OrderGnuResponses>(&action);
+  const auto *bears_action = std::get_if<BearsAction>(&action);
+  const bool bears_reaction =
+      bears_action &&
+      (std::holds_alternative<ResolveBearsDisperse>(*bears_action) ||
+       std::holds_alternative<ChooseBearsCapture>(*bears_action) ||
+       std::holds_alternative<ReleaseBearsAssets>(*bears_action) ||
+       std::holds_alternative<ChooseBearsBattleAbility>(*bears_action));
   const auto *crowd_action = std::get_if<CrowdAction>(&action);
   const auto *crowd_answer = std::get_if<CrowdRespondException>(&action);
   const auto *defense_support = std::get_if<ChooseDefenseSupport>(&action);
@@ -2444,7 +2543,29 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *effects = aggressive ? &aggressive->effects
                                    : std::get_if<ChooseBattleEffects>(&action);
   const auto *effect_order = std::get_if<OrderBattleEffects>(&action);
-  if (free_reserves) {
+  if (current.state.bears_ability) {
+    if (!bears_action ||
+        !std::holds_alternative<ChooseBearsBattleAbility>(*bears_action) ||
+        current.state.faction_for(actor) != Faction::bears)
+      return CommandStatus::bears_choice_required;
+  } else if (!current.state.bears_dispersals.empty()) {
+    if (!bears_action ||
+        !std::holds_alternative<ResolveBearsDisperse>(*bears_action) ||
+        current.state.bears_dispersals.front().first != actor)
+      return CommandStatus::bears_choice_required;
+  } else if (current.state.bears_capture) {
+    if (!bears_action ||
+        !std::holds_alternative<ChooseBearsCapture>(*bears_action) ||
+        current.state.faction_for(actor) != Faction::bears)
+      return CommandStatus::bears_choice_required;
+  } else if (current.state.bears && current.state.bears->release) {
+    if (!bears_action ||
+        !std::holds_alternative<ReleaseBearsAssets>(*bears_action) ||
+        current.state.bears->release != actor)
+      return CommandStatus::bears_choice_required;
+  } else if (bears_reaction) {
+    return CommandStatus::wrong_phase;
+  } else if (free_reserves) {
     if (current.state.faction_for(actor) != Faction::crowdstrike)
       return CommandStatus::wrong_turn;
   } else if (current.state.crowdstrike &&
@@ -2571,10 +2692,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (actor != current.state.active) {
     return CommandStatus::wrong_turn;
   }
-  if (current.state.turn && !free_reserves && !crowd_answer &&
-      !defense_support && !scale_bounty && !swarm_fault && !aws_outage &&
-      !gift && !storage_hub && !storage_order && !copyleft && !trim_repo &&
-      !gnu_order && !worm_damage && !before_response && !retry &&
+  if (current.state.turn && !bears_reaction && !free_reserves &&
+      !crowd_answer && !defense_support && !scale_bounty && !swarm_fault &&
+      !aws_outage && !gift && !storage_hub && !storage_order && !copyleft &&
+      !trim_repo && !gnu_order && !worm_damage && !before_response && !retry &&
       !current.state.orchestrating && !current.state.batch_processing &&
       current.state.movement_effects.empty()) {
     const auto status = targeted
@@ -2618,6 +2739,12 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       if (!state.standard->apply_advanced(actor, *setup, state.board, state.map,
                                           state.turn_order))
         return CommandStatus::invalid_setup;
+      if (const auto *bears = std::get_if<BearsSetup>(setup))
+        if (std::ranges::any_of(bears->profiles, [&](auto profile) {
+              return std::ranges::find(pending->cells, profile) ==
+                     pending->cells.end();
+            }))
+          return CommandStatus::invalid_setup;
       state.draft->finish_placement(actor);
       state.standard->waiting = state.draft->next_seat();
     } else if (!state.standard->apply(actor, *setup, state.board, state.map,
@@ -2649,6 +2776,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       state.att->prices = att_setup->prices;
       state.att->payments[seat_index(actor)] = 3;
     }
+    if (const auto *bears_setup = std::get_if<BearsSetup>(setup))
+      next.setup_bears(*bears_setup);
     if (const auto *space_setup = std::get_if<SpaceXSetup>(setup))
       state.map.stations[node_index(space_setup->home)] =
           GroundStation::starlink;
@@ -2689,6 +2818,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return status;
   } else if (open_link) {
     const auto status = next.open_link(actor, *open_link);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (bears_action) {
+    const auto status = next.bears_action(actor, *bears_action);
     if (status != CommandStatus::accepted)
       return status;
   } else if (crowd_action || crowd_answer || defense_support) {
@@ -3114,6 +3247,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != swarm_record_version &&
        record.version != scale_record_version &&
        record.version != spacex_record_version &&
+       record.version != crowd_record_version &&
        record.version != record_version) ||
       (record.factions && (record.version < roster_record_version ||
                            record.mode != MatchMode::standard ||
@@ -3201,6 +3335,13 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
              record.factions->end()) ||
         (record.draft &&
          std::ranges::find(record.draft->eligible, Faction::crowdstrike) !=
+             record.draft->eligible.end()))) ||
+      (record.version < bears_record_version &&
+       ((record.factions &&
+         std::ranges::find(*record.factions, Faction::bears) !=
+             record.factions->end()) ||
+        (record.draft &&
+         std::ranges::find(record.draft->eligible, Faction::bears) !=
              record.draft->eligible.end()))) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;

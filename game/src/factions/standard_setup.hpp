@@ -2,6 +2,7 @@
 
 #include "att.hpp"
 #include "aws.hpp"
+#include "bears.hpp"
 #include "botnet.hpp"
 #include "crowdstrike.hpp"
 #include "maps/campus.hpp"
@@ -33,6 +34,7 @@ enum class Faction {
   scale,
   spacex,
   crowdstrike,
+  bears,
   count
 };
 
@@ -65,7 +67,7 @@ struct GnuSetup {
 using SetupCommand =
     std::variant<MicrosoftSetup, IbmSetup, GnuSetup, WormSetup, VirusSetup,
                  AwsSetup, AttSetup, BotnetSetup, SwarmSetup, ScaleSetup,
-                 SpaceXSetup, CrowdStrikeSetup>;
+                 SpaceXSetup, CrowdStrikeSetup, BearsSetup>;
 
 struct StandardSetup {
   std::optional<Seat> waiting;
@@ -82,6 +84,7 @@ struct StandardSetup {
   std::optional<ScaleSetup> scale;
   std::optional<NodeId> spacex_home;
   std::optional<CrowdStrikeSetup> crowdstrike;
+  bool bears = false;
   std::array<std::size_t, 4> service_tracks{};
   std::array<JobColumn, 2> system_jobs{};
   std::size_t license_supply = 8;
@@ -102,6 +105,7 @@ struct StandardSetup {
 private:
   bool place_botnet(Seat actor, const BotnetSetup &setup, CampusBoard &board,
                     const BoardMap &map, bool advanced);
+  bool place_bears(Seat actor, const BearsSetup &setup, const BoardMap &map);
   bool place_att(Seat actor, const AttSetup &setup, CampusBoard &board,
                  const BoardMap &map);
   static bool place_service(CampusBoard &board, NodeId node, Service service,

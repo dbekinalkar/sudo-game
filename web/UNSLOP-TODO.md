@@ -55,3 +55,7 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 - **Setup** Campus, Base deck, Standard placement, with Microsoft, IBM, GNU, and Virus in four independent Chromium guest sessions. The run used the local Worker at 1280×800, 1366×768, and 1440×920.
 - **Result** Reached the end of turn 20 with 528 button activations and 10,394 screen observations. The run used ordinary browser controls from room creation through the last turn. The checkpoint audit reported zero issues and zero reconnects.
 - **Verification** All 108 native tests passed. The browser and WASM suites passed seeded victories, private hands and responses, module transfers, service loss, SYSTEM ABEND, two-leg March, keyboard controls, reduced motion, and reconnect. The induced disconnect test confirmed that the status overlay preserves the rail’s bounds.
+
+## Board and turn-control follow-up
+
+- [ ] **Phase words in static Info content miss their accent.** At 1280×800 in the seeded Campus/Base Microsoft Build replay, open Build Server Info. The rail highlights **Run**, but the same word in the popover opens in body text. Render static descriptions before the shared faction and phase text pass so the first frame uses the same vocabulary.

@@ -194,6 +194,30 @@ Polish checklist informed by [unslop by Damir Sokolovsky](https://heydamir.desig
 - [x] Fix the recorded issues and rerun their reproductions. Commit the fixes and update the audit with the results. Start a fresh four-player run from the lobby after each fix pass.
 - [x] End the loop only when a complete run to a win or the end of turn 20 finds no issues. Record the final run’s setup, stopping point, and result in `web/UNSLOP-TODO.md` and commit it.
 
+## 5.18. Move clearing information onto the board
+
+- [ ] Show every public clearing token with a named icon and count on the map, including Microsoft licenses and GNU Adoption. Verify additions, removals, crowded nodes, and the node list.
+- [ ] Remove the Clearing and Latest result dock. Open clearing details from a separate map Info button without choosing a game target. Clicking empty map space deselects the clearing without changing the action draft. Keep results in Log and preserve map feedback.
+- [ ] Position every Info popup before its first visible frame. Check Microsoft Build at the right edge, clearing details, keyboard dismissal, and focus return.
+
+## 5.19. Make turn and action controls easier to scan
+
+- [ ] Apply consistent color and bold type to Init, Run, and Sync in match text. Give the active phase a colored background and neutral foreground. Keep separators independent of active state.
+- [ ] Restore Microsoft and IBM colors on their confirmation labels. Use a dark surface and faction-colored border with readable hover, focus, and disabled states.
+- [ ] Capitalize IBM job columns. Put column choices above a compact card preview and keep them reachable without scrolling past card details. Advance from Pass compile to Run Jobs in one activation.
+- [ ] Use assigned faction names in waiting messages and use seat numbers during unassigned setup.
+
+## 5.20. Make public information compact
+
+- [ ] Add a separate Modules tab with a shared icon and readable name for each module. Keep public ownership, stock, and Worm inventory in that tab.
+- [ ] Condense public player counts and effects. Put Microsoft service tracks side by side where they fit, retaining square cells and accessible rewards.
+
+## 5.21. Repeat the four-player unslop loop
+
+- [ ] Verify the new controls at supported desktop sizes, including keyboard play, reconnect, and observer views.
+- [ ] Start a fresh game in four independent guest browsers and use the unslop skill at each button press and visible game update. Play through a win or the end of turn 20.
+- [ ] Commit findings in `web/UNSLOP-TODO.md` before fixing them. Verify and commit each fix, then repeat from a fresh lobby. Close the milestone after a full run flags no remaining issues.
+
 ## 6. Release hosted guest play
 
 - [ ] Set up a staging deployment, smoke and browser checks in CI, and a deploy and rollback procedure that preserves saved rooms. Document configuration, retention, and recovery.

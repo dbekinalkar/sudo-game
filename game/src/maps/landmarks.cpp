@@ -60,6 +60,8 @@ bool MatchSession::Frame::faction_present(Seat actor, NodeId node) const {
     return microsoft_present(node);
   if (faction == Faction::worm && worm_at(node))
     return true;
+  if (faction == Faction::aws && state.aws && state.aws->gateways[index])
+    return true;
   if (faction == Faction::gnu && state.gnu && state.gnu->adopted[index])
     return true;
   return state.board[index].occupied_by(actor);
@@ -95,6 +97,8 @@ std::size_t MatchSession::Frame::available_processes(Seat actor) const {
       actor == Seat::one ? Faction::microsoft : Faction::ibm);
   if (faction == Faction::gnu)
     return gnu_reserve();
+  if (faction == Faction::aws)
+    return aws_reserve(actor);
   if (faction == Faction::worm)
     return 0;
   if (faction == Faction::virus)

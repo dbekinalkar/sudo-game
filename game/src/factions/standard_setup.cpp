@@ -48,13 +48,13 @@ FactionRoster legacy_roster(MatchMode mode) {
 }
 
 std::string_view faction_name(Faction faction) {
-  constexpr std::array names{"Microsoft", "IBM", "GNU", "Worm", "Virus"};
+  constexpr std::array names{"Microsoft", "IBM", "GNU", "Worm", "Virus", "AWS"};
   return names.at(static_cast<std::size_t>(faction));
 }
 
 std::optional<Faction> parse_faction(std::string_view name) {
-  constexpr std::array<std::string_view, 5> names{"microsoft", "ibm", "gnu",
-                                                  "worm", "virus"};
+  constexpr std::array<std::string_view, 6> names{"microsoft", "ibm",   "gnu",
+                                                  "worm",      "virus", "aws"};
   const auto found = std::ranges::find(names, name);
   if (found == names.end())
     return std::nullopt;
@@ -62,12 +62,17 @@ std::optional<Faction> parse_faction(std::string_view name) {
 }
 
 std::size_t faction_reach(Faction faction) {
-  constexpr std::array<std::size_t, 5> reach{10, 7, 3, 5, 2};
+  constexpr std::array<std::size_t, 6> reach{10, 7, 3, 5, 2, 8};
   return reach.at(static_cast<std::size_t>(faction));
 }
 
 std::optional<Faction> StandardSetup::faction_for(Seat seat) const {
   return factions.at(seat_index(seat));
+}
+
+bool militant_faction(Faction faction) {
+  return faction == Faction::microsoft || faction == Faction::ibm ||
+         faction == Faction::aws;
 }
 
 std::optional<Seat> StandardSetup::seat_for(Faction faction) const {
@@ -87,7 +92,7 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
   std::array homes{microsoft ? std::optional{microsoft->headquarters}
                              : std::nullopt,
                    ibm ? std::optional{ibm->home} : std::nullopt,
-                   virus ? std::optional{virus->home} : std::nullopt};
+                   virus ? std::optional{virus->home} : std::nullopt, aws_home};
   const auto open_corner = [&](NodeId node) {
     return map.opposite_corner(node).has_value() &&
            std::ranges::find(homes, node) == homes.end();
@@ -175,6 +180,14 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
         candidate[node_index(node.id)].processes[player] = 1;
     }
     virus = *choice;
+  } else if (const auto *choice = std::get_if<AwsSetup>(&command)) {
+    if (faction != Faction::aws || aws_home || !preferred_corner(choice->home))
+      return false;
+    for (const auto &node : map.nodes) {
+      if (node.id == choice->home || map.link_is_open(choice->home, node.id))
+        candidate[node_index(node.id)].processes[player] = 2;
+    }
+    aws_home = choice->home;
   } else {
     if (faction != Faction::gnu || gnu)
       return false;
@@ -187,7 +200,8 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
            (assigned == Faction::ibm && ibm) ||
            (assigned == Faction::gnu && gnu) ||
            (assigned == Faction::worm && worm) ||
-           (assigned == Faction::virus && virus);
+           (assigned == Faction::virus && virus) ||
+           (assigned == Faction::aws && aws_home);
   };
   waiting = std::ranges::all_of(order.participating(), ready)
                 ? std::nullopt

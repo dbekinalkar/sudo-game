@@ -705,7 +705,7 @@ std::optional<MapKind> parse_map_kind(std::string_view name) {
 }
 
 std::string_view map_name(MapKind kind) {
-  constexpr std::array<std::string_view, 6> names{
+  constexpr std::array<std::string_view, 8> names{
       "Campus", "Backbone", "Switchboard", "Firewall", "Partition", "Outage"};
   return names.at(static_cast<std::size_t>(kind));
 }
@@ -779,9 +779,9 @@ bool campus_link_is_open(NodeId from, NodeId to) {
 }
 
 std::string_view service_name(ServiceType type) {
-  constexpr std::array<std::string_view, 6> names{
-      "Build Server",      "Mainframe",    "License Generator",
-      "Deployment Server", "Distribution", "Infected Host"};
+  constexpr std::array<std::string_view, 8> names{
+      "Build Server", "Mainframe",     "License Generator", "Deployment Server",
+      "Distribution", "Infected Host", "Data Center",       "Billing Center"};
   return names.at(static_cast<std::size_t>(type));
 }
 

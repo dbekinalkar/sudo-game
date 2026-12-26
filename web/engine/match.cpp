@@ -334,7 +334,8 @@ sudo_match_create_v1(unsigned seed, const char *map_name, const char *deck_name,
   std::vector<Faction> roster;
   for (std::string name; names >> name;) {
     const auto faction = parse_faction(name);
-    if (!faction || std::ranges::find(roster, *faction) != roster.end())
+    if (!faction || *faction > Faction::virus ||
+        std::ranges::find(roster, *faction) != roster.end())
       return error("Choose distinct supported factions.");
     roster.push_back(*faction);
   }
@@ -579,6 +580,8 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
       case Faction::virus:
         step = "raid";
         break;
+      default:
+        break;
       }
     } else if (phase == Phase::run) {
       if (faction == Faction::ibm && view.ibm_queue) {
@@ -729,8 +732,8 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
     out << "]}";
   }
   if (view.casualties && view.casualties->victim == *actor) {
-    constexpr std::array pieces{"slot1",   "slot2", "slot3",
-                                "license", "hq",    "adoption"};
+    constexpr std::array pieces{"slot1", "slot2",    "slot3",  "license",
+                                "hq",    "adoption", "gateway"};
     out << ",\"lossCount\":" << view.casualties->count << ",\"lossChoices\":[";
     bool first_loss = true;
     for (const auto piece : view.casualties->options) {

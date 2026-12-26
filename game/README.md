@@ -102,13 +102,19 @@ Use `tui-worm 42`, `worm 42`, or `serve-worm PORT [SEED]` to start with Microsof
 
 Use `tui-virus 42`, `virus 42`, or `serve-virus PORT [SEED]` for Microsoft and Virus. Use `setup-virus CORNER Compute|Storage|Network` to set the starting Target Suit. Discards and spent cards enter the public Virus Log until Virus's Init. Use `view` to inspect it. Virus spends Samples on `raid`, `convert`, or `replace` during Init. During Run, use `infect CARD_ID NODE`, `replicate CARD_ID NODE`, `virus-score CARD_ID`, or `store CARD_ID`. Revealed cards return at Sync. Compile with ready Infected Hosts that match the Target Suit before entering `end` to draw.
 
+### AWS playtest
+
+In interactive setup, use `factions aws virus` and `start`, then place AWS with `setup-aws CORNER`. The AWS turn shows Console, Managed Services, and Enable in order. Recruit with `aws-recruit`, deploy with `aws-connect CARD_ID NODE COUNT`, or build with `aws-build CARD_ID NODE data|billing`. Use `aws-transfer NODE COUNT in|out` to move through a Gateway.
+
+Use `view` for the public Catalog. The commands panel lists enabled services and their arguments. For example, use `aws-service 1 build NODE CARD_ID data` for CloudFormation. Use `aws-enable SERVICE_INDEX CARD_ID ...` in Enable. In Sync, compile through Data and Billing Centers before entering `end` to draw.
+
 ### Maps
 
 Campus is the default. Prefix the play or server mode with `--map backbone` to use Backbone, for example `sudo_game --map backbone tui 42`. Enter numbered nodes on Backbone, such as `setup-microsoft 1 5 1 10` and `setup-ibm 3 compiler`. The seed fixes the four markers of each suit and the match record stores the map choice. Switchboard has a Shuttle. Use `shuttle FROM TO COUNT` to carry it on a move. On Firewall, use `open-link FROM TO CARD_ID` once during Run and score at Sync when you rule Relay. Partition keeps its Barrier and Bridge as separate movement links. For Outage, optionally select covered sites with `--map outage --outage 10 6 12`. The three choices are `10|11`, `6|8`, and `12|13`.
 
 ### Advanced Setup
 
-Use `sudo_game --advanced tui 42` to draw five cards per seat with Standard faction placement. For an Advanced draft at three or four seats, enter `draft 3` or `draft 4` from interactive setup. Optionally list the eligible factions, for example `draft 3 microsoft ibm gnu virus`. The draft proceeds in reverse turn order. Use `draft FACTION` to pick an unlocked card, then complete its placement before the next seat chooses.
+Use `sudo_game --advanced tui 42` to draw five cards per seat with Standard faction placement. For an Advanced draft, enter `draft 2`, `draft 3`, or `draft 4` from interactive setup. A two-seat draft needs three eligible militants. An undersized two-seat pool falls back to Standard Setup. Optionally list the eligible factions, for example `draft 3 microsoft ibm gnu virus`. The draft proceeds in reverse turn order. Use `draft FACTION` to pick an unlocked card, then complete its placement before the next seat chooses.
 
 After placement, each seat enters `keep CARD_ID CARD_ID CARD_ID`. The two returned cards stay private and are shuffled into the deck after every seat has chosen.
 

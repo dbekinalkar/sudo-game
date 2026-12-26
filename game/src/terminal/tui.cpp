@@ -31,7 +31,7 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
   for (std::size_t seat = 0; seat < view.turn_order.count; ++seat)
     row << (seat ? "/" : "") << node.processes[seat];
   row << "  ";
-  constexpr std::array types{"B", "M", "L", "W", "D", "I"};
+  constexpr std::array types{"B", "M", "L", "W", "D", "I", "C", "P"};
   for (std::size_t slot = 0; slot < printed.expansion_slots; ++slot) {
     if (const auto *service = std::get_if<Service>(&node.slots[slot]))
       row << types[static_cast<std::size_t>(service->type)]
@@ -57,6 +57,8 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
   } else {
     row << "      ";
   }
+  if (view.aws)
+    row << (view.aws->gateways[index] ? "G " : "  ");
   if (view.gnu)
     row << (view.gnu->adopted[index]
                 ? (view.gnu->activated[index] ? "A*" : "A ")
@@ -125,6 +127,14 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
   else if (view.turn) {
     constexpr std::array phases{"Init", "Run", "Sync"};
     out << "  |  " << phases[static_cast<std::size_t>(view.turn->phase)];
+    if (view.aws && view.standard->faction_for(view.active) == Faction::aws &&
+        view.turn->phase == Phase::run) {
+      constexpr std::array steps{"Console", "Managed Services", "Enable"};
+      out << " / " << steps[static_cast<std::size_t>(view.aws->step)];
+      if (view.aws->step == AwsRunStep::console)
+        out << ' ' << view.turn->actions_spent << '/'
+            << view.turn->action_limit;
+    }
   }
   if (view.worm && view.worm->pawn)
     out << "  |  Worm " << view.map.location_name(*view.worm->pawn);
@@ -165,6 +175,14 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
     out << "  D Dist.  A Adopted";
   if (view.virus)
     out << "  I Infected Host";
+  if (view.aws) {
+    out << "  C Data Center  P Billing Center  G Gateway";
+    out << "\nAWS Private Cloud: " << view.aws->cloud_processes
+        << " processes | Quotas";
+    for (const auto quota : view.aws->quotas)
+      out << ' ' << quota;
+    out << " | view for Catalog";
+  }
   out << "\nHAND (" << view.hand.size() << ")\n";
   for (const auto &card : view.hand)
     out << card.id << ' ' << card.face.name << "  |  ";
@@ -275,8 +293,8 @@ bool configure_terminal_match(MatchConfiguration &configuration,
            "map campus|backbone|switchboard|firewall|partition|outage\n"
            "opponent ibm|gnu|worm|virus  |  players 2|3|4\n"
            "factions FACTION FACTION [FACTION ...]\n"
-           "draft 3|4 [ELIGIBLE_FACTION ...]\n"
-           "Factions: microsoft ibm gnu worm virus\n"
+           "draft 2|3|4 [ELIGIBLE_FACTION ...]\n"
+           "Factions: microsoft ibm gnu worm virus aws\n"
            "rules standard|advanced  |  landmarks 0|1|2\n"
            "relocate-landmark yes|no (optional on Firewall or Switchboard)\n"
            "seed NUMBER|random  |  outage 10|11 6|8 12|13\n"
@@ -365,8 +383,8 @@ bool configure_terminal_match(MatchConfiguration &configuration,
     if (command == "factions" || command == "draft") {
       std::size_t players = 0;
       if (command == "draft" &&
-          (!(fields >> players) || players < 3 || players > max_seats)) {
-        std::cout << "Choose draft 3 or draft 4.\n";
+          (!(fields >> players) || players < 2 || players > max_seats)) {
+        std::cout << "Choose draft 2, draft 3, or draft 4.\n";
         continue;
       }
       std::vector<Faction> choices;
@@ -381,11 +399,27 @@ bool configure_terminal_match(MatchConfiguration &configuration,
       }
       if (command == "draft") {
         if (choices.empty())
-          choices = {Faction::microsoft, Faction::ibm, Faction::gnu,
-                     Faction::worm, Faction::virus};
-        const bool militant =
-            std::ranges::find(choices, Faction::microsoft) != choices.end() ||
-            std::ranges::find(choices, Faction::ibm) != choices.end();
+          choices = {Faction::microsoft, Faction::ibm,   Faction::gnu,
+                     Faction::worm,      Faction::virus, Faction::aws};
+        if (players == 2)
+          std::erase_if(choices, [](Faction faction) {
+            return !militant_faction(faction);
+          });
+        if (players == 2 && legal && choices.size() <= players) {
+          configuration.draft.reset();
+          configuration.factions =
+              FactionRoster{Faction::microsoft, Faction::ibm};
+          if (choices.size() == 2)
+            std::ranges::copy(choices, configuration.factions->begin());
+          configuration.mode = MatchMode::standard;
+          configuration.advanced = false;
+          configuration.landmarks = 0;
+          configuration.relocate_preplaced_landmark = false;
+          std::cout << "Two-player draft needs three militants. "
+                       "Using Standard Setup.\n";
+          continue;
+        }
+        const bool militant = std::ranges::any_of(choices, militant_faction);
         if (legal && choices.size() > players && militant) {
           configuration.factions.reset();
           configuration.draft = AdvancedSeats{players, std::move(choices)};

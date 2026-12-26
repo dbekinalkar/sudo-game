@@ -60,6 +60,10 @@ std::string available_commands(const PlayerView &view) {
                       " REGION");
     case Faction::virus:
       return only(seat, "setup-virus NODE Compute|Storage|Network");
+    case Faction::aws:
+      return only(seat, "setup-aws NODE");
+    case Faction::count:
+      break;
     }
   }
   if (view.starting_hands_ready) {
@@ -69,6 +73,15 @@ std::string available_commands(const PlayerView &view) {
   }
   if (view.exchange_giver)
     return only(*view.exchange_giver, "Peer-to-Peer Exchange | gift CARD_ID");
+  if (view.aws && !view.aws->outage.empty()) {
+    std::string choices = "aws-outage SERVICE_INDEX | Eligible";
+    for (const auto service : view.aws->outage) {
+      const auto index = static_cast<std::size_t>(service);
+      choices += " " + std::to_string(index + 1) + " " +
+                 std::string(aws_catalog[index].name);
+    }
+    return only(view.standard->seat_for(Faction::aws).value(), choices);
+  }
   if (view.storage_hub) {
     const auto &hub = *view.storage_hub;
     if (!hub.responder)
@@ -198,6 +211,57 @@ std::string available_commands(const PlayerView &view) {
       commands += "  |  " + std::to_string(card) + " " +
                   std::string(card_by_id(card).face.name);
     return commands;
+  }
+  if (faction == Faction::aws && view.aws) {
+    switch (view.turn->phase) {
+    case Phase::init:
+      return "end to open Console";
+    case Phase::run:
+      if (view.aws->step == AwsRunStep::console) {
+        if (view.turn->actions_spent >= view.turn->action_limit)
+          return "end to advance to Managed Services";
+        return "aws-build CARD_ID NODE data|billing  |  aws-recruit  |  "
+               "aws-transfer NODE COUNT in|out\n"
+               "aws-connect CARD_ID NODE COUNT [REPLACE_NODE]  |  "
+               "move FROM TO COUNT  |  battle NODE [DEFENDER_SEAT]  |  end";
+      }
+      if (view.aws->step == AwsRunStep::services) {
+        std::string actions;
+        for (std::size_t i = 0; i < aws_catalog.size(); ++i) {
+          if (!view.aws->enabled[i] || view.aws->used[i])
+            continue;
+          constexpr std::array<std::string_view, aws_catalog.size()> syntax{
+              " build NODE CARD_ID data|billing",
+              " battle NODE [DEFENDER_SEAT]",
+              " move FROM TO COUNT | transfer NODE COUNT in|out",
+              " move FROM TO COUNT | transfer NODE COUNT in|out | battle NODE "
+              "[DEFENDER_SEAT]",
+              " spend CARD_ID ...",
+              " COPY_INDEX [COPIED_ACTION ...]",
+              "",
+              "",
+              ""};
+          actions += std::string(aws_catalog[i].name) + ": aws-service " +
+                     std::to_string(i + 1) + std::string(syntax[i]) + "\n";
+        }
+        if (view.aws->follow_up) {
+          const auto service = view.aws->follow_up->service;
+          actions += "Optional second ECS action: aws-service " +
+                     std::to_string(static_cast<std::size_t>(service) + 1) +
+                     (service == AwsService::lambda ? " 4" : "") +
+                     (view.aws->follow_up->battle
+                          ? " again battle NODE [DEFENDER_SEAT]\n"
+                          : " again move FROM TO COUNT | again transfer NODE "
+                            "COUNT in|out\n");
+        }
+        return actions + "end to advance to Enable";
+      }
+      return "aws-enable SERVICE_INDEX CARD_ID ...  |  end";
+    case Phase::sync:
+      if (!view.aws->sync_drew)
+        return "compile CARD_ID NODE ...  |  end to draw";
+      return view.hand.size() > 5 ? "discard CARD_ID" : "end";
+    }
   }
   if (view.turn->awaiting_licenses)
     return "licenses NODE ...";

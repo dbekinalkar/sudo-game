@@ -28,8 +28,8 @@ void write_counts(std::ostream &out, const SeatCounts &counts,
     out << (index ? separator : "") << counts[index];
 }
 
-constexpr std::array<std::string_view, 6> casualty_names{
-    "slot1", "slot2", "slot3", "license", "hq", "adoption"};
+constexpr std::array<std::string_view, 7> casualty_names{
+    "slot1", "slot2", "slot3", "license", "hq", "adoption", "gateway"};
 
 constexpr std::array<std::string_view, 3> gnu_response_names{
     "restore", "copyleft", "repo"};
@@ -78,6 +78,15 @@ std::string render_view(const PlayerView &view) {
       case Faction::gnu:
         out << view.gnu->reserve;
         break;
+      case Faction::aws: {
+        auto available =
+            20 - view.aws->cloud_processes - view.crash_dump_processes[index];
+        for (const auto &node : view.board)
+          available -= node.processes[index];
+        out << available;
+        break;
+      }
+      case Faction::count:
       case Faction::worm:
         out << '-';
         break;
@@ -138,6 +147,11 @@ std::string render_view(const PlayerView &view) {
                                    *view.draft->pending_placement->worm_profile)
                              : "thief|recycler|ranger")
               << " REGION.\n";
+          break;
+        case Faction::aws:
+          out << "Choose setup-aws NODE for the first Gateway.\n";
+          break;
+        case Faction::count:
           break;
         case Faction::virus:
           out << "Choose setup-virus NODE Compute|Storage|Network.\n";
@@ -323,6 +337,28 @@ std::string render_view(const PlayerView &view) {
       out << "Revealed:";
       for (const auto &card : virus.revealed)
         out << ' ' << card.id << ' ' << card.face.name;
+      out << '\n';
+    }
+  }
+  if (view.aws) {
+    out << "AWS Private Cloud: " << view.aws->cloud_processes
+        << " processes | Gateways:";
+    for (const auto &node : view.map.nodes)
+      if (view.aws->gateways[node_index(node.id)])
+        out << ' ' << node.name;
+    out << "\nAWS Catalog\n";
+    for (std::size_t i = 0; i < aws_catalog.size(); ++i) {
+      const auto &entry = aws_catalog[i];
+      out << i + 1 << ". " << entry.name << " | Tier " << entry.tier << " | "
+          << (view.aws->enabled[i] ? "Enabled"
+                                   : "Reveal " + std::to_string(entry.reveals))
+          << (view.aws->enabled[i] && view.aws->used[i] ? " (used)" : "")
+          << '\n';
+    }
+    if (!view.aws->revealed.empty()) {
+      out << "AWS revealed:";
+      for (const auto card : view.aws->revealed)
+        out << ' ' << card << ' ' << card_by_id(card).face.name;
       out << '\n';
     }
   }
@@ -683,6 +719,93 @@ std::optional<CardId> parse_card_id(std::string_view input) {
   return card;
 }
 
+std::optional<AwsService> parse_aws_service_index(std::string_view input) {
+  const auto index = parse_card_id(input);
+  if (!index || *index == 0 || *index > aws_catalog.size())
+    return std::nullopt;
+  return static_cast<AwsService>(*index - 1);
+}
+
+std::optional<UseAwsService> parse_aws_service(std::string_view input,
+                                               const BoardMap &map,
+                                               std::size_t players) {
+  std::istringstream fields{std::string(input)};
+  std::string word, node_name, choice, extra;
+  if (!(fields >> word))
+    return std::nullopt;
+  const auto service = parse_aws_service_index(word);
+  if (!service)
+    return std::nullopt;
+  UseAwsService action{.service = *service, .copy = {}, .step = {}};
+  if (*service == AwsService::lambda) {
+    if (!(fields >> word))
+      return std::nullopt;
+    action.copy = parse_aws_service_index(word);
+    if (!action.copy)
+      return std::nullopt;
+  }
+  if (!(fields >> word))
+    return action;
+  if (word == "again") {
+    action.follow_up = true;
+    if (!(fields >> word))
+      return std::nullopt;
+  }
+  if (word == "move") {
+    const auto move = read_move(fields, map);
+    if (!move)
+      return std::nullopt;
+    action.step = *move;
+  } else if (word == "battle") {
+    const auto node =
+        fields >> node_name ? map.find_node(node_name) : std::nullopt;
+    if (!node)
+      return std::nullopt;
+    if (!(fields >> choice)) {
+      action.step = StartBattle{*node};
+      return action;
+    }
+    const auto seat = parse_seat_number(choice, players);
+    if (!seat)
+      return std::nullopt;
+    action.step = StartTargetedBattle{*node, *seat};
+  } else if (word == "build" || word == "transfer") {
+    std::string number;
+    if (!(fields >> node_name >> number >> choice))
+      return std::nullopt;
+    const auto node = map.find_node(node_name);
+    const auto parsed = parse_card_id(number);
+    if (!node || !parsed)
+      return std::nullopt;
+    if (word == "build") {
+      if (choice != "data" && choice != "billing")
+        return std::nullopt;
+      action.step =
+          AwsBuild{*parsed, *node,
+                   choice == "data" ? AwsCenter::data : AwsCenter::billing};
+    } else {
+      if (choice != "in" && choice != "out")
+        return std::nullopt;
+      action.step = AwsCloudMove{*node, *parsed, choice == "in"};
+    }
+  } else if (word == "spend") {
+    std::vector<CardId> cards;
+    while (fields >> choice) {
+      const auto card = parse_card_id(choice);
+      if (!card)
+        return std::nullopt;
+      cards.push_back(*card);
+    }
+    if (cards.empty())
+      return std::nullopt;
+    action.step = std::move(cards);
+    return action;
+  } else {
+    return std::nullopt;
+  }
+  return fields >> extra ? std::nullopt : std::optional{action};
+}
+
 std::optional<Command> parse_compile(std::string_view input,
                                      const BoardMap &map) {
   std::istringstream fields{std::string(input)};
@@ -828,6 +951,8 @@ std::optional<SetupCommand> parse_setup(std::string_view input,
   const auto node = map.find_node(home);
   if (!node)
     return std::nullopt;
+  if (command == "setup-aws" && !(fields >> extra))
+    return AwsSetup{*node};
   if (command == "setup-virus") {
     std::string name;
     if (!(fields >> name) || fields >> extra)
@@ -946,20 +1071,54 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
       } else if (const auto *virus = std::get_if<VirusSetup>(&*entry.setup)) {
         out << "Virus placed its first Infected Host at "
             << map.node(virus->home).name;
+      } else if (const auto *aws = std::get_if<AwsSetup>(&*entry.setup)) {
+        out << "AWS placed a Gateway at " << map.node(aws->home).name;
       } else {
         out << "GNU set up the Repo";
       }
+      break;
+    case EventKind::aws_cloud_recruited:
+      out << "AWS recruited " << entry.amount << " into the Private Cloud";
+      break;
+    case EventKind::aws_cloud_arrival:
+    case EventKind::aws_cloud_departure:
+      out << "AWS moved " << entry.amount;
+      if (entry.kind == EventKind::aws_cloud_arrival)
+        out << " from " << map.node(*entry.battle_node).name
+            << " into the Private Cloud";
+      else
+        out << " from the Private Cloud to "
+            << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::aws_connected:
+      out << "AWS connected " << map.node(*entry.battle_node).name
+          << " and deployed " << entry.amount;
+      break;
+    case EventKind::aws_outage:
+      out << "AWS Service Outage returned "
+          << aws_catalog.at(entry.amount).name;
+      break;
+    case EventKind::aws_service_used:
+      out << "AWS used " << aws_catalog.at(entry.amount).name;
+      break;
+    case EventKind::aws_enabled:
+      out << "AWS enabled " << aws_catalog.at(entry.amount).name;
       break;
     case EventKind::phase_started:
       out << "Seat " << seat_number(*entry.actor) << " entered "
           << phase_name(*entry.phase);
       break;
     case EventKind::service_built:
-      out << (*entry.service == ServiceType::infected_host  ? "Virus"
-              : *entry.service == ServiceType::distribution ? "GNU"
-              : *entry.service == ServiceType::mainframe    ? "IBM"
-                                                            : "Microsoft")
-          << " built a " << service_name(*entry.service) << " at "
+      if (*entry.service == ServiceType::data_center ||
+          *entry.service == ServiceType::billing_center) {
+        out << "AWS";
+      } else {
+        out << (*entry.service == ServiceType::infected_host  ? "Virus"
+                : *entry.service == ServiceType::distribution ? "GNU"
+                : *entry.service == ServiceType::mainframe    ? "IBM"
+                                                              : "Microsoft");
+      }
+      out << " built a " << service_name(*entry.service) << " at "
           << map.node(*entry.battle_node).name << " for " << entry.amount
           << " points";
       break;
@@ -1253,6 +1412,10 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_target:
     return "Choose a participating opponent for an action that accepts a "
            "target.";
+  case CommandStatus::aws_outage_required:
+    return "AWS must choose a highest-tier service to return.";
+  case CommandStatus::invalid_aws_action:
+    return "Choose an eligible AWS action, site, or payment.";
   case CommandStatus::invalid_adoption:
     return "Choose a node eligible for a GNU Adoption token.";
   case CommandStatus::invalid_distribution:
@@ -1469,9 +1632,74 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     const auto setup = parse_setup(input, map);
     if (!setup) {
       return "Usage: setup-microsoft HQ LICENSE BUILD UPDATE or setup-ibm "
-             "CORNER OPERATOR or setup-gnu or setup-worm PROFILE REGION\n";
+             "CORNER OPERATOR, setup-gnu, setup-worm PROFILE REGION or "
+             "setup-aws NODE\n";
     }
     status = submit(*setup);
+  } else if (input.starts_with("aws-outage ")) {
+    const auto index = parse_card_id(input.substr(11));
+    if (!index || *index < 1 || *index > aws_catalog.size())
+      return "Usage: aws-outage SERVICE_INDEX\n";
+    status = submit(ChooseAwsOutage{static_cast<AwsService>(*index - 1)});
+  } else if (input.starts_with("aws-service ")) {
+    const auto service =
+        parse_aws_service(input.substr(12), map, match.player_count());
+    if (!service)
+      return "Usage: aws-service INDEX [LAMBDA_COPY_INDEX] [again] "
+             "[build|move|transfer|battle|spend ...]\n";
+    status = submit(*service);
+  } else if (input == "aws-recruit") {
+    status = submit(AwsAction{AwsRecruit{}});
+  } else if (input.starts_with("aws-build ") ||
+             input.starts_with("aws-connect ") ||
+             input.starts_with("aws-transfer ") ||
+             input.starts_with("aws-enable ")) {
+    std::istringstream fields{std::string(input)};
+    std::string command, first, second, third, last, extra;
+    fields >> command;
+    if (command == "aws-enable") {
+      if (!(fields >> first))
+        return "Usage: aws-enable SERVICE_INDEX CARD_ID ...\n";
+      const auto service = parse_card_id(first);
+      if (!service || *service < 1 || *service > aws_catalog.size())
+        return "Choose a service index from the AWS Catalog.\n";
+      AwsEnable enable{static_cast<AwsService>(*service - 1), {}};
+      while (fields >> first) {
+        const auto card = parse_card_id(first);
+        if (!card || enable.cards.size() >= 4)
+          return "Choose up to four distinct card IDs.\n";
+        enable.cards.push_back(*card);
+      }
+      status = submit(AwsAction{std::move(enable)});
+    } else if (!(fields >> first >> second >> third)) {
+      return "Enter help for AWS commands.\n";
+    } else if (command == "aws-build") {
+      const auto card = parse_card_id(first);
+      const auto node = map.find_node(second);
+      if (!card || !node || (third != "data" && third != "billing") ||
+          fields >> extra)
+        return "Usage: aws-build CARD_ID NODE data|billing\n";
+      status = submit(AwsAction{
+          AwsBuild{*card, *node,
+                   third == "data" ? AwsCenter::data : AwsCenter::billing}});
+    } else if (command == "aws-transfer") {
+      const auto node = map.find_node(first);
+      const auto count = parse_card_id(second);
+      if (!node || !count || (third != "in" && third != "out") ||
+          fields >> extra)
+        return "Usage: aws-transfer NODE COUNT in|out\n";
+      status = submit(AwsAction{AwsCloudMove{*node, *count, third == "in"}});
+    } else {
+      const auto card = parse_card_id(first);
+      const auto node = map.find_node(second);
+      const auto count = parse_card_id(third);
+      std::optional<NodeId> replace;
+      if ((fields >> last) && !(replace = map.find_node(last)))
+        return "Choose a Gateway node to replace.\n";
+      if (!card || !node || !count || fields >> extra)
+        return "Usage: aws-connect CARD_ID NODE COUNT [REPLACE_NODE]\n";
+      status = submit(AwsAction{AwsConnect{*card, *node, *count, replace}});
+    }
   } else if (input.starts_with("place-landmark ")) {
     const auto node = map.find_node(input.substr(15));
     if (!node)
@@ -1507,7 +1735,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
   } else if (input.starts_with("draft ")) {
     const auto faction = parse_faction(input.substr(6));
     if (!faction)
-      return "Usage: draft microsoft|ibm|gnu|worm|virus\n";
+      return "Usage: draft microsoft|ibm|gnu|worm|virus|aws\n";
     status = submit(DraftFaction{*faction});
   } else if (input.starts_with("keep ")) {
     std::istringstream fields{std::string(input.substr(5))};

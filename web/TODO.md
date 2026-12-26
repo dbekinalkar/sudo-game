@@ -149,6 +149,44 @@ Use the [interface guidelines](../design/web/INTERFACE-GUIDELINES.md). Keep thes
 
 Polish checklist informed by [unslop by Damir Sokolovsky](https://heydamir.design/unslop).
 
+## 5.11. Share the asset and label vocabulary
+
+- [ ] Create a web asset library with a named dictionary for faction and suit colors, icons, and sound cues. Use CSS custom properties for colors, shared icon definitions with accessible names, and a cue catalog for sound IDs and levels. Use those sources across the board, cards, queue, action controls, and feedback settings.
+- [ ] Replace IBM’s current glyph with a recognizable mainframe mark. Check it at clearing, score, and player-tab sizes. Preserve the existing faction colors and give each icon a readable text equivalent.
+- [ ] Give selections two distinct separators, such as **Selected → A3 · Network**. Use canonical action labels for headings, confirmation buttons, and accessible names. Verify **Run IBM job** and **Confirm Run IBM job**, along with Microsoft and GNU capitalization.
+
+## 5.12. Keep the action rail visible and the board in frame
+
+- [ ] Make the action rail part of the shared match shell across Board, Hand, Turn sheet, Players, Log, and Help. Put acting faction, Init/Run/Sync, current step, and response context next to the controls. Show actions used and the action limit inside Microsoft’s Run context.
+- [ ] Condense the in-match title and seat chrome. Put faction names and VP on one compact scoreboard and mark the local player once. Keep round and turn easy to find. Fold the map name, node-list toggle, and route and suit key into compact board controls with accessible labels.
+- [ ] Assign scrolling to explicit regions such as the hand, log, and long action lists. Keep the action rail and its confirmation row visible, and keep the board from moving when tabs, drafts, or help change. Preserve keyboard access to content inside each scroll region.
+- [ ] Fit the map using the actual clearing sizes. Keep every clearing, its controls, and its outer focus and target rings inside the canvas, including edge clearings and crowded states. Check all supported maps at 1280×800, 1366×768, and 1440×920, including browser zoom and node-list fallback.
+- [ ] Give legal targets a looping golden sweep until the choice is made, canceled, or superseded. Draw it outside the suit-colored clearing border. Keep a steady outer ring in reduced-motion mode and distinguish it from selection, keyboard focus, and battle responses.
+
+## 5.13. Put hand and card costs within reach
+
+- [ ] Add a compact, partially exposed hand to Board. Lift or fan a card on hover and keyboard focus without shifting the board. Activate it to open Hand at that card. Check long hands, an empty hand, and reduced motion.
+- [ ] Show card timing and a separate **Compile cost** field. Use the shared suit symbols plus text equivalents for counts and mixed or wildcard costs. Show free compilation and cards without a compile cost distinctly. Apply the same format in Hand and contextual card previews.
+- [ ] Keep the hand preview and any card details seat-private. Check the acting player and observers during setup, an interrupt, and reconnect.
+
+## 5.14. Show off-board public information
+
+- [ ] Project public module ownership and remaining market stock from the rules engine. Show module name, owner and count, and copies still available to compile. Distinguish Worm inventory from the shared market where applicable. Verify compilation, transfers, depletion, and reconnect without exposing private cards.
+- [ ] Focus Players on public information that the map does not already show. Remove the deployed-pieces section and retain useful public counts, tracks, and faction-specific panels.
+- [ ] Give Microsoft three rows of square service-track cells for Build Servers, License Generators, and Deployment Servers. Mark placed and available positions and label the gain for uncovering each slot, including VP and extra draws. Derive values and occupancy from the rules engine and verify placement and loss.
+- [ ] Keep IBM’s job queue compact. Use aligned job numbers, colored suit symbols with accessible names, and distinct queued and resolving states. Show completed jobs with a quiet, accessible mark in place of repeated “Done” text. Remove the raw Faction state panel from the normal Turn sheet and keep it in the debug view.
+
+## 5.15. Keep unavailable actions visible and controls readable
+
+- [ ] Show stable action lists for each supported faction and phase. Keep an expected action such as Microsoft Battle visible and disabled when it has no legal choices. Give a short seat-appropriate explanation when available. Keep server validation authoritative and preserve the ambiguity of interrupt windows.
+- [ ] Use a consistent anchored popup for every Info control, including Turn sheet steps. Opening or closing help must preserve layout and draft state. Support click, keyboard, Escape, and focus return. Verify the popup is fully visible inside the viewport.
+- [ ] Make Microsoft’s Build service choices visibly interactive, with a gold selection treatment distinct from suit colors and keyboard focus. Give primary confirmations a neutral, high-contrast label so faction text coloring cannot override it. Check enabled, disabled, hover, and focus states for **Confirm build** and **Confirm Run IBM job**.
+
+## 5.16. Verify the follow-up playability changes
+
+- [ ] Replay Microsoft setup, Build, Compile, and unavailable Battle. Verify each other supported faction has stable actions and exercise IBM’s queue, a multi-step response, and SYSTEM ABEND.
+- [ ] Test a crowded map and a long hand across the desktop sizes above. Check keyboard and pointer selection, reduced motion, all tab transitions, popup and confirmation contrast, two-leg March, and reconnect. Record defects and rerun the affected fixtures before checking off the milestone.
+
 ## 6. Release hosted guest play
 
 - [ ] Set up a staging deployment, smoke and browser checks in CI, and a deploy and rollback procedure that preserves saved rooms. Document configuration, retention, and recovery.

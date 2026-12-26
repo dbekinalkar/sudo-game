@@ -39,3 +39,7 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 
 - [x] **The GNU response caption has mixed case.** A GNU response-order confirmation passes “GNU order” through a helper that lowercases the first character, producing “Confirm gNU order.” Preserve a faction acronym at the start of a confirmation. Keep the established **Confirm build** and **Confirm Run IBM job** captions.
 - **Retest** The seeded GNU response-order replay checks **Confirm GNU order** during the nested response and submits it successfully.
+
+## Crowded clearing on an incoming update
+
+- [ ] **An edge clearing can clip before the map finishes laying out.** Campus, Base, Standard, Virus Replicate in turn 12 at revision 94. Microsoft’s observer at 1280×800 saw a clearing or its ring extend beyond the canvas during the incoming render. The fallback position is applied before the actual clearing height is measured. Fit the clearing and draw connections as soon as the new board is mounted, before it reaches the screen.

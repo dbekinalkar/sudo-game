@@ -15,7 +15,7 @@ const sizes = [
 const issues = new Map();
 let turn = 0;
 let checks = 0;
-let clicks = 0;
+let presses = 0;
 let url;
 let checkpoint;
 const pages = [];
@@ -38,11 +38,12 @@ async function check(action, selected = pages) {
   }
 }
 
-async function click(page, locator, description) {
+async function activate(page, locator, description, keyboard = false) {
   // Read every rendered state and pause play at each interaction.
   await check("Before " + description);
-  await locator.click();
-  clicks++;
+  if (keyboard) await locator.press("Enter");
+  else await locator.click();
+  presses++;
   await check(description);
 }
 
@@ -109,39 +110,59 @@ async function play(page, command, revision) {
     step: 0,
   };
   try {
-    await click(page, page.locator(`[data-open-action="${command}"]`), command);
+    await activate(
+      page,
+      page.locator(`[data-open-action="${command}"]:enabled`),
+      command,
+      true,
+    );
     for (let step = 0; !pending && step < 30; step++) {
       checkpoint.step = step;
-
-      await page.waitForFunction(
-        () =>
-          document.querySelector(
-            "[data-next-option]:not(:disabled), [data-submit-choice]:not(:disabled)",
-          ) ||
-          document
-            .querySelector(".action-scroll")
-            ?.textContent.includes("No legal choices in the current state.") ||
-          !document.querySelector(".decision-grid"),
-        undefined,
-        // Chromium can suspend animation frames for another guest's page.
+      const outcome = await page.waitForFunction(
+        (revision) => {
+          if (
+            document.querySelector(".match-shell")?.dataset.revision !==
+            String(revision)
+          )
+            return "advanced";
+          if (document.querySelector("button[data-submit-choice]:enabled"))
+            return "confirm";
+          if (document.querySelector("button[data-next-option]:enabled"))
+            return "next";
+          if (
+            document
+              .querySelector(".action-scroll")
+              ?.textContent.includes("No legal choices in the current state.")
+          )
+            return "empty";
+          return null;
+        },
+        revision,
         { polling: 50 },
       );
-      if (pending) break;
-      const confirm = page.locator("[data-submit-choice]:enabled");
-      const next = page.locator("[data-next-option]:enabled").first();
-      if (await confirm.count()) {
-        await click(page, confirm, "Confirm " + command);
-        break;
-      }
-      if (await next.count()) {
-        const abend = await next.evaluate((button) =>
-          button.classList.contains("abend-option"),
+      const ready = await outcome.jsonValue();
+      await outcome.dispose();
+      if (pending || ready === "advanced") break;
+      assert.notEqual(
+        ready,
+        "empty",
+        "A legal action opened a draft without legal choices",
+      );
+      if (ready === "confirm") {
+        await activate(
+          page,
+          page.locator("button[data-submit-choice]:enabled"),
+          "Confirm " + command,
+          true,
         );
-        await click(page, next, "Choose " + command);
-        if (abend) break;
-      } else {
         break;
       }
+      const next = page.locator("button[data-next-option]:enabled").first();
+      const abend = await next.evaluate((button) =>
+        button.classList.contains("abend-option"),
+      );
+      await activate(page, next, "Choose " + command, true);
+      if (abend) break;
     }
     await page
       .locator(`.match-shell[data-revision="${revision + 1}"]`)
@@ -247,7 +268,7 @@ try {
   }
   const [host, ...guests] = pages;
   await host.goto(base);
-  await click(
+  await activate(
     host,
     host.getByRole("button", { name: "Create guest room" }),
     "Create guest room",
@@ -255,7 +276,7 @@ try {
   await host.waitForURL("**/rooms/*");
   url = host.url();
   await host.locator("select[name=players]").selectOption("4");
-  await click(
+  await activate(
     host,
     host.getByRole("button", { name: "Save settings" }),
     "Save room settings",
@@ -263,7 +284,7 @@ try {
   await host.getByText("Seat 4 · Virus · Open").waitFor();
   for (const [index, guest] of guests.entries()) {
     await guest.goto(url);
-    await click(
+    await activate(
       guest,
       guest.getByRole("button", { name: `Claim seat ${index + 2}` }),
       "Claim seat",
@@ -274,12 +295,12 @@ try {
       .waitFor();
   }
   for (const page of pages)
-    await click(
+    await activate(
       page,
       page.getByRole("button", { name: "Ready", exact: true }),
       "Ready",
     );
-  await click(
+  await activate(
     host,
     host.getByRole("button", { name: "Start match" }),
     "Start match",
@@ -321,7 +342,7 @@ try {
     ) {
       used.add(`tabs/${actor.turn}`);
       for (const name of TabNames)
-        await click(
+        await activate(
           page,
           page.getByRole("tab", { name, exact: true }),
           "Inspect " + name,
@@ -341,7 +362,7 @@ try {
       {
         stop: winner ? { winner, turn } : { turn: 20 },
         checks,
-        clicks,
+        presses,
         issues: [...issues.values()],
       },
       null,
@@ -355,7 +376,7 @@ try {
       {
         turn,
         checks,
-        clicks,
+        presses,
         issues: [...issues.values()],
         checkpoint,
         error: error.message,

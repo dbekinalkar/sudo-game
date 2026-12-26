@@ -90,6 +90,19 @@ try {
   await host.getByRole("button", { name: /A1 Compute/ }).focus();
   await host.keyboard.press("Enter");
   await host.getByRole("heading", { name: "Clearing A1" }).waitFor();
+  await host.setViewportSize({ width: 1280, height: 800 });
+  const rail = host.locator(".map-dock");
+  const bounds = await rail.boundingBox();
+  await host.context().setOffline(true);
+  await host
+    .locator("#status")
+    .getByText("Connection interrupted. Reconnecting…")
+    .waitFor();
+  assert.deepEqual(await rail.boundingBox(), bounds);
+  await host.context().setOffline(false);
+  await host.locator("#status").getByText("Reconnected.").waitFor();
+  assert.deepEqual(await rail.boundingBox(), bounds);
+  await host.setViewportSize({ width: 1440, height: 850 });
   const before = await current(host);
   await host.reload();
   await host.getByRole("tab", { name: "Board", exact: true }).waitFor();

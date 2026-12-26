@@ -41,6 +41,7 @@ async function check(action, selected = pages) {
 async function activate(page, locator, description, keyboard = false) {
   // Read every rendered state and pause play at each interaction.
   await check("Before " + description);
+  await page.bringToFront();
   if (keyboard) await locator.press("Enter");
   else await locator.click();
   presses++;
@@ -169,6 +170,19 @@ async function play(page, command, revision) {
       .waitFor();
     assert(pending?.ok(), "Action was not accepted: " + command);
     await synchronize(revision + 1, command + " accepted");
+  } catch (error) {
+    checkpoint.rendered = await page.evaluate(() => ({
+      revision: document.querySelector(".match-shell")?.dataset.revision,
+      draft: Boolean(document.querySelector(".decision-grid")),
+      enabledChoices: document.querySelectorAll(
+        "button[data-next-option]:enabled",
+      ).length,
+      confirm: Boolean(
+        document.querySelector("button[data-submit-choice]:enabled"),
+      ),
+      connectionBlocked: Boolean(document.querySelector("#app[inert]")),
+    }));
+    throw error;
   } finally {
     page.off("response", attachResponse);
   }

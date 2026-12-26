@@ -13,7 +13,6 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 - [x] **Build help covers adjacent choices.** Microsoft, seat 1, round 2 turn 3, Campus/Base seeded replay 42. Open the Build Server information popup. Expected the popup beside the rail so the service choices remain visible. It opens over Build Server and Deployment Server.
 - [x] **Board hand clips the card name at rest.** Same replay and seat. Expected the exposed portion of each card to include its whole name line. The strip cuts into the name line while the suit is fully readable.
 
-
 ## Retests
 
 - The next live Campus/Base run reached the end of turn 20 with 454 button presses and 10,994 screen observations. No automated checks flagged issues. It did not reproduce the first runner stall.
@@ -26,9 +25,12 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 
 ## Checkpoint runner follow-up
 
-- [ ] **A background seat can stall the checkpoint runner.** Campus, Base, Standard, turn 14, IBM seat 2, revision 123. Expected the runner to continue when **Run IBM job** offered a blocked Recruit job and its explicit SYSTEM ABEND choice. The runner timed out waiting for the option. Replaying the same saved game position in Chromium rendered the enabled option and the Worker returned the legal choice. The wait used animation frames, which Chromium can suspend for background pages. Poll the DOM on a timer so the wait can advance for an inactive seat.
-- [ ] **The timer-only audit still stalled in another room.** Campus, Base, Standard, turn 1, IBM seat 2, revision 7, third choice checkpoint. The runner waited for revision 8, while Worker logs showed the room never received an action submission. The earlier animation-frame explanation was inconclusive. Keep waiting for the draft options or a new revision, and exercise the existing keyboard activation for action buttons as well as pointer activation for navigation.
+- [x] **A background seat can stall the checkpoint runner.** Campus, Base, Standard, turn 14, IBM seat 2, revision 123. Expected the runner to continue when **Run IBM job** offered a blocked Recruit job and its explicit SYSTEM ABEND choice. The runner timed out waiting for the option. Replaying the same saved game position in Chromium rendered the enabled option and the Worker returned the legal choice. The wait used animation frames, which Chromium can suspend for background pages. Poll the DOM on a timer so the wait can advance for an inactive seat.
+- [x] **The timer-only audit still stalled in another room.** Campus, Base, Standard, turn 1, IBM seat 2, revision 7, third choice checkpoint. The runner waited for revision 8, while Worker logs showed the room never received an action submission. The earlier animation-frame explanation was inconclusive. Keep waiting for the draft options or a new revision, and exercise the existing keyboard activation for action buttons as well as pointer activation for navigation.
+
+- **Retest** Replayed the exact IBM positions at revisions 123, 7, and 9 with the audit’s keyboard activation and timer polling. All three advanced to the next revision. The runner now activates the guest’s page before sending input and records which draft controls remained if a wait fails.
 
 ## Reconnect layout
 
-- [ ] **Connection status pushes the bottom of the rail off-screen.** Campus, Base, Standard, setup revision 0 at 1280×800, Microsoft seat 1 observing IBM placement. A temporary connection interruption appeared above the match shell, and the rail extended below the desktop viewport. Expected the status to remain legible while the match shell stays the same size.
+- [x] **Connection status pushes the bottom of the rail off-screen.** Campus, Base, Standard, setup revision 0 at 1280×800, Microsoft seat 1 observing IBM placement. A temporary connection interruption appeared above the match shell, and the rail extended below the desktop viewport. Expected the status to remain legible while the match shell stays the same size.
+- **Retest** Interrupted and restored the Microsoft guest’s browser network connection at 1280×800. The status was visible during both transitions, and the rail bounds remained identical. The four-seat browser smoke test now repeats that check.

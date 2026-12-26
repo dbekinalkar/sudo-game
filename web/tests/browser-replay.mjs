@@ -301,6 +301,14 @@ async function guidedSamples(name, seed, roster, custom = null) {
                 });
                 await info.click();
                 assert(await page.evaluate(() => window.firstPopupPosition));
+                if (service === "Build Server") {
+                  assert(
+                    await page
+                      .locator(":popover-open .phase-run")
+                      .getByText("Run", { exact: true })
+                      .isVisible(),
+                  );
+                }
                 assert(
                   await info.evaluate((node) =>
                     (() => {

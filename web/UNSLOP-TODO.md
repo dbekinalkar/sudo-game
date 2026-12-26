@@ -58,4 +58,5 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 
 ## Board and turn-control follow-up
 
-- [ ] **Phase words in static Info content miss their accent.** At 1280×800 in the seeded Campus/Base Microsoft Build replay, open Build Server Info. The rail highlights **Run**, but the same word in the popover opens in body text. Render static descriptions before the shared faction and phase text pass so the first frame uses the same vocabulary.
+- [x] **Phase words in static Info content miss their accent.** At 1280×800 in the seeded Campus/Base Microsoft Build replay, open Build Server Info. The rail highlights **Run**, but the same word in the popover opens in body text. Render static descriptions before the shared faction and phase text pass so the first frame uses the same vocabulary.
+- **Retest** The first-frame Build popup check passed at 1280×800. The browser fixture and rendered screenshot both showed the Run accent inside Build Server help.

@@ -285,6 +285,11 @@ export function info(title, description) {
       },
     },
     h("strong", {}, title),
+    typeof description === "string"
+      ? h("p", {}, description)
+      : typeof description === "function"
+        ? null
+        : description,
   );
   trigger.addEventListener("click", (event) => {
     event.preventDefault();
@@ -292,15 +297,8 @@ export function info(title, description) {
       popup.hidePopover();
       return;
     }
-    if (popup.childNodes.length === 1) {
-      popup.append(
-        typeof description === "function"
-          ? description()
-          : typeof description === "string"
-            ? h("p", {}, description)
-            : description,
-      );
-    }
+    if (typeof description === "function" && popup.childNodes.length === 1)
+      popup.append(description());
     popup.style.removeProperty("--popup-top");
     popup.showPopover({ source: trigger });
     const anchor = trigger.getBoundingClientRect();

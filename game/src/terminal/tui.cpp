@@ -270,15 +270,17 @@ bool configure_terminal_match(MatchConfiguration &configuration,
       std::pair{"virus", MatchMode::microsoft_virus},
   };
   const auto help = [] {
-    std::cout << "deck base|extensions|automation\n"
-                 "map campus|backbone|switchboard|firewall|partition|outage\n"
-                 "opponent ibm|gnu|worm|virus  |  players 2|3|4\n"
-                 "factions FACTION FACTION [FACTION ...]\n"
-                 "draft 3|4 [ELIGIBLE_FACTION ...]\n"
-                 "Factions: microsoft ibm gnu worm virus\n"
-                 "rules standard|advanced  |  landmarks 0|1|2\n"
-                 "seed NUMBER|random  |  outage 10|11 6|8 12|13\n"
-                 "start  help  quit\n";
+    std::cout
+        << "deck base|extensions|automation\n"
+           "map campus|backbone|switchboard|firewall|partition|outage\n"
+           "opponent ibm|gnu|worm|virus  |  players 2|3|4\n"
+           "factions FACTION FACTION [FACTION ...]\n"
+           "draft 3|4 [ELIGIBLE_FACTION ...]\n"
+           "Factions: microsoft ibm gnu worm virus\n"
+           "rules standard|advanced  |  landmarks 0|1|2\n"
+           "relocate-landmark yes|no (optional on Firewall or Switchboard)\n"
+           "seed NUMBER|random  |  outage 10|11 6|8 12|13\n"
+           "start  help  quit\n";
   };
   std::cout << "SUDO match setup\n";
   help();
@@ -315,6 +317,8 @@ bool configure_terminal_match(MatchConfiguration &configuration,
               << deck_name(configuration.deck) << " deck | "
               << configuration.landmarks << " landmarks | Seed "
               << (seed ? std::to_string(*seed) : "random");
+    if (configuration.relocate_preplaced_landmark)
+      std::cout << " | Printed landmark eligible for relocation";
     if (configuration.map == MapKind::outage)
       std::cout << " | Outage " << configuration.outage.brown << ' '
                 << configuration.outage.dark_green << ' '
@@ -334,6 +338,14 @@ bool configure_terminal_match(MatchConfiguration &configuration,
       continue;
     }
     if (command == "start" && !(fields >> extra)) {
+      if (configuration.relocate_preplaced_landmark &&
+          (!configuration.landmarks ||
+           (configuration.map != MapKind::firewall &&
+            configuration.map != MapKind::switchboard))) {
+        std::cout << "Relocation needs optional landmarks on Firewall or "
+                     "Switchboard.\n";
+        continue;
+      }
       if (!configuration.landmarks || configuration.advanced)
         return true;
       std::cout << "Choose rules advanced or landmarks 0.\n";
@@ -435,6 +447,10 @@ bool configure_terminal_match(MatchConfiguration &configuration,
     } else if (command == "landmarks" && value.size() == 1 && value[0] >= '0' &&
                value[0] <= '2') {
       configuration.landmarks = static_cast<std::size_t>(value[0] - '0');
+      continue;
+    } else if (command == "relocate-landmark" &&
+               (value == "yes" || value == "no")) {
+      configuration.relocate_preplaced_landmark = value == "yes";
       continue;
     } else if (command == "seed") {
       if (value == "random") {

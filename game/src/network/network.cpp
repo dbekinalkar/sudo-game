@@ -116,6 +116,8 @@ std::string lobby_configuration(const MatchRecord &record, std::size_t count) {
       << (record.advanced ? "Advanced" : "Standard") << " Setup | "
       << map_name(record.map) << " | " << deck_name(record.deck) << " deck | "
       << record.landmarks << " landmarks\n";
+  if (record.relocate_preplaced_landmark)
+    out << "Printed landmark eligible for relocation\n";
   if (record.map == MapKind::outage)
     out << "Outage overlays | " << record.outage.brown << ' '
         << record.outage.dark_green << ' ' << record.outage.light_green << '\n';

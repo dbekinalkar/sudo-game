@@ -48,6 +48,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_executable(sudo_game_tests
       tests/game_test.cpp
       tests/match_test.cpp
+      tests/multiplayer_maps_test.cpp
       tests/setup_test.cpp
     )
     target_link_libraries(sudo_game_tests PRIVATE sudo_game_core Catch2::Catch2WithMain)

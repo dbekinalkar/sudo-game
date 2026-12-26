@@ -99,15 +99,15 @@ The current target is a native TUI for two to four human players using the exist
 
 ## 6. Maps and landmarks at three and four seats
 
-All six maps have two-seat implementations. Use the [map tables and diagrams](../design/game/MAPS.md) to verify the same topology and special rules with more seats.
+All six maps have two-seat implementations. Use the [map tables and diagrams](../design/game/MAPS.md) to verify the same topology and special rules with more seats. The [multiplayer map fixtures](tests/multiplayer_maps_test.cpp) cover the variants, landmark effects, and replay. The [roster and targeted battle fixtures](tests/setup_test.cpp) cover the Campus baseline.
 
-- [ ] **Campus.** Use the printed suits and ordinary links as the baseline for multi-seat placement, rule, and battles with a third faction present.
-- [ ] **Backbone.** Verify seeded variant suits and that backbones divide off-grid regions.
-- [ ] **Switchboard.** Verify backbone connections, off-grid adjacency, and Shuttle travel. Check the control requirement and the private draw for each seat whose pieces travel.
-- [ ] **Firewall.** Verify that closed links still bound off-grid regions, opening a link costs a card and scores once per turn, and Relay scoring uses the current seat's rule.
-- [ ] **Outage.** Test all eight legal overlay combinations for the 1–4-player board. Verify covered sites, open routes, off-grid boundaries, twelve suit markers, and four abandoned hosts. [Outage overlays and hosts](../design/game/MAPS.md#overlay-sites)
-- [ ] **Partition.** Verify that crossing links stay independent, the Barrier separates regions, and the Bridge does not. Check placement and movement on both sides.
-- [ ] **Landmarks.** Verify seeded setup and each owner's effects with three and four players. Cover relocation of preplaced Relay and Shuttle pieces, Hub suit and movement changes, Storage Hub choices after simultaneous losses, and explicit defender selection for Network Hub battles. [Landmark cards](../design/game/SUPPLEMENTS.md#landmarks)
+- [x] **Campus.** Use the printed suits and ordinary links as the baseline for multi-seat placement, rule, and battles with a third faction present.
+- [x] **Backbone.** Verify seeded variant suits and that backbones divide off-grid regions.
+- [x] **Switchboard.** Verify backbone connections, off-grid adjacency, and Shuttle travel. Check the control requirement and the private draw for each seat whose pieces travel.
+- [x] **Firewall.** Verify that closed links still bound off-grid regions, opening a link costs a card and scores once per turn, and Relay scoring uses the current seat's rule.
+- [x] **Outage.** Test all eight legal overlay combinations for the 1–4-player board. Verify covered sites, open routes, off-grid boundaries, twelve suit markers, and four abandoned hosts. [Outage overlays and hosts](../design/game/MAPS.md#overlay-sites)
+- [x] **Partition.** Verify that crossing links stay independent, the Barrier separates regions, and the Bridge does not. Check placement and movement on both sides.
+- [x] **Landmarks.** Verify seeded setup and each owner's effects with three and four players. Cover relocation of preplaced Relay and Shuttle pieces, Hub suit and movement changes, Storage Hub choices after simultaneous losses, and explicit defender selection for Network Hub battles. [Landmark cards](../design/game/SUPPLEMENTS.md#landmarks)
 
 ## 7. Later faction content
 

@@ -60,7 +60,8 @@ constexpr std::uint32_t monopoly_record_version = 47;
 constexpr std::uint32_t draft_record_version = 48;
 constexpr std::uint32_t faction_target_record_version = 49;
 constexpr std::uint32_t deck_target_record_version = 50;
-constexpr std::uint32_t record_version = deck_target_record_version;
+constexpr std::uint32_t landmark_relocation_record_version = 51;
+constexpr std::uint32_t record_version = landmark_relocation_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 
@@ -200,9 +201,13 @@ CommandStatus MatchSession::Frame::validate_move(Seat actor,
   if (command.count == 0 || command.count > origin.processes[player]) {
     return CommandStatus::invalid_process_count;
   }
-  if (rule == MovementRule::normal &&
-      !has_effect(actor, Effect::privilege_escalation) &&
-      !rules_at(actor, command.from) && !rules_at(actor, command.to)) {
+  const bool must_rule =
+      (command.shuttle &&
+       state.record_version >= landmark_relocation_record_version) ||
+      (rule == MovementRule::normal &&
+       !has_effect(actor, Effect::privilege_escalation));
+  if (must_rule && !rules_at(actor, command.from) &&
+      !rules_at(actor, command.to)) {
     return CommandStatus::move_requires_rule;
   }
   return CommandStatus::accepted;
@@ -1417,8 +1422,8 @@ MatchSession::MatchSession(std::uint32_t seed, MatchConfiguration configuration)
 MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
                            MatchConfiguration configuration)
     : version_(version), seed_(seed), configuration_(configuration) {
-  const auto &[mode, map, outage, advanced, deck, landmarks, factions, draft] =
-      configuration;
+  const auto &[mode, map, outage, advanced, deck, landmarks, factions, draft,
+               relocate] = configuration;
   if (factions && (mode != MatchMode::standard || roster_size(*factions) < 2))
     throw std::invalid_argument(
         "Choose two to four distinct Standard factions.");
@@ -1428,6 +1433,10 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
   if (landmarks > 2 || (landmarks && !advanced))
     throw std::invalid_argument(
         "Choose one or two landmarks in Advanced Setup.");
+  if (relocate &&
+      (!landmarks || (map != MapKind::firewall && map != MapKind::switchboard)))
+    throw std::invalid_argument(
+        "Relocation requires landmarks on Firewall or Switchboard.");
   if (advanced && mode == MatchMode::prototype)
     throw std::invalid_argument("Advanced Setup needs a faction matchup.");
   Frame initial{{}, std::mt19937{seed}, {}, {}};
@@ -1453,7 +1462,7 @@ MatchSession::MatchSession(std::uint32_t seed, std::uint32_t version,
     initial.state.starting_hands.emplace();
   initial.state.draft_configuration = draft;
   if (landmarks)
-    initial.draft_landmarks(landmarks);
+    initial.draft_landmarks(landmarks, relocate);
   if (mode != MatchMode::prototype) {
     initial.state.standard.emplace().waiting = initial.state.active;
     if (!draft) {
@@ -2360,11 +2369,11 @@ CommandStatus MatchSession::redo(Revision expected) {
 }
 
 MatchRecord MatchSession::record() const {
-  const auto &[mode, map, outage, advanced, deck, landmarks, factions, draft] =
-      configuration_;
+  const auto &[mode, map, outage, advanced, deck, landmarks, factions, draft,
+               relocate] = configuration_;
   MatchRecord result{version_,  seed_,    {},       cursor_, mode,
                      map,       outage,   advanced, deck,    revision_,
-                     landmarks, factions, draft};
+                     landmarks, factions, draft,    relocate};
   for (std::size_t index = 1; index < frames_.size(); ++index) {
     result.commands.push_back(*frames_[index].play);
   }
@@ -2422,6 +2431,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != monopoly_record_version &&
        record.version != draft_record_version &&
        record.version != faction_target_record_version &&
+       record.version != deck_target_record_version &&
        record.version != record_version) ||
       (record.factions && (record.version < roster_record_version ||
                            record.mode != MatchMode::standard ||
@@ -2458,6 +2468,11 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
             static_cast<std::size_t>(DeckKind::automation))) ||
       (record.landmarks && (record.version < landmark_record_version ||
                             !record.advanced || record.landmarks > 2)) ||
+      (record.relocate_preplaced_landmark &&
+       (record.version < landmark_relocation_record_version ||
+        !record.landmarks ||
+        (record.map != MapKind::firewall &&
+         record.map != MapKind::switchboard))) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;
   }
@@ -2465,7 +2480,8 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
                        MatchConfiguration{record.mode, record.map,
                                           record.outage, record.advanced,
                                           record.deck, record.landmarks,
-                                          record.factions, record.draft}};
+                                          record.factions, record.draft,
+                                          record.relocate_preplaced_landmark}};
   for (const auto &play : record.commands) {
     if ((card_only && std::holds_alternative<MoveProcesses>(play.command)) ||
         (pre_battle &&

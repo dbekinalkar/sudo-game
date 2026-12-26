@@ -27,7 +27,8 @@ template <typename Number> Number parse_number(std::string_view text) {
 }
 
 void usage() {
-  std::cout << "Usage (optional --record PATH, --deck, --advanced and --map "
+  std::cout << "Usage (optional --record PATH, --deck, --advanced, "
+               "--landmarks, --relocate-landmark and --map "
                "campus|backbone|switchboard|firewall|partition|outage):\n"
             << "  sudo_game [local [SEED]]\n"
             << "  sudo_game standard [SEED]\n";
@@ -61,6 +62,7 @@ int main(int argc, char **argv) {
     sudo_game::OutageLayout outage{};
     bool advanced = false;
     std::size_t landmarks = 0;
+    bool relocate_preplaced_landmark = false;
     auto deck = sudo_game::DeckKind::base;
     std::string_view record_path;
     while (argc > 1) {
@@ -100,6 +102,10 @@ int main(int argc, char **argv) {
         advanced = true;
         argv += 2;
         argc -= 2;
+      } else if (option == "--relocate-landmark") {
+        relocate_preplaced_landmark = true;
+        ++argv;
+        --argc;
       } else if (option == "--advanced") {
         advanced = true;
         ++argv;
@@ -135,8 +141,10 @@ int main(int argc, char **argv) {
       scenario = sudo_game::MatchMode::microsoft_worm;
     else if (mode == "virus" || mode == "serve-virus" || mode == "tui-virus")
       scenario = sudo_game::MatchMode::microsoft_virus;
-    sudo_game::MatchConfiguration configuration{scenario, map,  outage,
-                                                advanced, deck, landmarks};
+    sudo_game::MatchConfiguration configuration{
+        scenario, map,  outage,
+        advanced, deck, landmarks,
+        {},       {},   relocate_preplaced_landmark};
     const bool interactive_setup = mode == "setup" || mode == "serve-setup";
     const bool terminal_mode = mode == "setup" || mode == "tui" ||
                                mode == "tui-gnu" || mode == "tui-worm" ||

@@ -1,13 +1,7 @@
 // Short non-musical cues. The same synthesized buffers are used for the
 // browser and the level test. At most one buffer can play at a time.
-export const cueRate = 48000;
-export const cueRms = 10 ** (-24 / 20);
-const cueShapes = {
-  response: [0.19, 0.24, [0, 0.085]],
-  move: [0.16, 0.1, [0]],
-  battle: [0.25, 0.46, [0, 0.052, 0.115]],
-  victory: [0.38, 0.16, [0, 0.09, 0.2]],
-};
+import { cues, cuePeak, cueRate, cueRms } from "./assets/sound.mjs";
+export { cueRate, cueRms } from "./assets/sound.mjs";
 
 export function cueLevel(samples) {
   const peak = samples.reduce((p, sample) => Math.max(p, Math.abs(sample)), 0);
@@ -19,7 +13,7 @@ export function cueLevel(samples) {
 }
 
 export function createCue(name) {
-  const [seconds, brightness, onsets] = cueShapes[name];
+  const { seconds, brightness, onsets } = cues[name];
   const samples = new Float32Array(Math.ceil(seconds * cueRate));
   let seed = 827,
     filtered = 0;
@@ -36,11 +30,11 @@ export function createCue(name) {
     samples[i] = filtered * envelope * Math.min(1, (seconds - time) / 0.012);
   }
   const { rms, peak } = cueLevel(samples);
-  const gain = Math.min(cueRms / rms, 10 ** (-6 / 20) / peak);
+  const gain = Math.min(cueRms / rms, cuePeak / peak);
   return samples.map((sample) => sample * gain);
 }
 
-export const cueNames = Object.keys(cueShapes);
+export const cueNames = Object.keys(cues);
 
 export function soundMixer() {
   let audio,

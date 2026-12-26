@@ -1,0 +1,44 @@
+:root {
+  --faction-microsoft: #80e0d4;
+  --faction-ibm: #c0ccff;
+  --faction-gnu: #f9da86;
+  --faction-worm: #c9ee95;
+  --faction-virus: #f3b5ff;
+  --suit-compute: #ff989f;
+  --suit-storage: #ffb989;
+  --suit-network: #fce082;
+  --suit-root: #9ec9ff;
+  --suit-orbital: #d9b7ff;
+  --target-color: #ffdc67;
+}
+
+.faction-microsoft {
+  color: var(--faction-microsoft);
+}
+.faction-ibm {
+  color: var(--faction-ibm);
+}
+.faction-gnu {
+  color: var(--faction-gnu);
+}
+.faction-worm {
+  color: var(--faction-worm);
+}
+.faction-virus {
+  color: var(--faction-virus);
+}
+.suit-compute {
+  --suit: var(--suit-compute);
+}
+.suit-storage {
+  --suit: var(--suit-storage);
+}
+.suit-network {
+  --suit: var(--suit-network);
+}
+.suit-root {
+  --suit: var(--suit-root);
+}
+.suit-orbital {
+  --suit: var(--suit-orbital);
+}

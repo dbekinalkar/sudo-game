@@ -79,6 +79,12 @@ private:
 std::optional<IbmOperator> parse_operator(std::string_view name);
 std::string_view operator_name(IbmOperator system_operator);
 std::string_view job_name(JobColumn job);
+inline constexpr std::size_t microsoft_service_track_size = 6;
+
+constexpr std::size_t microsoft_extra_draws(std::size_t deployed) {
+  return (deployed >= 3) + (deployed >= 5);
+}
+
 struct MicrosoftBuildQuote {
   std::size_t licenses;
   std::size_t points;

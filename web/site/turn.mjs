@@ -256,80 +256,56 @@ const operators = {
 
 let helpId = 0;
 
-export function info(title, description, popup = false) {
+export function info(title, description) {
   if (!description) return null;
-  if (popup) {
-    const id = "term-help-" + ++helpId;
-    const trigger = h(
-      "button",
-      {
-        type: "button",
-        class: "term-help-trigger",
-        "aria-label": "Info: " + title,
-        "data-help": title,
-        popovertarget: id,
-      },
-      "i",
-    );
-    return h(
-      "span",
-      { class: "term-help" },
-      trigger,
-      h(
-        "section",
-        {
-          id,
-          class: "term-popover",
-          popover: "auto",
-          onbeforetoggle: (event) => {
-            if (event.newState !== "open") return;
-            const bounds = trigger.getBoundingClientRect();
-            const dock = trigger.closest(".map-dock")?.getBoundingClientRect();
-            if (dock?.left >= 268) {
-              event.currentTarget.style.left = dock.left - 260 + "px";
-              event.currentTarget.style.top =
-                Math.max(12, Math.min(bounds.top - 8, innerHeight - 176)) +
-                "px";
-              event.currentTarget.style.bottom = "auto";
-              return;
-            }
-            const left = Math.max(
-              12,
-              Math.min(bounds.right - 248, innerWidth - 260),
-            );
-            const below = innerHeight - bounds.bottom;
-            event.currentTarget.style.left = left + "px";
-            event.currentTarget.style.top =
-              below >= 144 ? bounds.bottom + 8 + "px" : "auto";
-            event.currentTarget.style.bottom =
-              below < 144 ? innerHeight - bounds.top + 8 + "px" : "auto";
-          },
-        },
-        h("strong", {}, title),
-        h("p", {}, description),
-      ),
-    );
-  }
-  return h(
-    "details",
+  const id = "term-help-" + ++helpId;
+  const trigger = h(
+    "button",
     {
-      class: "inline-help",
-      onkeydown: (event) => {
-        if (event.key !== "Escape" || !event.currentTarget.open) return;
-        event.preventDefault();
-        event.currentTarget.open = false;
-        event.currentTarget.querySelector("summary").focus();
-      },
+      type: "button",
+      class: "term-help-trigger",
+      "aria-label": "Info: " + title,
+      "data-help": title,
+      popovertarget: id,
     },
+    "i",
+  );
+  return h(
+    "span",
+    { class: "term-help" },
+    trigger,
     h(
-      "summary",
+      "section",
       {
-        "aria-label": "Info: " + title,
-        "data-help": title,
+        id,
+        class: "term-popover",
+        popover: "auto",
+        "aria-label": title,
+        ontoggle: (event) => {
+          if (event.newState !== "open") return;
+          const popup = event.currentTarget;
+          const anchor = trigger.getBoundingClientRect();
+          const { width, height } = popup.getBoundingClientRect();
+          const left =
+            anchor.left >= width + 20
+              ? anchor.left - width - 8
+              : anchor.right + 8;
+          popup.style.left =
+            Math.max(12, Math.min(left, innerWidth - width - 12)) + "px";
+          popup.style.top =
+            Math.max(12, Math.min(anchor.top, innerHeight - height - 12)) +
+            "px";
+        },
+        onkeydown: (event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.currentTarget.hidePopover();
+          trigger.focus({ preventScroll: true });
+        },
       },
-      "i",
+      h("strong", {}, title),
+      typeof description === "string" ? h("p", {}, description) : description,
     ),
-    h("p", {}, description),
   );
 }
 
@@ -367,6 +343,13 @@ export function operatorCards(view, options, choose) {
       ),
     ),
   );
+}
+
+export function currentStep(view) {
+  const faction = view.players[view.active - 1].faction;
+  return plans[faction]?.[phases.indexOf(view.phase)]?.find(
+    ([step]) => step === view.step,
+  )?.[1];
 }
 
 export function turnSheet(view) {

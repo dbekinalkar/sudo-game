@@ -1,14 +1,7 @@
+import { suitClass, suitIcons } from "./assets/icons.mjs";
+export { suitClass, suitIcons } from "./assets/icons.mjs";
 import { catalog } from "./cards.mjs";
 import { element as h, panel } from "./ui.mjs";
-
-export const suitIcons = {
-  Compute: "▣",
-  Storage: "▤",
-  Network: "⌁",
-  Root: "◆",
-  Orbital: "◉",
-};
-export const suitClass = (suit) => "suit-" + (suit ?? "").toLowerCase();
 
 export const rules = {
   Move: "Move processes along a legal route. Normally you must rule the origin or destination.",
@@ -191,18 +184,41 @@ export function suitBadge(suit) {
   );
 }
 
+function compileCost(cost) {
+  if (cost === "—") return "Not applicable";
+  if (cost === "0" || cost?.toLowerCase() === "free") return "Free";
+  return (
+    cost?.split(" + ").map((part) => {
+      const [suit] = part.split(" ");
+      return h(
+        "span",
+        { class: suitClass(suit) },
+        h("span", { "aria-hidden": "true" }, suitIcons[suit] ?? "◇"),
+        " " + part,
+      );
+    }) ?? "Unknown"
+  );
+}
+
 export function cardTile(card, action) {
   const rule = cardRule(card);
   return h(
     "article",
-    { class: "card-tile " + suitClass(card.suit) },
+    {
+      class: "card-tile " + suitClass(card.suit),
+      "data-card": card.id,
+      tabindex: -1,
+    },
     suitBadge(card.suit),
     h("h3", {}, card.name),
     rule
       ? h(
-          "p",
-          { class: "muted" },
-          `${rule.type} · ${rule.cost === "—" ? "No compile cost" : "Compile " + rule.cost}`,
+          "dl",
+          { class: "card-facts" },
+          h("dt", {}, "Type"),
+          h("dd", {}, rule.type),
+          h("dt", {}, "Compile cost"),
+          h("dd", { class: "compile-cost" }, compileCost(rule.cost)),
         )
       : null,
     h(

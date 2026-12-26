@@ -39,13 +39,15 @@ placement_plan(const CampusBoard &board, ServiceType service,
 
 std::optional<MicrosoftBuildQuote>
 microsoft_build_quote(ServiceType service, std::size_t remaining) {
-  constexpr std::array<std::size_t, 6> costs{0, 1, 2, 3, 3, 4};
-  constexpr std::array<std::array<std::size_t, 6>, 4> points{{
-      {0, 2, 2, 3, 4, 5},
-      {},
-      {0, 1, 2, 3, 4, 5},
-      {0, 1, 2, 3, 3, 4},
-  }};
+  constexpr std::array<std::size_t, microsoft_service_track_size> costs{
+      0, 1, 2, 3, 3, 4};
+  constexpr std::array<std::array<std::size_t, microsoft_service_track_size>, 4>
+      points{{
+          {0, 2, 2, 3, 4, 5},
+          {},
+          {0, 1, 2, 3, 4, 5},
+          {0, 1, 2, 3, 3, 4},
+      }};
   const auto type = static_cast<std::size_t>(service);
   if (type >= points.size() || service == ServiceType::mainframe ||
       remaining == 0 || remaining > costs.size())

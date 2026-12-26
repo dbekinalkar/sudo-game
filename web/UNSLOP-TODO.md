@@ -28,3 +28,7 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 
 - [ ] **A background seat can stall the checkpoint runner.** Campus, Base, Standard, turn 14, IBM seat 2, revision 123. Expected the runner to continue when **Run IBM job** offered a blocked Recruit job and its explicit SYSTEM ABEND choice. The runner timed out waiting for the option. Replaying the same saved game position in Chromium rendered the enabled option and the Worker returned the legal choice. The wait used animation frames, which Chromium can suspend for background pages. Poll the DOM on a timer so the wait can advance for an inactive seat.
 - [ ] **The timer-only audit still stalled in another room.** Campus, Base, Standard, turn 1, IBM seat 2, revision 7, third choice checkpoint. The runner waited for revision 8, while Worker logs showed the room never received an action submission. The earlier animation-frame explanation was inconclusive. Keep waiting for the draft options or a new revision, and exercise the existing keyboard activation for action buttons as well as pointer activation for navigation.
+
+## Reconnect layout
+
+- [ ] **Connection status pushes the bottom of the rail off-screen.** Campus, Base, Standard, setup revision 0 at 1280×800, Microsoft seat 1 observing IBM placement. A temporary connection interruption appeared above the match shell, and the rail extended below the desktop viewport. Expected the status to remain legible while the match shell stays the same size.

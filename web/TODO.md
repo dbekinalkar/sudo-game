@@ -214,9 +214,9 @@ Polish checklist informed by [unslop by Damir Sokolovsky](https://heydamir.desig
 
 ## 5.21. Repeat the four-player unslop loop
 
-- [ ] Verify the new controls at supported desktop sizes, including keyboard play, reconnect, and observer views.
-- [ ] Start a fresh game in four independent guest browsers and use the unslop skill at each button press and visible game update. Play through a win or the end of turn 20.
-- [ ] Commit findings in `web/UNSLOP-TODO.md` before fixing them. Verify and commit each fix, then repeat from a fresh lobby. Close the milestone after a full run flags no remaining issues.
+- [x] Verify the new controls at supported desktop sizes, including keyboard play, reconnect, and observer views.
+- [x] Start a fresh game in four independent guest browsers and use the unslop skill at each button press and visible game update. Play through a win or the end of turn 20.
+- [x] Commit findings in `web/UNSLOP-TODO.md` before fixing them. Verify and commit each fix, then repeat from a fresh lobby. Close the milestone after a full run flags no remaining issues.
 
 ## 6. Release hosted guest play
 

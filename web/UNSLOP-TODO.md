@@ -60,3 +60,11 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 
 - [x] **Phase words in static Info content miss their accent.** At 1280×800 in the seeded Campus/Base Microsoft Build replay, open Build Server Info. The rail highlights **Run**, but the same word in the popover opens in body text. Render static descriptions before the shared faction and phase text pass so the first frame uses the same vocabulary.
 - **Retest** The first-frame Build popup check passed at 1280×800. The browser fixture and rendered screenshot both showed the Run accent inside Build Server help.
+
+
+### Four-player rerun
+
+- **Setup** Campus, Base deck, Standard placement. Microsoft, IBM, GNU, and Virus played in four independent local Worker guest sessions at 1280×800, 1366×768, and 1440×920.
+- **First pass** Reached the end of turn 20 with 481 button activations and 9,302 screen observations. The automated checks were clean. The visual Build replay found the missing phase accent recorded above.
+- **Final pass** Started a fresh room after the popup fix. Reached the end of turn 20 with 472 button activations, 9,250 screen observations, no reconnects, and no issues flagged. The run included all match tabs and both opening and dismissing clearing Info from the map.
+- **Verification** The six-map desktop matrix, seeded faction scenarios, four-guest reconnect check, WASM parity tests, and all 108 native tests passed.

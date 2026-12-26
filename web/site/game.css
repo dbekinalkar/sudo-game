@@ -248,7 +248,16 @@ body:has(.match-app) .masthead {
   border-bottom: 1px solid #343837;
 }
 body:has(.match-app) .status {
+  position: fixed;
+  z-index: 15;
+  inset: auto 12px 12px auto;
+  max-width: min(360px, calc(100vw - 48px));
+  padding: 8px 12px;
+  border: 1px solid #866e49;
+  border-radius: 4px;
+  background: #2d2921;
   color: #ffcb8d;
+  pointer-events: none;
 }
 .match-app {
   max-width: 96rem;

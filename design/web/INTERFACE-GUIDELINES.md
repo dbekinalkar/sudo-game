@@ -30,7 +30,7 @@ Sound is another way to notice the same result. Use short, distinct cues with co
 
 ## Keep public and private information distinct
 
-Give public player boards their own view, including deployed pieces, visible abilities, public tracks, and hand counts. Keep the player's hand, private choices, and filtered log seat-scoped. Waiting states and visual effects must preserve the ambiguity of mandatory responses. Bystanders see who must act and where, with the same presentation whether the responder has an eligible Interrupt or only Pass.
+Keep deployed pieces on the board. Give public information its own view for hand counts, visible abilities, faction tracks, and the module market. Keep the player's hand, private choices, and filtered log seat-scoped. Waiting states and visual effects must preserve the ambiguity of mandatory responses. Bystanders see who must act and where, with the same presentation whether the responder has an eligible Interrupt or only Pass.
 
 ## Review with an unfamiliar player
 

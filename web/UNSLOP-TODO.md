@@ -21,4 +21,5 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 
 ## Service-track follow-up
 
-- [ ] **A rebuilt service slot reads “Setup.”** Campus, Base, Standard, seed 5. Virus replaces Microsoft’s Build Server in A2 on turn 6. The first Build Server slot becomes available again with a 0 VP placement reward. Label it with its actual reward so it reads as a slot that can be rebuilt during normal play.
+- [x] **A rebuilt service slot reads “Setup.”** Campus, Base, Standard, seed 5. Virus replaces Microsoft’s Build Server in A2 on turn 6. The first Build Server slot becomes available again with a 0 VP placement reward. Label it with its actual reward so it reads as a slot that can be rebuilt during normal play.
+- **Retest** The seed 5 browser replay shows the first Build Server slot as available with +0 VP in Virus’s public view after the replacement. Both WASM seats agree about the slot. A separate seed 28 replay checks Compiler stock, depletion, transfer to Worm inventory, and the public module table after reload.

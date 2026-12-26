@@ -1092,6 +1092,50 @@ async function handExtremes() {
   }
 }
 
+async function serviceTrackLoss() {
+  assert.deepEqual(
+    call("create", 5, "campus", "base", 2, "standard", "microsoft virus", 0),
+    {},
+  );
+  const turns = [
+    [1, "setup-microsoft A1 A1 A2 B1"],
+    [2, "setup-virus D3 Storage"],
+    [1, "end|end|end"],
+    [2, "end|store 9|end|end|end"],
+    [1, "end|end|end"],
+    [2, "end|store 9|end|end|end"],
+    [1, "end|end|discard 15|end"],
+  ];
+  const play = (seat, action) =>
+    assert.deepEqual(
+      call("action", seat, call("view", seat).revision, action),
+      {},
+    );
+  for (const [seat, actions] of turns)
+    for (const action of actions.split("|")) play(seat, action);
+  assert.equal(call("view", 1).microsoftTracks.server[0].placed, true);
+  play(2, "replace A2 1");
+  const lost = call("view", 1).microsoftTracks.server[0];
+  assert.deepEqual(lost, { placed: false, points: 0, draws: 0 });
+  assert.deepEqual(call("view", 2).microsoftTracks.server[0], lost);
+
+  const context = await browser.newContext();
+  try {
+    const page = await attach(context, 2);
+    await page.getByRole("tab", { name: "Players" }).click();
+    const server = page
+      .locator(".service-track")
+      .filter({ hasText: "Build Server" });
+    assert.equal(await server.locator(".service-placed").count(), 0);
+    assert.match(
+      await server.locator("li").first().innerText(),
+      /Available.*\+0 VP/s,
+    );
+  } finally {
+    await context.close();
+  }
+}
+
 async function moduleOwnership() {
   assert.deepEqual(
     call("create", 28, "campus", "base", 2, "standard", "microsoft worm", 0),
@@ -1243,6 +1287,7 @@ try {
     await matchInformation();
     await handExtremes();
     await moduleOwnership();
+    await serviceTrackLoss();
     await denseMaps();
     await boardMarch();
     await feedbackControls();

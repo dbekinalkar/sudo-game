@@ -1203,19 +1203,7 @@ export function createMatchScreen(root, submit, requestChoices) {
                 simple.has(command) &&
                 (command !== "end" || view.phase !== "Run" || localCompile)
               ) {
-                void requestChoices({
-                  revision: view.revision,
-                  command,
-                  prefix: [],
-                })
-                  .then((result) => {
-                    if (result.revision === view.revision && result.complete)
-                      void play(command);
-                  })
-                  .catch((error) => {
-                    notice = error.message;
-                    render();
-                  });
+                void play(command);
               } else void open(command);
             },
             {

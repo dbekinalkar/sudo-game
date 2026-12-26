@@ -708,7 +708,13 @@ async function reconnectBattle() {
     await observer
       .locator(`[data-revision="${call("view", 4).revision}"]`)
       .waitFor();
+    const passRequests = [];
+    ibm.on("request", (request) => {
+      if (request.postDataJSON()?.command === "pass")
+        passRequests.push(new URL(request.url()).pathname.split("/").at(-1));
+    });
     await accept(ibm, () => open(ibm, "pass"));
+    assert.deepEqual(passRequests, ["action"]);
     for (const page of [ibm, observer]) {
       await page.waitForFunction(() =>
         window.testMotion.includes("result-dice"),

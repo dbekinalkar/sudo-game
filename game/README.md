@@ -128,6 +128,14 @@ Choose `factions swarm aws` in the interactive lobby. Place the Orchestrator and
 
 Use `swarm compile keep|score CARD_ID NODE ...` to choose what happens to a compiled module. In Command, use `swarm build CARD_ID NODE`, `move`, or `swarm battle NODE [DEFENDER_SEAT]`. Use `swarm loot NODE [DEFENDER_SEAT]` when the defender has a compiled module, then `swarm take MODULE_INDEX` if you rule the site after battle. During Advance, `swarm advance NODE COUNT` moves the Orchestrator and the named number of ordinary processes. In Sync, use `swarm overload CARD_ID NODE` before ending the phase.
 
+### Scale AI playtest
+
+Choose `factions scale aws` in the interactive lobby and use `setup-scale HOME EDGE_NODE`. Use `view` to see Workflow columns, Starter Tasks, Sample IDs, Labeling Centers, and Training Sets. Sample types are visible from setup. Values appear when a sample is extracted or returned face up.
+
+In Init, use `scale deploy NODE CENTER front|back`, `scale pack CENTER`, and `scale recruit NODE CARD_ID` in their respective steps. Enter `end` to advance between steps and Workflow columns. Workflow actions use the task's current index. For example, `scale extract 1 A2 4` resolves any required battle before extracting sample 4. Use `scale move TASK FROM TO COUNT [SAMPLE ...]` to carry samples, or `scale curate TASK NODE SAMPLE ...` to score matching samples.
+
+Use `scale schedule CARD_ID COLUMN ...` to add cards or `scale shift FROM_COLUMN TASK TO_COLUMN` to move one card during Sync. The column names are `move`, `extract`, and `curate`. When an enemy removes a sample, use `scale bounty REGION` to return it off-grid.
+
 ### Maps
 
 Campus is the default. Prefix the play or server mode with `--map backbone` to use Backbone, for example `sudo_game --map backbone tui 42`. Enter numbered nodes on Backbone, such as `setup-microsoft 1 5 1 10` and `setup-ibm 3 compiler`. The seed fixes the four markers of each suit and the match record stores the map choice. Switchboard has a Shuttle. Use `shuttle FROM TO COUNT` to carry it on a move. On Firewall, use `open-link FROM TO CARD_ID` once during Run and score at Sync when you rule Relay. Partition keeps its Barrier and Bridge as separate movement links. For Outage, optionally select covered sites with `--map outage --outage 10 6 12`. The three choices are `10|11`, `6|8`, and `12|13`.

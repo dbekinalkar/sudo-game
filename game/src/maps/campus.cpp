@@ -622,17 +622,20 @@ bool BoardMap::movement_link(NodeId from, NodeId to) const {
 }
 
 std::string_view landmark_name(LandmarkKind kind) {
-  constexpr std::array<std::string_view, 9> names{
+  constexpr std::array<std::string_view, 10> names{
       "Relay Tower",   "Shuttle",       "Compute Hub",
       "Storage Hub",   "Network Hub",   "Black Market",
       "Backup Server", "Build Cluster", "Peering Hub"};
   return names.at(static_cast<std::size_t>(kind));
 }
 
+std::size_t BoardMap::region_count() const {
+  return kind == MapKind::outage ? outage_regions.size()
+                                 : boundaries(kind).size();
+}
+
 std::optional<RegionId> BoardMap::find_region(std::string_view name) const {
-  const auto count =
-      kind == MapKind::outage ? outage_regions.size() : boundaries(kind).size();
-  const auto names = std::span(region_names).first(count);
+  const auto names = std::span(region_names).first(region_count());
   const auto found = std::ranges::find(names, name);
   return found == names.end()
              ? std::nullopt
@@ -779,10 +782,11 @@ bool campus_link_is_open(NodeId from, NodeId to) {
 }
 
 std::string_view service_name(ServiceType type) {
-  constexpr std::array<std::string_view, 9> names{
+  constexpr std::array<std::string_view, 10> names{
       "Build Server",      "Mainframe",      "License Generator",
       "Deployment Server", "Distribution",   "Infected Host",
-      "Data Center",       "Billing Center", "GPU Cluster"};
+      "Data Center",       "Billing Center", "GPU Cluster",
+      "Labeling Center"};
   return names.at(static_cast<std::size_t>(type));
 }
 

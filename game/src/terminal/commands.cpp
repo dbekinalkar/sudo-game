@@ -60,6 +60,8 @@ std::string available_commands(const PlayerView &view) {
                       " REGION");
     case Faction::virus:
       return only(seat, "setup-virus NODE Compute|Storage|Network");
+    case Faction::scale:
+      return only(seat, "setup-scale HOME EDGE_NODE");
     case Faction::swarm:
       return only(seat, "setup-swarm NODE");
     case Faction::botnet:
@@ -80,6 +82,8 @@ std::string available_commands(const PlayerView &view) {
                ? "Waiting for the remaining seats to select starting hands."
                : "keep CARD_ID CARD_ID CARD_ID";
   }
+  if (view.scale && view.scale->bounty_responder)
+    return only(*view.scale->bounty_responder, "Bounty | scale bounty REGION");
   if (view.swarm_fault_responder)
     return only(*view.swarm_fault_responder,
                 "Fault Tolerance | swarm fault [NODE ...]");
@@ -230,6 +234,38 @@ std::string available_commands(const PlayerView &view) {
       prompt +=
           "  |  buy-att lease (" + std::to_string(carrier.prices[2]) + ")";
     return prompt + "  |  end to continue Init";
+  }
+  if (faction == Faction::scale && view.scale) {
+    const auto &scale = *view.scale;
+    if (view.turn->phase == Phase::init) {
+      switch (scale.init) {
+      case ScaleInitStep::deploy:
+        return "scale deploy NODE CENTER front|back  |  end to begin Pack";
+      case ScaleInitStep::pack:
+        return "scale pack CENTER  |  end to begin Recruit";
+      case ScaleInitStep::recruit:
+        return "scale recruit NODE CARD_ID  |  end to begin Run";
+      }
+    }
+    if (view.turn->phase == Phase::sync) {
+      if (scale.sync_drew)
+        return view.hand.size() > 5 ? "discard CARD_ID" : "end";
+      return scale.scheduled
+                 ? "end to draw"
+                 : "scale schedule CARD_ID move|extract|curate ...  |  "
+                   "scale shift FROM_COLUMN TASK_INDEX TO_COLUMN  |  end";
+    }
+    if (!scale.workflow_column)
+      return "compile CARD_ID NODE ...  |  end to begin Workflow";
+    switch (*scale.workflow_column) {
+    case ScaleColumn::move:
+      return "scale move TASK FROM TO COUNT [SAMPLE ...]  |  end";
+    case ScaleColumn::extract:
+      return "scale extract TASK NODE [SAMPLE|- [DEFENDER_SEAT]]  |  end";
+    case ScaleColumn::curate:
+      return "scale move TASK FROM TO COUNT [SAMPLE ...]  |  scale curate TASK "
+             "NODE SAMPLE ...  |  end";
+    }
   }
   if (faction == Faction::swarm && view.swarm) {
     const auto &swarm = *view.swarm;

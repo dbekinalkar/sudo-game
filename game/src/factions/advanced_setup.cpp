@@ -241,6 +241,36 @@ bool StandardSetup::apply_advanced(Seat actor, const SetupCommand &command,
     homelands.push_back(choice->home);
     return true;
   }
+  if (const auto *choice = std::get_if<ScaleSetup>(&command)) {
+    if (faction != Faction::scale || scale)
+      return false;
+    const auto available = [&](NodeId node) {
+      return map.edge(node) &&
+             std::ranges::find(homelands, node) == homelands.end();
+    };
+    candidates.clear();
+    for (const auto &node : map.nodes)
+      if (available(node.id) &&
+          std::ranges::any_of(map.nodes, [&](const auto &other) {
+            return available(other.id) && map.link_is_open(node.id, other.id);
+          }))
+        candidates.push_back(node.id);
+    const auto allowed = preferred_homelands(map, candidates, homelands, 2);
+    if (std::ranges::find(allowed, choice->home) == allowed.end())
+      return false;
+    candidates.clear();
+    for (const auto &node : map.nodes)
+      if (available(node.id) && map.link_is_open(choice->home, node.id))
+        candidates.push_back(node.id);
+    const auto second = preferred_homelands(map, candidates, homelands, 2);
+    if (std::ranges::find(second, choice->site) == second.end())
+      return false;
+    board[node_index(choice->home)].processes[seat] = 4;
+    board[node_index(choice->site)].processes[seat] = 4;
+    homelands.insert(homelands.end(), {choice->home, choice->site});
+    scale = *choice;
+    return true;
+  }
   if (const auto *choice = std::get_if<SwarmSetup>(&command)) {
     if (faction != Faction::swarm || swarm_home)
       return false;

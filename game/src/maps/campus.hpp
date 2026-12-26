@@ -59,7 +59,8 @@ enum class ServiceType {
   infected_host,
   data_center,
   billing_center,
-  gpu_cluster
+  gpu_cluster,
+  labeling_center
 };
 
 struct Service {
@@ -131,6 +132,7 @@ struct BoardMap {
   bool matches(NodeId id, std::string_view suit) const;
   bool movement_link(NodeId from, NodeId to) const;
   bool edge(NodeId id) const;
+  std::size_t region_count() const;
   std::optional<RegionId> find_region(std::string_view name) const;
   std::string_view location_name(CampusLocation location) const;
   bool adjacent(CampusLocation from, CampusLocation to) const;

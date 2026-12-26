@@ -100,15 +100,16 @@ FactionRoster legacy_roster(MatchMode mode) {
 }
 
 std::string_view faction_name(Faction faction) {
-  constexpr std::array names{"Microsoft", "IBM",  "GNU",    "Worm",    "Virus",
-                             "AWS",       "AT&T", "Botnet", "AI Swarm"};
+  constexpr std::array names{"Microsoft", "IBM",     "GNU",  "Worm",
+                             "Virus",     "AWS",     "AT&T", "Botnet",
+                             "AI Swarm",  "Scale AI"};
   return names.at(static_cast<std::size_t>(faction));
 }
 
 std::optional<Faction> parse_faction(std::string_view name) {
-  constexpr std::array<std::string_view, 9> names{
-      "microsoft", "ibm", "gnu",    "worm", "virus",
-      "aws",       "att", "botnet", "swarm"};
+  constexpr std::array<std::string_view, 10> names{
+      "microsoft", "ibm", "gnu",    "worm",  "virus",
+      "aws",       "att", "botnet", "swarm", "scale"};
   const auto found = std::ranges::find(names, name);
   if (found == names.end())
     return std::nullopt;
@@ -116,7 +117,7 @@ std::optional<Faction> parse_faction(std::string_view name) {
 }
 
 std::size_t faction_reach(Faction faction) {
-  constexpr std::array<std::size_t, 9> reach{10, 7, 3, 5, 2, 8, 5, 3, 9};
+  constexpr std::array<std::size_t, 10> reach{10, 7, 3, 5, 2, 8, 5, 3, 9, 8};
   return reach.at(static_cast<std::size_t>(faction));
 }
 
@@ -126,7 +127,8 @@ std::optional<Faction> StandardSetup::faction_for(Seat seat) const {
 
 bool militant_faction(Faction faction) {
   return faction == Faction::microsoft || faction == Faction::ibm ||
-         faction == Faction::aws || faction == Faction::swarm;
+         faction == Faction::aws || faction == Faction::swarm ||
+         faction == Faction::scale;
 }
 
 std::optional<Seat> StandardSetup::seat_for(Faction faction) const {
@@ -143,10 +145,13 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
     return false;
   const auto faction = faction_for(actor);
   const auto player = seat_index(actor);
-  std::array homes{
-      microsoft ? std::optional{microsoft->headquarters} : std::nullopt,
-      ibm ? std::optional{ibm->home} : std::nullopt,
-      virus ? std::optional{virus->home} : std::nullopt, aws_home, swarm_home};
+  std::array homes{microsoft ? std::optional{microsoft->headquarters}
+                             : std::nullopt,
+                   ibm ? std::optional{ibm->home} : std::nullopt,
+                   virus ? std::optional{virus->home} : std::nullopt,
+                   aws_home,
+                   swarm_home,
+                   scale ? std::optional{scale->home} : std::nullopt};
   const auto open_corner = [&](NodeId node) {
     return map.opposite_corner(node).has_value() &&
            std::ranges::find(homes, node) == homes.end();
@@ -242,6 +247,15 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
         candidate[node_index(node.id)].processes[player] = 2;
     }
     aws_home = choice->home;
+  } else if (const auto *choice = std::get_if<ScaleSetup>(&command)) {
+    if (faction != Faction::scale || scale || !preferred_corner(choice->home) ||
+        !map.edge(choice->site) ||
+        !map.link_is_open(choice->home, choice->site) ||
+        (microsoft && microsoft->headquarters == choice->site))
+      return false;
+    candidate[node_index(choice->home)].processes[player] = 4;
+    candidate[node_index(choice->site)].processes[player] = 4;
+    scale = *choice;
   } else if (const auto *choice = std::get_if<SwarmSetup>(&command)) {
     if (faction != Faction::swarm || swarm_home ||
         !preferred_corner(choice->home) ||
@@ -272,7 +286,8 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
            (assigned == Faction::aws && aws_home) ||
            (assigned == Faction::att && att) ||
            (assigned == Faction::botnet && botnet) ||
-           (assigned == Faction::swarm && swarm_home);
+           (assigned == Faction::swarm && swarm_home) ||
+           (assigned == Faction::scale && scale);
   };
   waiting = std::ranges::all_of(order.participating(), ready)
                 ? std::nullopt
@@ -306,9 +321,11 @@ std::size_t process_reserve(const CampusBoard &board, Seat seat,
                             Faction faction) {
   const auto index = seat_index(seat);
   std::size_t reserve =
-      faction == Faction::microsoft                             ? 25
-      : (faction == Faction::att || faction == Faction::botnet) ? 15
-                                                                : 20;
+      faction == Faction::microsoft ? 25
+      : (faction == Faction::att || faction == Faction::botnet ||
+         faction == Faction::scale)
+          ? 15
+          : 20;
   for (const auto &node : board)
     reserve -= node.processes[index];
   return reserve;

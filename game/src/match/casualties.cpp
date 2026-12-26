@@ -10,7 +10,8 @@ std::vector<Casualty> targets(const NodeState &node, NodeId id, Seat victim,
                               const StandardSetup &standard,
                               bool adoption = false,
                               const AwsView *aws = nullptr,
-                              const AttState *att = nullptr) {
+                              const AttState *att = nullptr,
+                              const BotnetState *botnet = nullptr) {
   std::vector<Casualty> options;
   for (std::size_t index = 0; index < node.slots.size(); ++index) {
     const auto *service = std::get_if<Service>(&node.slots[index]);
@@ -31,6 +32,9 @@ std::vector<Casualty> targets(const NodeState &node, NodeId id, Seat victim,
   else if (att && standard.faction_for(victim) == Faction::att &&
            att->exchanges[node_index(id)])
     options.push_back(Casualty::exchange);
+  else if (botnet && standard.faction_for(victim) == Faction::botnet &&
+           botnet->payloads[node_index(id)])
+    options.push_back(Casualty::payload);
   return options;
 }
 
@@ -43,6 +47,7 @@ struct DamageLosses {
   std::size_t infected_hosts = 0;
   bool aws_service = false;
   bool exchange = false;
+  bool payload = false;
 };
 
 DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
@@ -65,6 +70,10 @@ DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
       break;
     case Casualty::adoption:
       losses.adoption = true;
+      ++losses.tokens;
+      break;
+    case Casualty::payload:
+      losses.payload = true;
       ++losses.tokens;
       break;
     case Casualty::exchange:
@@ -110,7 +119,8 @@ CommandStatus MatchSession::Frame::terminate_worm(const WormTerminate &command,
   auto choices = targets(
       node, *id, *victim, *state.standard,
       state.gnu_copyleft && state.gnu && state.gnu->adopted[index],
-      state.aws ? &*state.aws : nullptr, state.att ? &*state.att : nullptr);
+      state.aws ? &*state.aws : nullptr, state.att ? &*state.att : nullptr,
+      state.botnet ? &*state.botnet : nullptr);
   if (node.processes[seat_index(*victim)]) {
     if (command.target)
       return CommandStatus::invalid_worm_action;
@@ -131,6 +141,8 @@ CommandStatus MatchSession::Frame::terminate_worm(const WormTerminate &command,
     begin_aws_outage();
   if (loss.exchange)
     lose_att_exchange(*id);
+  if (loss.payload)
+    remove_botnet_payload(*id);
   if (loss.adoption) {
     state.gnu->adopted[index] = false;
     state.gnu->activated[index] = false;
@@ -156,7 +168,8 @@ CommandStatus MatchSession::Frame::virus_replace(const VirusReplace &command) {
   auto &virus = *state.virus;
   const auto index = node_index(command.node);
   const auto cost = virus.exposed ? 2U : 3U;
-  if (index >= state.board.size() || !can_place_outside_hq(command.node) ||
+  const auto virus_seat = state.standard->seat_for(Faction::virus).value();
+  if (index >= state.board.size() || !can_place_at(virus_seat, command.node) ||
       state.map.node(command.node).suit != virus_suit_name(virus.target) ||
       virus.samples < cost ||
       command.slot >= state.map.node(command.node).expansion_slots)
@@ -164,7 +177,6 @@ CommandStatus MatchSession::Frame::virus_replace(const VirusReplace &command) {
   auto &node = state.board[index];
   auto &slot = node.slots[command.slot];
   const auto *service = std::get_if<Service>(&slot);
-  const auto virus_seat = state.standard->seat_for(Faction::virus).value();
   if (!service || service->owner == virus_seat)
     return CommandStatus::invalid_virus_action;
   const auto loss =
@@ -186,7 +198,8 @@ CommandStatus MatchSession::Frame::virus_replace(const VirusReplace &command) {
 CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
   const auto gnu = state.standard->seat_for(Faction::gnu).value();
   const auto index = node_index(command.node);
-  if (index >= state.board.size() || !state.gnu->adopted[index])
+  if (index >= state.board.size() || !state.gnu->adopted[index] ||
+      !can_place_at(gnu, command.node))
     return CommandStatus::invalid_distribution;
   const auto suit = state.map.node(command.node).suit;
   for (const auto &printed : state.map.nodes) {
@@ -221,7 +234,8 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
       continue;
     const auto options = targets(node, command.node, seat, *state.standard,
                                  false, state.aws ? &*state.aws : nullptr,
-                                 state.att ? &*state.att : nullptr);
+                                 state.att ? &*state.att : nullptr,
+                                 state.botnet ? &*state.botnet : nullptr);
     const auto losses = remove_pieces(node, command.node, seat, *state.standard,
                                       node.processes[seat_index(seat)], options,
                                       state.aws ? &*state.aws : nullptr);
@@ -231,6 +245,8 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
       begin_aws_outage();
     if (losses.exchange)
       lose_att_exchange(command.node);
+    if (losses.payload)
+      remove_botnet_payload(command.node);
     const auto total = losses.processes + losses.services + losses.tokens;
     if (total)
       events.push_back({.kind = EventKind::pieces_removed,
@@ -280,12 +296,22 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
 
 void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
                                                std::string_view suit) {
-  state.immediate_effect = PendingImmediateEffect{card, {}};
+  std::vector<NodeId> sites;
+  for (const auto &node : state.map.nodes)
+    if (state.map.matches(node.id, suit))
+      sites.push_back(node.id);
+  remove_enemy_node_pieces(actor, sites, card);
+}
+
+void MatchSession::Frame::remove_enemy_node_pieces(
+    Seat actor, std::span<const NodeId> nodes,
+    std::optional<CardId> failed_card) {
+  state.immediate_effect = PendingImmediateEffect{failed_card, {}};
   SeatCounts points{};
   bool aws_service = false;
-  for (const auto &printed : state.map.nodes) {
-    if (!state.map.matches(printed.id, suit))
-      continue;
+  std::vector<NodeId> botnet_losses;
+  for (const auto id : nodes) {
+    const auto &printed = state.map.node(id);
     const auto index = node_index(printed.id);
     auto &node = state.board[index];
     for (const auto victim : state.turn_order.participating()) {
@@ -294,12 +320,18 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
       const auto options = targets(
           node, printed.id, victim, *state.standard,
           state.gnu_copyleft && state.gnu && state.gnu->adopted[index],
-          state.aws ? &*state.aws : nullptr, state.att ? &*state.att : nullptr);
+          state.aws ? &*state.aws : nullptr, state.att ? &*state.att : nullptr,
+          state.botnet ? &*state.botnet : nullptr);
       const auto losses =
           remove_pieces(node, printed.id, victim, *state.standard,
-                        node.processes[seat_index(victim)], options,
-                        state.aws ? &*state.aws : nullptr);
+                        att_buyer_has_lease(actor) &&
+                                state.faction_for(victim) == Faction::att
+                            ? 0
+                            : node.processes[seat_index(victim)],
+                        options, state.aws ? &*state.aws : nullptr);
       aws_service |= losses.aws_service;
+      if (losses.payload)
+        botnet_losses.push_back(id);
       if (losses.exchange)
         lose_att_exchange(printed.id);
       if (losses.distribution)
@@ -323,7 +355,7 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
       if (total != 0)
         events.push_back({.kind = EventKind::pieces_removed,
                           .actor = victim,
-                          .card = card,
+                          .card = failed_card,
                           .battle_node = printed.id,
                           .amount = total});
       if (state.faction_for(victim) == Faction::microsoft &&
@@ -332,6 +364,8 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
             {printed.id, losses.processes});
     }
   }
+  for (const auto node : botnet_losses)
+    remove_botnet_payload(node);
   if (aws_service)
     begin_aws_outage();
   score(points);
@@ -350,7 +384,8 @@ void MatchSession::Frame::advance_immediate_effect() {
       choose_restore_node({pending.restores.front().from});
     return;
   }
-  discard_card(pending.card);
+  if (pending.card)
+    discard_card(*pending.card);
   state.immediate_effect.reset();
   refill_deck();
 }
@@ -410,7 +445,8 @@ void MatchSession::Frame::advance_damage() {
     auto options = targets(
         node, id, victim, *state.standard,
         state.gnu_copyleft && state.gnu && state.gnu->adopted[node_index(id)],
-        state.aws ? &*state.aws : nullptr, state.att ? &*state.att : nullptr);
+        state.aws ? &*state.aws : nullptr, state.att ? &*state.att : nullptr,
+        state.botnet ? &*state.botnet : nullptr);
     const auto rival = victim == damage.battle.attacker
                            ? damage.battle.defender
                            : damage.battle.attacker;
@@ -458,6 +494,8 @@ void MatchSession::Frame::advance_damage() {
     begin_aws_outage();
   if (attacker_losses.exchange || defender_losses.exchange)
     lose_att_exchange(id);
+  if (attacker_losses.payload || defender_losses.payload)
+    remove_botnet_payload(id);
   const auto hosts_lost =
       attacker_losses.infected_hosts + defender_losses.infected_hosts;
   for (std::size_t loss = 0; loss < hosts_lost; ++loss)
@@ -513,12 +551,9 @@ void MatchSession::Frame::advance_damage() {
   const auto hub = state.map.landmark(LandmarkKind::storage_hub);
   if (!state.winner && hub && *hub != id && state.map.matches(id, "Storage")) {
     auto eligible = losses;
-    if (!can_place_outside_hq(*hub)) {
-      for (const auto seat : {attacker, defender}) {
-        if (state.faction_for(seat) != Faction::microsoft)
-          eligible[seat_index(seat)] = 0;
-      }
-    }
+    for (const auto seat : {attacker, defender})
+      if (!can_place_at(seat, *hub))
+        eligible[seat_index(seat)] = 0;
     const bool attacker_eligible = eligible[attacker_index] != 0;
     const bool defender_eligible = eligible[defender_index] != 0;
     if (attacker_eligible || defender_eligible) {

@@ -57,6 +57,17 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
   } else {
     row << "      ";
   }
+  if (view.botnet) {
+    const auto &token = view.botnet->payloads[index];
+    if (!token)
+      row << "  ";
+    else if (!token->payload)
+      row << "? ";
+    else
+      row << botnet_payload_names[static_cast<std::size_t>(*token->payload)]
+                 .front()
+          << (token->activated ? '*' : ' ');
+  }
   if (view.att)
     row << (view.att->exchanges[index] ? "E " : "  ");
   if (view.aws)
@@ -177,6 +188,8 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
     out << "  D Dist.  A Adopted";
   if (view.virus)
     out << "  I Infected Host";
+  if (view.botnet)
+    out << "  ? Hidden Payload | view for Payloads";
   if (view.att)
     out << "  E Exchange | AT&T public hand and prices in view";
   if (view.aws) {
@@ -207,6 +220,9 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
         out << "sudo " << card.id << " PAYMENT_ID NODE COMMAND\n";
     }
   }
+  if (view.botnet && view.turn && view.turn->phase != Phase::sync &&
+      view.active == view.viewer && !view.botnet->payload_supply)
+    out << "probe NODE ddos|lockout|blackmail|phishing CARD_ID\n";
   if (view.turn_order.count > 2 && !view.winner)
     out << "target SEAT COMMAND when choosing an opponent\n";
   out << "view  board  log  market  jobs  help  quit";
@@ -298,7 +314,7 @@ bool configure_terminal_match(MatchConfiguration &configuration,
            "opponent ibm|gnu|worm|virus  |  players 2|3|4\n"
            "factions FACTION FACTION [FACTION ...]\n"
            "draft 2|3|4 [ELIGIBLE_FACTION ...]\n"
-           "Factions: microsoft ibm gnu worm virus aws att\n"
+           "Factions: microsoft ibm gnu worm virus aws att botnet\n"
            "rules standard|advanced  |  landmarks 0|1|2\n"
            "relocate-landmark yes|no (optional on Firewall or Switchboard)\n"
            "seed NUMBER|random  |  outage 10|11 6|8 12|13\n"

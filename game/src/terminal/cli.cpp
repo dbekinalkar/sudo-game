@@ -28,9 +28,9 @@ void write_counts(std::ostream &out, const SeatCounts &counts,
     out << (index ? separator : "") << counts[index];
 }
 
-constexpr std::array<std::string_view, 8> casualty_names{
-    "slot1", "slot2",    "slot3",   "license",
-    "hq",    "adoption", "gateway", "exchange"};
+constexpr std::array<std::string_view, 9> casualty_names{
+    "slot1",    "slot2",   "slot3",    "license", "hq",
+    "adoption", "gateway", "exchange", "payload"};
 
 constexpr std::array<std::string_view, 3> gnu_response_names{
     "restore", "copyleft", "repo"};
@@ -104,6 +104,7 @@ std::string render_view(const PlayerView &view) {
       case Faction::ibm:
       case Faction::microsoft:
       case Faction::att:
+      case Faction::botnet:
         out << process_reserve(view.board, seat, *faction) -
                    view.crash_dump_processes[index] - carrier_held -
                    (faction == Faction::microsoft ? restoring : 0);
@@ -156,6 +157,10 @@ std::string render_view(const PlayerView &view) {
                                    *view.draft->pending_placement->worm_profile)
                              : "thief|recycler|ranger")
               << " REGION.\n";
+          break;
+        case Faction::botnet:
+          out << "Use setup-botnet COMPUTE STORAGE NETWORK"
+              << (view.draft ? " HOMELAND PAYLOAD" : "") << ".\n";
           break;
         case Faction::att:
           out << "Use setup-att NODE NODE NODE NODE DATA TRANSIT LEASE "
@@ -351,6 +356,25 @@ std::string render_view(const PlayerView &view) {
       for (const auto &card : virus.revealed)
         out << ' ' << card.id << ' ' << card.face.name;
       out << '\n';
+    }
+  }
+  if (view.botnet) {
+    out << "Botnet Payloads in supply: " << view.botnet->supply << '\n';
+    if (view.botnet->payload_supply) {
+      for (std::size_t i = 0; i < botnet_payload_names.size(); ++i)
+        out << botnet_payload_names[i] << ' '
+            << (*view.botnet->payload_supply)[i] << "  ";
+      out << '\n';
+    }
+    for (const auto &node : view.map.nodes) {
+      const auto &token = view.botnet->payloads[node_index(node.id)];
+      if (!token)
+        continue;
+      out << node.name << " | " << (token->face_up ? "Face up" : "Face down");
+      if (token->payload)
+        out << " | "
+            << botnet_payload_names[static_cast<std::size_t>(*token->payload)];
+      out << (token->activated ? " | Used" : "") << '\n';
     }
   }
   if (view.att) {
@@ -1226,11 +1250,42 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
             << map.node(virus->home).name;
       } else if (const auto *aws = std::get_if<AwsSetup>(&*entry.setup)) {
         out << "AWS placed a Gateway at " << map.node(aws->home).name;
+      } else if (std::holds_alternative<BotnetSetup>(*entry.setup)) {
+        out << "Botnet placed its starting pieces";
       } else if (std::holds_alternative<AttSetup>(*entry.setup)) {
         out << "AT&T placed processes along the backbone";
       } else {
         out << "GNU set up the Repo";
       }
+      break;
+    case EventKind::botnet_planted:
+      out << "planted a face-down Payload at "
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::botnet_swapped:
+      out << "swapped Payloads at " << map.node(*entry.battle_node).name
+          << " and " << map.node(entry.payment_sites.front()).name;
+      break;
+    case EventKind::botnet_flipped:
+      out << "flipped " << botnet_payload_names.at(entry.amount) << " at "
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::botnet_recruited:
+      out << "recruited Botnet processes at " << entry.amount << " nodes";
+      break;
+    case EventKind::botnet_phishing:
+      out << "Phishing placed " << entry.amount << " processes around "
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::botnet_probe:
+      out << (entry.amount ? "removed a Payload by probing "
+                           : "missed a Probe at ")
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::botnet_card_shown:
+      out << "disclosed ";
+      write_card(out, *entry.card);
+      out << " during a Botnet action at " << map.node(*entry.battle_node).name;
       break;
     case EventKind::att_service_bought:
       out << "bought AT&T " << att_service_names.at(entry.amount);
@@ -1594,6 +1649,10 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_target:
     return "Choose a participating opponent for an action that accepts a "
            "target.";
+  case CommandStatus::locked_out:
+    return "A face-up Lockout blocks moving from this node.";
+  case CommandStatus::invalid_botnet_action:
+    return "Choose an eligible Botnet action, Payload, or payment.";
   case CommandStatus::att_purchase_pending:
     return "Buy an AT&T service or enter end to continue Init.";
   case CommandStatus::invalid_att_action:
@@ -1822,6 +1881,89 @@ static std::string execute_request(MatchSession &match, Seat viewer,
              "setup-aws NODE\n";
     }
     status = submit(*setup);
+  } else if (input.starts_with("setup-botnet ")) {
+    std::istringstream fields{std::string(input.substr(13))};
+    BotnetSetup setup{};
+    constexpr auto usage = "Usage: setup-botnet COMPUTE STORAGE NETWORK "
+                           "[HOMELAND PAYLOAD]\n";
+    std::string name, type, extra;
+    for (auto &site : setup.ordinary_nodes) {
+      const auto node = fields >> name ? map.find_node(name) : std::nullopt;
+      if (!node)
+        return usage;
+      site = *node;
+    }
+    if (fields >> name) {
+      if (!(fields >> type) || fields >> extra)
+        return usage;
+      setup.homeland = map.find_node(name);
+      setup.payload = parse_botnet_payload(type);
+      if (!setup.homeland || !setup.payload)
+        return usage;
+    }
+    status = submit(SetupCommand{setup});
+  } else if (input.starts_with("probe ")) {
+    std::istringstream fields{std::string(input.substr(6))};
+    std::string name, guess, number, extra;
+    constexpr auto usage =
+        "Usage: probe NODE ddos|lockout|blackmail|phishing CARD_ID\n";
+    if (!(fields >> name >> guess >> number) || fields >> extra)
+      return usage;
+    const auto node = map.find_node(name);
+    const auto payload = parse_botnet_payload(guess);
+    const auto card = parse_card_id(number);
+    if (!node || !payload || !card)
+      return usage;
+    status = submit(ProbeBotnet{*node, *payload, *card});
+  } else if (input.starts_with("botnet ")) {
+    std::istringstream fields{std::string(input.substr(7))};
+    std::string verb, word, extra;
+    constexpr auto usage = "Enter help for Botnet actions.\n";
+    fields >> verb;
+    if (verb == "overtime") {
+      if (fields >> extra)
+        return usage;
+      status = submit(BotnetAction{BotnetOvertime{}});
+    } else if (verb == "recruit") {
+      if (!(fields >> word))
+        return usage;
+      const auto card = parse_card_id(word);
+      if (!card)
+        return usage;
+      BotnetRecruit recruit{*card, {}, {}};
+      while (fields >> word) {
+        constexpr std::array suits{"Compute", "Storage", "Network"};
+        if (const auto suit = std::ranges::find(suits, word);
+            suit != suits.end() && !recruit.root_suit && recruit.sites.empty())
+          recruit.root_suit = suit - suits.begin();
+        else if (const auto site = map.find_node(word))
+          recruit.sites.push_back(*site);
+        else
+          return usage;
+      }
+      status = submit(BotnetAction{std::move(recruit)});
+    } else {
+      if (!(fields >> word))
+        return usage;
+      const auto node = map.find_node(word);
+      if (!node)
+        return usage;
+      if (verb == "flip" && !(fields >> extra)) {
+        status = submit(BotnetAction{FlipBotnetPayload{*node}});
+      } else if (verb == "plant" && fields >> word && !(fields >> extra)) {
+        const auto payload = parse_botnet_payload(word);
+        if (!payload)
+          return usage;
+        status = submit(BotnetAction{PlantBotnetPayload{*node, *payload}});
+      } else if (verb == "swap" && fields >> word && !(fields >> extra)) {
+        const auto other = map.find_node(word);
+        if (!other)
+          return usage;
+        status = submit(BotnetAction{SwapBotnetPayloads{*node, *other}});
+      } else {
+        return usage;
+      }
+    }
   } else if (input.starts_with("setup-att ")) {
     std::istringstream fields{std::string(input.substr(10))};
     AttSetup setup{};
@@ -1948,7 +2090,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
   } else if (input.starts_with("draft ")) {
     const auto faction = parse_faction(input.substr(6));
     if (!faction)
-      return "Usage: draft microsoft|ibm|gnu|worm|virus|aws|att\n";
+      return "Usage: draft microsoft|ibm|gnu|worm|virus|aws|att|botnet\n";
     status = submit(DraftFaction{*faction});
   } else if (input.starts_with("keep ")) {
     std::istringstream fields{std::string(input.substr(5))};

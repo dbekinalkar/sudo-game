@@ -48,6 +48,41 @@ bool StandardSetup::place_att(Seat actor, const AttSetup &setup,
   return true;
 }
 
+bool StandardSetup::place_botnet(Seat actor, const BotnetSetup &setup,
+                                 CampusBoard &board, const BoardMap &map,
+                                 bool advanced) {
+  if (faction_for(actor) != Faction::botnet || botnet ||
+      advanced != setup.homeland.has_value() ||
+      advanced != setup.payload.has_value())
+    return false;
+  const auto site_available = [&](NodeId node) {
+    return node_index(node) < map.nodes.size() &&
+           (!microsoft || headquarters_destroyed ||
+            microsoft->headquarters != node);
+  };
+  if (setup.homeland &&
+      (!site_available(*setup.homeland) ||
+       std::ranges::find(homelands, *setup.homeland) != homelands.end() ||
+       static_cast<std::size_t>(*setup.payload) >= botnet_payload_names.size()))
+    return false;
+  constexpr std::array<std::string_view, 3> suits{"Compute", "Storage",
+                                                  "Network"};
+  for (std::size_t index = 0; index < suits.size(); ++index) {
+    const auto node = setup.ordinary_nodes[index];
+    if (!site_available(node) || map.node(node).suit != suits[index])
+      return false;
+  }
+  const auto player = seat_index(actor);
+  for (const auto node : setup.ordinary_nodes)
+    ++board[node_index(node)].processes[player];
+  if (setup.homeland) {
+    ++board[node_index(*setup.homeland)].processes[player];
+    homelands.push_back(*setup.homeland);
+  }
+  botnet = true;
+  return true;
+}
+
 FactionRoster legacy_roster(MatchMode mode) {
   switch (mode) {
   case MatchMode::prototype:
@@ -65,14 +100,14 @@ FactionRoster legacy_roster(MatchMode mode) {
 }
 
 std::string_view faction_name(Faction faction) {
-  constexpr std::array names{"Microsoft", "IBM", "GNU", "Worm",
-                             "Virus",     "AWS", "AT&T"};
+  constexpr std::array names{"Microsoft", "IBM", "GNU",  "Worm",
+                             "Virus",     "AWS", "AT&T", "Botnet"};
   return names.at(static_cast<std::size_t>(faction));
 }
 
 std::optional<Faction> parse_faction(std::string_view name) {
-  constexpr std::array<std::string_view, 7> names{
-      "microsoft", "ibm", "gnu", "worm", "virus", "aws", "att"};
+  constexpr std::array<std::string_view, 8> names{
+      "microsoft", "ibm", "gnu", "worm", "virus", "aws", "att", "botnet"};
   const auto found = std::ranges::find(names, name);
   if (found == names.end())
     return std::nullopt;
@@ -80,7 +115,7 @@ std::optional<Faction> parse_faction(std::string_view name) {
 }
 
 std::size_t faction_reach(Faction faction) {
-  constexpr std::array<std::size_t, 7> reach{10, 7, 3, 5, 2, 8, 5};
+  constexpr std::array<std::size_t, 8> reach{10, 7, 3, 5, 2, 8, 5, 3};
   return reach.at(static_cast<std::size_t>(faction));
 }
 
@@ -206,6 +241,9 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
         candidate[node_index(node.id)].processes[player] = 2;
     }
     aws_home = choice->home;
+  } else if (const auto *choice = std::get_if<BotnetSetup>(&command)) {
+    if (!place_botnet(actor, *choice, candidate, map, false))
+      return false;
   } else if (const auto *choice = std::get_if<AttSetup>(&command)) {
     if (!place_att(actor, *choice, candidate, map))
       return false;
@@ -223,7 +261,8 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
            (assigned == Faction::worm && worm) ||
            (assigned == Faction::virus && virus) ||
            (assigned == Faction::aws && aws_home) ||
-           (assigned == Faction::att && att);
+           (assigned == Faction::att && att) ||
+           (assigned == Faction::botnet && botnet);
   };
   waiting = std::ranges::all_of(order.participating(), ready)
                 ? std::nullopt
@@ -256,9 +295,10 @@ std::string_view job_name(JobColumn job) {
 std::size_t process_reserve(const CampusBoard &board, Seat seat,
                             Faction faction) {
   const auto index = seat_index(seat);
-  std::size_t reserve = faction == Faction::microsoft ? 25
-                        : faction == Faction::att     ? 15
-                                                      : 20;
+  std::size_t reserve =
+      faction == Faction::microsoft                             ? 25
+      : (faction == Faction::att || faction == Faction::botnet) ? 15
+                                                                : 20;
   for (const auto &node : board)
     reserve -= node.processes[index];
   return reserve;

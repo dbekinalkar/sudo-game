@@ -83,9 +83,7 @@ MatchSession::Frame::compile_immediate_choice(Seat actor, const Card &card,
   const auto index = seat_index(actor);
   if (card.effect->effect == Effect::process_fork) {
     const auto *node = std::get_if<NodeId>(&choice);
-    if (!node || !faction_present(actor, *node) ||
-        (state.faction_for(actor) != Faction::microsoft &&
-         !can_place_outside_hq(*node)))
+    if (!node || !faction_present(actor, *node) || !can_place_at(actor, *node))
       return CommandStatus::invalid_effect;
     const auto count = std::min<std::size_t>(2, available_processes(actor));
     state.board[node_index(*node)].processes[index] += count;
@@ -149,9 +147,7 @@ CommandStatus MatchSession::Frame::hijack_process(Seat actor,
       std::ranges::find(area, command.effect) == area.end() ||
       card_by_id(command.effect).effect->effect != Effect::process_hijacking ||
       std::ranges::find(used, command.effect) != used.end() ||
-      available_processes(actor) == 0 ||
-      (state.faction_for(actor) != Faction::microsoft &&
-       !can_place_outside_hq(command.node)))
+      available_processes(actor) == 0 || !can_place_at(actor, command.node))
     return CommandStatus::invalid_effect;
   auto &processes = state.board[node_index(command.node)].processes;
   std::optional<Seat> opponent;
@@ -301,8 +297,7 @@ bool MatchSession::Frame::can_compile_automatically(Seat actor) const {
       const auto node =
           std::ranges::find_if(state.map.nodes, [&](const CampusNode &item) {
             return faction_present(actor, item.id) &&
-                   (state.faction_for(actor) == Faction::microsoft ||
-                    can_place_outside_hq(item.id));
+                   can_place_at(actor, item.id);
           });
       if (node == state.map.nodes.end())
         continue;

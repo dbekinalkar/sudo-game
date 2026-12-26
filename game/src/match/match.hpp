@@ -138,7 +138,8 @@ enum class Casualty {
   headquarters,
   adoption,
   gateway,
-  exchange
+  exchange,
+  payload
 };
 struct WormTerminate {
   std::optional<Casualty> target;
@@ -351,7 +352,7 @@ using Command = std::variant<
     OrchestrateBattle, BatchMove, ResolveRetryAttack, ResolveMovementEffect,
     StartTargetedBattle, TakeMonopoly, ActivateMonopoly, ClaimMonopoly,
     DraftFaction, TargetedAction, AwsAction, ChooseAwsOutage, UseAwsService,
-    BuyAttService, AttAction>;
+    BuyAttService, AttAction, BotnetAction, ProbeBotnet>;
 
 enum class ActionSuit { compute, storage, network, root };
 constexpr std::array<std::string_view, 4> action_suits{"Compute", "Storage",
@@ -451,6 +452,8 @@ enum class CommandStatus {
   invalid_aws_action,
   invalid_att_action,
   att_purchase_pending,
+  invalid_botnet_action,
+  locked_out,
   aws_outage_required,
 };
 
@@ -579,6 +582,13 @@ enum class EventKind {
   att_revenue,
   att_recruited,
   att_sold,
+  botnet_planted,
+  botnet_swapped,
+  botnet_flipped,
+  botnet_recruited,
+  botnet_phishing,
+  botnet_probe,
+  botnet_card_shown,
   service_built,
   license_issued,
   init_licenses_placed,
@@ -750,6 +760,7 @@ struct PlayerView {
   std::optional<DraftView> draft;
   std::optional<AwsView> aws;
   std::optional<AttView> att;
+  std::optional<BotnetView> botnet;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -838,7 +849,7 @@ private:
   };
 
   struct PendingImmediateEffect {
-    CardId card;
+    std::optional<CardId> card;
     std::vector<RestorePrompt> restores;
   };
 
@@ -982,6 +993,7 @@ private:
     std::optional<VirusState> virus;
     std::optional<AwsView> aws;
     std::optional<AttState> att;
+    std::optional<BotnetState> botnet;
     std::optional<PendingCopyleft> copyleft;
     std::optional<InterruptContinuation> gnu_interrupt;
     std::optional<GnuResponse> gnu_response;
@@ -1058,6 +1070,17 @@ private:
     void draw(Seat actor);
     void deal_starting_cards(std::size_t count);
     void begin_faction_draft();
+    BotnetView view_botnet(Seat viewer) const;
+    void start_botnet_turn();
+    void draw_botnet_hand(Seat actor);
+    CommandStatus check_botnet_phase(const Command &command) const;
+    CommandStatus botnet_action(Seat actor, const BotnetAction &command);
+    CommandStatus probe_botnet(Seat actor, const ProbeBotnet &command);
+    void remove_botnet_payload(NodeId node, bool probed = false);
+    bool botnet_lockout(Seat actor, NodeId node) const;
+    bool can_place_at(Seat actor, NodeId node) const;
+    void remove_enemy_node_pieces(Seat actor, std::span<const NodeId> nodes,
+                                  std::optional<CardId> failed_card);
     void start_att_turn(Seat actor);
     void offer_att_services();
     CommandStatus buy_att_service(Seat actor, const BuyAttService &purchase);

@@ -121,7 +121,7 @@ VirusView MatchSession::Frame::view_virus() const {
 bool MatchSession::Frame::place_virus_host(NodeId node) {
   const auto virus_seat = state.standard->seat_for(Faction::virus).value();
   const auto suit = *parse_virus_suit(state.map.node(node).suit);
-  if (!can_place_outside_hq(node) ||
+  if (!can_place_at(virus_seat, node) ||
       virus_hosts()[static_cast<std::size_t>(suit)] >= host_points.size())
     return false;
   const auto slots = std::span(state.board[node_index(node)].slots)
@@ -214,7 +214,7 @@ CommandStatus MatchSession::Frame::virus_run(const VirusRun &command) {
   } else {
     if (!command.node || node_index(*command.node) >= state.board.size() ||
         state.map.node(*command.node).suit != face ||
-        !can_place_outside_hq(*command.node))
+        !can_place_at(virus_seat, *command.node))
       return CommandStatus::invalid_virus_action;
     auto &node = state.board[node_index(*command.node)];
     if (command.kind == VirusRunKind::infect) {
@@ -281,7 +281,7 @@ CommandStatus MatchSession::Frame::virus_convert(const VirusConvert &command,
   const auto cost = virus.exposed ? 1U : 2U;
   if (node_index(command.node) >= state.board.size() ||
       state.map.node(command.node).suit != virus_suit_name(virus.target) ||
-      virus.samples < cost || !can_place_outside_hq(command.node))
+      virus.samples < cost || !can_place_at(virus_seat, command.node))
     return CommandStatus::invalid_virus_action;
   auto &node = state.board[node_index(command.node)];
   std::optional<Seat> victim;

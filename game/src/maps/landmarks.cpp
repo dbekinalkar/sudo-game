@@ -60,6 +60,9 @@ bool MatchSession::Frame::faction_present(Seat actor, NodeId node) const {
     return microsoft_present(node);
   if (faction == Faction::worm && worm_at(node))
     return true;
+  if (faction == Faction::botnet && state.botnet &&
+      state.botnet->payloads[index])
+    return true;
   if (faction == Faction::att && state.att && state.att->exchanges[index])
     return true;
   if (faction == Faction::aws && state.aws && state.aws->gateways[index])
@@ -128,15 +131,12 @@ CommandStatus MatchSession::Frame::use_landmark(Seat actor,
       return CommandStatus::invalid_landmark;
   } else if (kind == LandmarkKind::network_hub) {
     if (command.cards.size() != 1 || command.target ||
-        (state.faction_for(actor) != Faction::microsoft &&
-         !can_place_outside_hq(*site)))
+        !can_place_at(actor, *site))
       return CommandStatus::invalid_landmark;
   } else {
     if (command.cards.size() != 1 || !command.target ||
         !state.map.link_is_open(*site, *command.target) ||
-        !rules_at(actor, *site) ||
-        (state.faction_for(actor) != Faction::microsoft &&
-         !can_place_outside_hq(*command.target)))
+        !rules_at(actor, *site) || !can_place_at(actor, *command.target))
       return CommandStatus::invalid_landmark;
   }
   if (kind != LandmarkKind::black_market && available_processes(actor) == 0)

@@ -60,6 +60,11 @@ std::string available_commands(const PlayerView &view) {
                       " REGION");
     case Faction::virus:
       return only(seat, "setup-virus NODE Compute|Storage|Network");
+    case Faction::botnet:
+      return only(seat,
+                  view.draft
+                      ? "setup-botnet COMPUTE STORAGE NETWORK HOMELAND PAYLOAD"
+                      : "setup-botnet COMPUTE STORAGE NETWORK");
     case Faction::att:
       return only(seat, "setup-att NODE NODE NODE NODE DATA TRANSIT LEASE");
     case Faction::aws:
@@ -220,6 +225,35 @@ std::string available_commands(const PlayerView &view) {
       prompt +=
           "  |  buy-att lease (" + std::to_string(carrier.prices[2]) + ")";
     return prompt + "  |  end to continue Init";
+  }
+  if (faction == Faction::botnet && view.botnet) {
+    const auto &botnet = *view.botnet;
+    if (view.turn->phase == Phase::init) {
+      switch (botnet.init) {
+      case BotnetInitStep::compile:
+        return "compile CARD_ID NODE ...  |  end to begin Flip";
+      case BotnetInitStep::flip:
+        return "botnet flip NODE  |  end to begin Recruit";
+      case BotnetInitStep::recruit:
+        return botnet.recruited
+                   ? "end to begin Run"
+                   : "botnet recruit CARD_ID [Compute|Storage|Network] [NODE "
+                     "...]  |  end";
+      }
+    }
+    if (view.turn->phase == Phase::sync) {
+      if (botnet.sync_resolved)
+        return view.hand.size() > 5 ? "discard CARD_ID" : "end";
+      if (!botnet.overtime)
+        return "botnet overtime to take one extra action  |  end to draw";
+      if (view.turn->actions_spent)
+        return "end to finish Overtime";
+    } else if (view.turn->actions_spent >= 3) {
+      return "end to begin Sync";
+    }
+    return "botnet plant NODE ddos|lockout|blackmail|phishing  |  botnet swap "
+           "NODE NODE\n"
+           "move FROM TO COUNT  |  battle NODE [DEFENDER_SEAT]  |  end";
   }
   if (faction == Faction::att && view.att) {
     switch (view.turn->phase) {

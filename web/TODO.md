@@ -253,6 +253,17 @@ Use the existing turn sheet, public information tabs, map targeting, Info popups
 - [ ] Replay SpaceX and CrowdStrike sharing a defense, Virus Log and Constellation routing, and AT&T Transit and Lease across variant maps. Verify that private prompts and values stay out of observers' payloads and rendered views.
 - [ ] Play a desktop sample for every added faction and exercise each Worm profile. Record and fix regressions in action explanations, map targeting, layout stability, and result feedback. Repeat the four-player unslop loop through victory or turn 20 using an expansion roster. [Audit ledger](UNSLOP-TODO.md)
 
+## 5.27. Unify action selection feedback
+
+- [ ] Replace spinning borders with a synchronized ring that ripples outward from every selectable action button, confirmation, and map target. Show a steady ring with reduced motion.
+- [ ] Use a double border for selected items and a thick dashed border for choices that become unavailable. Keep the original appearance and animation phase for controls whose status stays the same. Keep suit borders and keyboard focus distinct.
+- [ ] Check action-to-target transitions, backtracking, submission, observer views, and reconnect. Verify that the rings do not shift controls, clip at desktop sizes, or imply that a disabled control can be activated.
+
+## 5.28. Run the action feedback unslop loop
+
+- [ ] Start a fresh four-seat desktop match in independent browser sessions. Review every button activation and visible update through victory or turn 20, including unaffected controls and seats that are waiting.
+- [ ] Record and commit findings in [UNSLOP-TODO.md](UNSLOP-TODO.md), fix and verify them, and repeat from a fresh room until a complete run finds no issues.
+
 ## 6. Release hosted guest play
 
 - [ ] Set up a staging deployment, smoke and browser checks in CI, and a deploy and rollback procedure that preserves saved rooms. Document configuration, retention, and recovery.

@@ -5,7 +5,6 @@ import {
   animateResult,
   abendNotice,
   resultCue,
-  resultPanel,
 } from "./results.mjs";
 import { soundMixer } from "./cues.mjs";
 import { currentStep, info, operatorCards, turnSheet } from "./turn.mjs";
@@ -18,16 +17,16 @@ import {
   suitClass,
   suitBadge,
 } from "./rules.mjs";
+import { decorateMatchText, mapPanel, mark } from "./board.mjs";
 import {
-  clearingInspector,
-  colorFactionText,
-  mapPanel,
-  mark,
-} from "./board.mjs";
-import { factionClass, serviceIcons, suitIcons } from "./assets/icons.mjs";
+  factionClass,
+  moduleIcons,
+  serviceIcons,
+  suitIcons,
+} from "./assets/icons.mjs";
 import { cues } from "./assets/sound.mjs";
 
-const tabs = ["Board", "Faction", "Hand", "Players", "Log", "Help"];
+const tabs = ["Board", "Faction", "Hand", "Players", "Modules", "Log", "Help"];
 const names = {
   end: "Finish phase",
   march: "March",
@@ -128,11 +127,7 @@ function resultText(result, view) {
   return nameLogActors(result.text, view, result.frame > view.firstTurnFrame);
 }
 
-function history(view, frame) {
-  const target =
-    frame != null
-      ? view.results?.find((result) => result.frame === frame)
-      : null;
+function history(view) {
   const lines = nameLogActors(view.log.trim(), view)
     .split("\n")
     .filter(Boolean);
@@ -144,14 +139,6 @@ function history(view, frame) {
   const initialTurn = groups[0]?.[0]?.includes("began a turn") ? 1 : 0;
   return panel(
     "Your log",
-    target
-      ? h(
-          "div",
-          { id: "result-log", tabindex: -1 },
-          h("h3", {}, "Result " + frame),
-          h("pre", {}, resultText(target, view)),
-        )
-      : null,
     ...(groups.length
       ? groups.map((group, index) =>
           h(
@@ -175,6 +162,11 @@ function history(view, frame) {
   );
 }
 
+function playerName(view, seat) {
+  const faction = view.players[seat - 1]?.faction;
+  return faction && faction !== "Unassigned" ? faction : "Seat " + seat;
+}
+
 function turnProgress(view) {
   const active = view.players[view.active - 1];
   const progress =
@@ -195,9 +187,7 @@ function turnProgress(view) {
       h(
         "strong",
         { class: factionClass(active) },
-        active.faction === "Unassigned"
-          ? "Seat " + active.seat
-          : active.faction,
+        playerName(view, active.seat),
       ),
       h(
         "span",
@@ -209,16 +199,23 @@ function turnProgress(view) {
       ? h(
           "div",
           { class: "phase-track" },
-          phases.map((phase) =>
+          phases.flatMap((phase, index) => [
+            index
+              ? h(
+                  "span",
+                  { class: "phase-separator", "aria-hidden": "true" },
+                  "›",
+                )
+              : null,
             h(
-              "span",
+              "strong",
               {
-                class: phase === view.phase ? "current-phase" : null,
+                class: `phase-keyword phase-${phase.toLowerCase()}${phase === view.phase ? " current-phase" : ""}`,
                 "aria-current": phase === view.phase ? "step" : null,
               },
               phase,
             ),
-          ),
+          ]),
         )
       : null,
     progress || currentStep(view)
@@ -342,26 +339,30 @@ function microsoftTracks(tracks) {
       { class: "muted" },
       "Filled slots show services on the board. VP is awarded when placed. Draw bonuses repeat in Sync.",
     ),
-    Object.entries(microsoftServices).map(([key, name]) =>
-      h(
-        "div",
-        { class: "service-track" },
-        h("h3", {}, serviceIcons[name] + " · " + name),
+    h(
+      "div",
+      { class: "service-tracks" },
+      Object.entries(microsoftServices).map(([key, name]) =>
         h(
-          "ol",
-          {},
-          tracks[key].map(({ placed, points, draws }, index) =>
-            h(
-              "li",
-              { class: placed ? "service-placed" : null },
+          "div",
+          { class: "service-track" },
+          h("h3", {}, serviceIcons[name] + " · " + name),
+          h(
+            "ol",
+            {},
+            tracks[key].map(({ placed, points, draws }, index) =>
               h(
-                "span",
-                { class: "screen-reader" },
-                `Slot ${index + 1} · ${placed ? "Placed" : "Available"}`,
+                "li",
+                { class: placed ? "service-placed" : null },
+                h(
+                  "span",
+                  { class: "screen-reader" },
+                  `Slot ${index + 1} · ${placed ? "Placed" : "Available"}`,
+                ),
+                placed ? h("span", { "aria-hidden": "true" }, "✓") : null,
+                h("span", {}, `+${points} VP`),
+                draws ? h("span", {}, "+1 draw") : null,
               ),
-              placed ? h("span", { "aria-hidden": "true" }, "✓") : null,
-              h("span", {}, `+${points} VP`),
-              draws ? h("span", {}, "+1 draw") : null,
             ),
           ),
         ),
@@ -395,7 +396,16 @@ function moduleMarket(view) {
           h(
             "tr",
             {},
-            h("th", { scope: "row" }, module.name),
+            h(
+              "th",
+              { scope: "row" },
+              h(
+                "span",
+                { class: "module-icon", "aria-hidden": "true" },
+                moduleIcons[module.name],
+              ),
+              module.name,
+            ),
             h("td", {}, module.available),
             h(
               "td",
@@ -446,39 +456,44 @@ function opponent(view, rival, choose) {
     panel(
       `${player.faction} · Public information`,
       h(
-        "p",
-        {},
-        `${player.scoreRemoved ? "Score marker removed" : player.score + " VP"} · ${player.handCount} cards in hand`,
+        "ul",
+        { class: "public-counts" },
+        [
+          player.scoreRemoved ? "Score marker removed" : player.score + " VP",
+          player.handCount + " cards in hand",
+          player.reserve != null
+            ? player.reserve + " licenses in reserve"
+            : null,
+          player.processReserve != null
+            ? player.processReserve + " processes in reserve"
+            : null,
+          player.repoCount != null ? player.repoCount + " source cards" : null,
+          player.maintainers != null
+            ? player.maintainers + " Maintainers"
+            : null,
+          player.samples != null ? player.samples + " Samples" : null,
+          player.pawn ? titleCase(player.profile) + " profile" : null,
+        ]
+          .filter(Boolean)
+          .map((line) => h("li", {}, line)),
       ),
-      player.reserve != null
-        ? h("p", {}, `${player.reserve} licenses in reserve`)
-        : null,
-      player.repoCount != null
-        ? h(
-            "p",
-            {},
-            `${player.repoCount} source cards · ${player.maintainers} Maintainers`,
-          )
-        : null,
-      player.processReserve != null
-        ? h("p", {}, `${player.processReserve} processes in reserve`)
-        : null,
-      player.samples != null ? h("p", {}, `${player.samples} Samples`) : null,
-      player.pawn ? h("p", {}, `${titleCase(player.profile)} profile`) : null,
-      h("h3", {}, "Public effects"),
       player.effects.length
         ? h(
-            "div",
-            { class: "card-grid" },
-            player.effects.map((card) => cardTile(card)),
+            "details",
+            { class: "public-effects" },
+            h("summary", {}, `Public effects · ${player.effects.length}`),
+            h(
+              "div",
+              { class: "card-grid" },
+              player.effects.map((card) => cardTile(card)),
+            ),
           )
-        : h("p", {}, "No public effects in play."),
+        : null,
     ),
     player.faction === "IBM" ? queuePanel(view) : null,
     player.faction === "Microsoft"
       ? microsoftTracks(view.microsoftTracks)
       : null,
-    moduleMarket(view),
   ].filter(Boolean);
 }
 
@@ -513,8 +528,7 @@ export function createMatchScreen(root, submit, requestChoices) {
   let result,
     scoreChanges = [],
     animateNext = false,
-    changedPhase,
-    logTarget;
+    changedPhase;
   const feedback = feedbackSettings();
   const mixer = soundMixer();
   let audition = "response";
@@ -622,7 +636,6 @@ export function createMatchScreen(root, submit, requestChoices) {
         ),
       ),
     );
-  let detail = "clearing";
   let tab = "Board",
     mode = "graph",
     actions = [];
@@ -640,9 +653,14 @@ export function createMatchScreen(root, submit, requestChoices) {
     focus(`[data-tab="${name}"]`);
   }
 
+  function deselectNode() {
+    if (!selected) return;
+    selected = null;
+    render();
+  }
+
   function selectNode(id) {
     selected = id;
-    detail = "clearing";
     const option = draft?.choices?.options.find((option) => option.site === id);
     if (option && !draft.loading) chooseOption(option.value);
     else {
@@ -832,7 +850,9 @@ export function createMatchScreen(root, submit, requestChoices) {
         ? `Battle at ${response.node} · ${response.step}`
         : `${response.step} at ${response.node}`
       : view.commands.startsWith("Waiting")
-        ? view.commands
+        ? view.commands.replace(/seat (\d+)/i, (_, seat) =>
+            playerName(view, Number(seat)),
+          )
         : view.phase
           ? compileStep
             ? "Run · Compile"
@@ -846,7 +866,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         ? h(
             "p",
             { class: "queue-context" },
-            `${view.ibm.lastColumn} job ${view.ibm.lastIndex} · ${view.players[response.responder - 1].faction} responds`,
+            `${view.ibm.lastColumn} job ${view.ibm.lastIndex} · ${playerName(view, response.responder)} responds`,
           )
         : null;
     const description =
@@ -855,15 +875,11 @@ export function createMatchScreen(root, submit, requestChoices) {
             "p",
             {},
             waiting
-              ? `Waiting for ${view.players[response.responder - 1].faction} to respond.`
+              ? `Waiting for ${playerName(view, response.responder)} to respond.`
               : "Your choice is required to continue.",
           )
         : battle && waiting && !job
-          ? h(
-              "p",
-              {},
-              `Waiting for ${view.players[response.responder - 1].faction}`,
-            )
+          ? h("p", {}, `Waiting for ${playerName(view, response.responder)}`)
           : null;
     if (draft) {
       const answer = draft.choices;
@@ -913,8 +929,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         draft.prefix.length
           ? h("p", {}, `Selected → ${draft.labels.join(" / ")}`)
           : null,
-        card &&
-          ["compile", "interrupt", "submit", "use"].includes(draft.command)
+        card && ["compile", "interrupt", "use"].includes(draft.command)
           ? cardTile(card)
           : null,
         draft.loading
@@ -986,7 +1001,11 @@ export function createMatchScreen(root, submit, requestChoices) {
           : null,
         h(
           "div",
-          { class: "choice-row" },
+          {
+            class:
+              "choice-row" +
+              (draft.command === "submit" && card ? " job-choices" : ""),
+          },
           (draft.command === "operator" && !draft.prefix.length) ||
             (draft.command === "setup-ibm" && draft.prefix.length === 1)
             ? []
@@ -1042,6 +1061,15 @@ export function createMatchScreen(root, submit, requestChoices) {
                     : choice;
                 }) ?? []),
         ),
+        card && draft.command === "submit"
+          ? h(
+              "div",
+              { class: "job-card-preview" },
+              suitBadge(card.suit),
+              h("strong", {}, card.name),
+              h("small", {}, cardRule(card)?.type ?? "Card"),
+            )
+          : null,
         answer && !answer.complete && !answer.options.length && !draft.loading
           ? h("p", {}, "No legal choices in the current state.")
           : null,
@@ -1062,7 +1090,7 @@ export function createMatchScreen(root, submit, requestChoices) {
                         : label(draft.command)),
                 () => play(draft.command, draft.prefix),
                 {
-                  class: "primary",
+                  class: "primary " + factionClass(view.players[view.seat - 1]),
                   "data-submit-choice": !draft.loading,
                   disabled: sending || draft.loading,
                 },
@@ -1152,7 +1180,7 @@ export function createMatchScreen(root, submit, requestChoices) {
             () => {
               if (
                 simple.has(command) &&
-                (command !== "end" || view.phase !== "Run")
+                (command !== "end" || view.phase !== "Run" || localCompile)
               ) {
                 void requestChoices({
                   revision: view.revision,
@@ -1262,10 +1290,6 @@ export function createMatchScreen(root, submit, requestChoices) {
             )
           : h("p", {}, "Your hand is empty."),
       );
-    const activeQueue =
-      view.ibm &&
-      view.players[view.active - 1].faction === "IBM" &&
-      view.phase === "Run";
     let content, drawBoard;
     let boardView = view;
     main.classList.toggle("reduce-map-motion", feedback.reduced());
@@ -1296,6 +1320,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         : view;
       const board = mapPanel(boardView, selected, options, mode, {
         pick: selectNode,
+        deselect: deselectNode,
         choose: chooseOption,
         choiceLabel: draft?.choices?.label,
         toggleList: () => {
@@ -1366,8 +1391,11 @@ export function createMatchScreen(root, submit, requestChoices) {
               : null,
           ];
           break;
+        case "Modules":
+          section = moduleMarket(view);
+          break;
         case "Log":
-          section = history(view, logTarget);
+          section = history(view);
           break;
         case "Help":
           section = panel(
@@ -1397,57 +1425,6 @@ export function createMatchScreen(root, submit, requestChoices) {
         section,
       );
     }
-    const boardDetail = h(
-      "section",
-      { class: "dock-detail" },
-      h(
-        "div",
-        { class: "dock-tabs" },
-        [
-          ["clearing", "Clearing"],
-          ["result", "Latest result"],
-          ["queue", "IBM queue"],
-        ]
-          .filter(([key]) => key !== "queue" || activeQueue)
-          .map(([key, name]) =>
-            button(
-              name,
-              () => {
-                detail = key;
-                render();
-                focus("#dock-" + key);
-              },
-              {
-                id: "dock-" + key,
-                "aria-pressed": String(detail === key),
-              },
-            ),
-          ),
-      ),
-      detail === "result"
-        ? (resultPanel(
-            result && { ...result, text: resultText(result, view) },
-            (site) => {
-              selected = site;
-              detail = "clearing";
-              selectTab("Board");
-              focus(`[data-node="${site}"]`);
-            },
-            () => {
-              logTarget = result.frame;
-              selectTab("Log");
-              main.querySelector("#result-log")?.focus();
-            },
-            scoreChanges,
-          ) ??
-            panel(
-              "Latest result",
-              h("p", {}, "Accepted actions will appear here."),
-            ))
-        : detail === "queue" && activeQueue
-          ? queuePanel(view)
-          : clearingInspector(boardView, selected),
-    );
     main.dataset.revision = view.revision;
     main.dataset.step = view.step ?? "setup";
     main.replaceChildren(
@@ -1522,7 +1499,6 @@ export function createMatchScreen(root, submit, requestChoices) {
               },
               view.winner ? outcome(view) : decisions(),
             ),
-            boardDetail,
           ),
         ),
       ),
@@ -1533,7 +1509,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         `--seat-${player.seat}`,
         `var(--faction-${player.faction.toLowerCase()}, #ced8e4)`,
       );
-    colorFactionText(main, view.players);
+    decorateMatchText(main, view.players);
     for (const summary of main.querySelectorAll("details > summary")) {
       if (
         openDisclosures.has(
@@ -1554,7 +1530,7 @@ export function createMatchScreen(root, submit, requestChoices) {
     if (tab === "Board" && result) highlightResult(main, result);
     if (animateNext && !feedback.reduced()) {
       animateResult(main, effects, result, scoreChanges, changedPhase);
-      colorFactionText(effects, view.players);
+      decorateMatchText(effects, view.players);
     }
     animateNext = false;
   }
@@ -1582,7 +1558,6 @@ export function createMatchScreen(root, submit, requestChoices) {
       const fresh = latest && latest.frame !== result?.frame;
       if (fresh) {
         result = latest;
-        if (previous && liveUpdate) detail = "result";
         animateNext = Boolean(previous && liveUpdate);
         changedPhase = previous?.phase !== next.phase ? next.phase : null;
         scoreChanges = animateNext
@@ -1610,7 +1585,6 @@ export function createMatchScreen(root, submit, requestChoices) {
         : next.commands;
       if (next.response && key !== promptKey) selected = next.response.node;
       view = next;
-      selected ??= view.nodes[0].id;
       rival ??=
         view.players.find((player) => player.seat !== view.seat)?.seat ??
         view.seat;
@@ -1621,10 +1595,10 @@ export function createMatchScreen(root, submit, requestChoices) {
         promptKey = key;
       } else if (key !== promptKey) {
         live.textContent = view.response
-          ? `${view.response.step} at ${view.response.node}. Seat ${view.response.responder} responds.`
+          ? `${view.response.step} at ${view.response.node}. ${playerName(view, view.response.responder)} responds.`
           : view.winner
-            ? `Match complete. Seat ${view.winner} wins.`
-            : `Seat ${view.active} · ${view.phase ?? "Setup"}.`;
+            ? `Match complete. ${playerName(view, view.winner)} wins.`
+            : `${playerName(view, view.active)} · ${view.phase ?? "Setup"}.`;
         promptKey = key;
       } else if (fresh && previous && latest.text.trim()) {
         live.textContent =

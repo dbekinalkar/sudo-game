@@ -43,7 +43,7 @@ Choose clearings, off-grid regions, and defenders directly on the board or in it
 
 **Turn sheet** previews Init, Run, and Sync. **IBM queue** identifies the current job. A job marked **Triggers SYSTEM ABEND** resolves the penalty and opens operator replacement when selected.
 
-**Latest result** links to affected clearings and the matching entry in **Log**. Open a card from the board hand strip for its compile cost and effect. Use **Players** for public counts, IBM’s job queue, Microsoft’s service tracks, and the module market. Click **Sound muted** to enable cues. **Feedback settings** lets you change motion, adjust volume, and preview each cue. The [WASM setup check](http://127.0.0.1:8787/preview.html) compares the public four-seat preview in the browser and Worker.
+The map shows clearing tokens and recent action highlights. Open a clearing’s **Info** button for details, or use **Log** for the full action history. Open a card from the board hand strip for its compile cost and effect. Use **Players** for public counts and faction tracks, and **Modules** for market stock and ownership. Click **Sound muted** to enable cues. **Feedback settings** lets you change motion, adjust volume, and preview each cue. The [WASM setup check](http://127.0.0.1:8787/preview.html) compares the public four-seat preview in the browser and Worker.
 
 ## Verify
 

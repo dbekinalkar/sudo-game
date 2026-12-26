@@ -607,6 +607,8 @@ function label(view, command, prefix, value) {
       suit: card.suit,
       card: card.id,
     };
+  if (command === "submit" && field === "Job column")
+    return { value, label: value[0].toUpperCase() + value.slice(1) };
   if (field === "Defender")
     return {
       value,

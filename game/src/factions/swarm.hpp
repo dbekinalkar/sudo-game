@@ -116,6 +116,7 @@ struct SwarmView {
   bool choosing_objective = true;
   bool sync_drew = false;
   std::vector<Module> pending_modules;
+  std::array<bool, module_index(Module::count)> host_acquired{};
   std::optional<Seat> loot;
   bool operator==(const SwarmView &) const = default;
 };

@@ -167,8 +167,8 @@ bool MatchSession::Frame::place_persistence(Seat actor, NodeId node,
   const auto open =
       in_battle ? can_place_outside_hq(node) && !botnet_lockout(actor, node)
                 : can_place_at(actor, node);
-  if (!open || bears.persistence[node_index(node)] ||
-      persistence_count(bears) >= 8)
+  if (!open || state.bricked_nodes[node_index(node)] ||
+      bears.persistence[node_index(node)] || persistence_count(bears) >= 8)
     return false;
   bears.persistence[node_index(node)] = true;
   events.push_back({.kind = EventKind::bears_persistence,
@@ -238,7 +238,8 @@ CommandStatus MatchSession::Frame::bears_move(Seat actor,
   const auto *to_node = std::get_if<NodeId>(&action.destination);
   const auto *from_region = std::get_if<RegionId>(&origin);
   const auto *to_region = std::get_if<RegionId>(&action.destination);
-  if ((to_node && node_index(*to_node) >= state.board.size()) ||
+  if ((to_node && (node_index(*to_node) >= state.board.size() ||
+                   state.bricked_nodes[node_index(*to_node)])) ||
       (to_region &&
        static_cast<std::size_t>(*to_region) >= state.map.region_count()))
     return CommandStatus::move_requires_link;

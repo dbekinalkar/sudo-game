@@ -98,6 +98,14 @@ Use `tui-gnu 42` or `gnu 42` to start a Microsoft–GNU match. In connected play
 
 Use `tui-worm 42`, `worm 42`, or `serve-worm PORT [SEED]` to start with Microsoft and Worm. Worm enters `setup-worm thief|recycler|ranger F1..F7`. Use `hop NODE|REGION` during Init, then `worm-move NODE`, `scan`, or `subroutine INDEX score|draw` during Run. Use `view` for module indices and `market` for Subroutines. Enter `battle NODE` with a ready Exploit and use `worm-damage INDEX ...` when Worm takes hits. Use `aid INDEX CARD_ID [MODULE_ID]` to give a matching card and optionally take a compiled module. Thief uses `steal`, Recycler uses `discard-pile` and `salvage CARD_ID`, and Ranger uses `hideout [INDEX ...]`. Use `repair INDEX` to pay a Compiler to repair a module and `trim-worm INDEX ...` when the inventory exceeds capacity in Sync.
 
+Choose `worm-pack base|att|worm|frontiers|all` in setup or pass `--worm-pack PACK` before a mode. Each expansion adds three profiles to the base choices. With `att` or `all`, enter `factions microsoft worm worm` to seat two Worms, or include `worm worm` in an Advanced draft pool. The draft calls the second card `worm-two`. Worms choose distinct profiles and share the Subroutine market and abandoned hosts. Only the acting player sees the module choices at a two-module host. Standard Setup keeps Dancing Bears and Worm mutually exclusive. AT&T permits both in an Advanced draft.
+
+| Pack | Profile commands |
+| --- | --- |
+| AT&T | Vagrant uses `instigate ATTACKER DEFENDER`. Arbiter can be enlisted by the defender at the Protector prompt. Saboteur uses `brick`. |
+| Worm | Adventurer uses `improvise SUBROUTINE score\|draw MODULE_INDEX COST_SLOT`. Jumper uses `jump NODE`. Ronin can choose Swift Strike after the roll. |
+| Frontiers | Cheat uses `con SUBROUTINE score\|draw MODULE_INDEX MODULE_INDEX`. Gladiator uses `duel SEAT MODULE_INDEX`. Jailor uses `coerce CARD_ID MODULE_ID` before spending a matching card in place of a module. Enter `coerce` as a payment index for Aid or AT&T purchases. |
+
 ### Virus playtest
 
 Use `tui-virus 42`, `virus 42`, or `serve-virus PORT [SEED]` for Microsoft and Virus. Use `setup-virus CORNER Compute|Storage|Network` to set the starting Target Suit. Discards and spent cards enter the public Virus Log until Virus's Init. Use `view` to inspect it. Virus spends Samples on `raid`, `convert`, or `replace` during Init. During Run, use `infect CARD_ID NODE`, `replicate CARD_ID NODE`, `virus-score CARD_ID`, or `store CARD_ID`. Revealed cards return at Sync. Compile with ready Infected Hosts that match the Target Suit before entering `end` to draw.

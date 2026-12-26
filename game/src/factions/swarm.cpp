@@ -94,21 +94,26 @@ void MatchSession::Frame::start_swarm_init(Seat actor) {
     if (!swarm.overloads[node_index(node.id)])
       continue;
     cascade.push_back(node.id);
-    if (!tamper_protected(actor, node.id))
-      if (const auto module = take_host_module(node.id))
-        gain_swarm_module(actor, *module);
+    if (tamper_protected(actor, node.id))
+      continue;
+    if (state.hosts_double_stocked)
+      state.swarm_host_choices.push_back(node.id);
+    else if (const auto module = take_host_module(node.id))
+      gain_swarm_module(actor, *module);
   }
   if (!cascade.empty())
     remove_enemy_node_pieces(actor, cascade, {}, true);
-  roll_swarm_overload(actor);
+  offer_swarm_host(actor);
+  if (!state.host_choice)
+    roll_swarm_overload(actor);
   advance_swarm_init(actor);
 }
 
 void MatchSession::Frame::advance_swarm_init(Seat actor) {
   auto &swarm = *state.swarm;
   if (!state.turn || state.turn->phase != Phase::init || swarm.init_recruited ||
-      !swarm.pending_modules.empty() || !swarm.growth_sites.empty() ||
-      state.immediate_effect || state.winner)
+      state.host_choice || !swarm.pending_modules.empty() ||
+      !swarm.growth_sites.empty() || state.immediate_effect || state.winner)
     return;
   const auto recruit = [&](NodeId site, std::size_t wanted) {
     if (!can_place_at(actor, site))
@@ -215,8 +220,8 @@ bool MatchSession::Frame::advance_swarm_phase() {
             enemies += state.botnet->payloads[index].has_value();
           } else if (faction == Faction::gnu) {
             enemies += state.gnu->adopted[index];
-          } else if (faction == Faction::worm) {
-            enemies += worm_at(*swarm.orchestrator);
+          } else if (worm_faction(faction)) {
+            enemies += worm_at(rival, *swarm.orchestrator);
           }
         }
       }

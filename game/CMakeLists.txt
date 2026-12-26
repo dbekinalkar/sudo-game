@@ -65,6 +65,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
       tests/spacex_test.cpp
       tests/crowdstrike_test.cpp
       tests/bears_test.cpp
+      tests/worm_profiles_test.cpp
       tests/setup_test.cpp
     )
     target_link_libraries(sudo_game_tests PRIVATE sudo_game_core Catch2::Catch2WithMain)

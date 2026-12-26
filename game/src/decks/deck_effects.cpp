@@ -269,20 +269,20 @@ MatchSession::Frame::take_card_action(Seat actor, const CardAction &action,
   if (const auto *movement = std::get_if<MoveProcesses>(&action))
     return target ? CommandStatus::invalid_target
                   : move_for_effect(actor, *movement);
-  if (state.faction_for(actor) == Faction::worm &&
-      !exhaust_worm(Module::exploit))
+  if (worm_faction(state.faction_for(actor)) &&
+      !exhaust_worm(actor, Module::exploit))
     return CommandStatus::invalid_worm_action;
   return start_battle(actor, std::get<StartBattle>(action).node, target);
 }
 
 CommandStatus
 MatchSession::Frame::move_for_effect(Seat actor, const MoveProcesses &command) {
-  if (!state.worm || state.faction_for(actor) != Faction::worm)
+  if (!state.worms[seat_index(actor)])
     return move(actor, command);
-  if (command.count != 1 || command.shuttle || !worm_at(command.from) ||
+  if (command.count != 1 || command.shuttle || !worm_at(actor, command.from) ||
       node_index(command.to) >= state.board.size())
     return CommandStatus::invalid_worm_action;
-  return move_worm(WormMove{command.to, false});
+  return move_worm(actor, WormMove{command.to, false});
 }
 
 CommandStatus
@@ -459,11 +459,11 @@ bool MatchSession::Frame::battle_pending() const {
 
 bool MatchSession::Frame::battle_responses_pending() const {
   return state.battle || state.before_roll || state.after_roll ||
-         state.swarm_fault_battle || !state.scale_bounties.empty() ||
-         state.bears_ability || state.bears_capture ||
-         !state.bears_dispersals.empty() || state.damage || state.storage_hub ||
-         state.restore || (state.aws && !state.aws->outage.empty()) ||
-         !gnu_responses().empty();
+         state.worm_battle || state.swarm_fault_battle ||
+         !state.scale_bounties.empty() || state.bears_ability ||
+         state.bears_capture || !state.bears_dispersals.empty() ||
+         state.damage || state.storage_hub || state.restore ||
+         (state.aws && !state.aws->outage.empty()) || !gnu_responses().empty();
 }
 
 bool MatchSession::Frame::can_take_battle(Seat attacker, NodeId node,
@@ -473,12 +473,8 @@ bool MatchSession::Frame::can_take_battle(Seat attacker, NodeId node,
                can_start_battle(attacker, node, seat);
       }))
     return false;
-  return state.faction_for(attacker) != Faction::worm || !state.worm ||
-         std::ranges::any_of(state.worm->view.modules,
-                             [](const WormModule &module) {
-                               return module.type == Module::exploit &&
-                                      module.ready && !module.damaged;
-                             });
+  return !state.worms[seat_index(attacker)] ||
+         worm_ready(attacker, Module::exploit);
 }
 
 void MatchSession::Frame::offer_retry_attack() {
@@ -609,19 +605,21 @@ CommandStatus MatchSession::Frame::resolve_movement_effect(
     return move_for_effect(actor, *move);
   }
   const auto &move = std::get<WormMove>(*command.move);
-  if (state.faction_for(actor) != Faction::worm || !state.worm || move.hop ||
+  if (!state.worms[seat_index(actor)] || move.hop ||
       !std::holds_alternative<NodeId>(move.to) ||
-      (destination != state.worm->view.pawn && destination != move.to) ||
+      (destination != state.worms[seat_index(actor)]->view.pawn &&
+       destination != move.to) ||
       node_index(std::get<NodeId>(move.to)) >= state.board.size())
     return CommandStatus::invalid_effect;
-  return move_worm(move);
+  return move_worm(actor, move);
 }
 
 bool MatchSession::Frame::can_batch_move() const {
-  if (state.worm && state.faction_for(state.active) == Faction::worm) {
+  if (state.worms[seat_index(state.active)]) {
     return std::ranges::any_of(state.map.nodes, [&](const CampusNode &node) {
       Frame probe{state, random, {}, {}};
-      return probe.move_worm({node.id, false}) == CommandStatus::accepted;
+      return probe.move_worm(state.active, {node.id, false}) ==
+             CommandStatus::accepted;
     });
   }
   return std::ranges::any_of(state.map.nodes, [&](const CampusNode &origin) {
@@ -669,11 +667,11 @@ CommandStatus MatchSession::Frame::batch_move(const BatchMove &command,
   } else {
     const auto &worm_move = std::get<WormMove>(command.move);
     const auto *node = std::get_if<NodeId>(&worm_move.to);
-    if (!state.worm || state.faction_for(actor) != Faction::worm ||
-        worm_move.hop || !node || node_index(*node) >= state.board.size())
+    if (!state.worms[seat_index(actor)] || worm_move.hop || !node ||
+        node_index(*node) >= state.board.size())
       return CommandStatus::invalid_worm_action;
     destination = *node;
-    status = move_worm(worm_move);
+    status = move_worm(actor, worm_move);
   }
   if (status != CommandStatus::accepted)
     return status;

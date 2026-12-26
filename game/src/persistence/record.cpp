@@ -19,6 +19,7 @@ constexpr std::string_view magic = "SUDO-MATCH-3";
 constexpr std::string_view roster_magic = "SUDO-MATCH-4";
 constexpr std::string_view draft_magic = "SUDO-MATCH-5";
 constexpr std::string_view relocation_magic = "SUDO-MATCH-6";
+constexpr std::string_view worm_magic = "SUDO-MATCH-7";
 constexpr std::size_t max_vector_size = 100000;
 constexpr std::size_t max_values = 4000000;
 
@@ -170,6 +171,15 @@ FIELDS(WormSalvage, v.card)
 FIELDS(WormHideout, v.modules)
 FIELDS(WormTerminate, v.target)
 FIELDS(WormTrim, v.modules)
+FIELDS(WormInstigate, v.attacker, v.defender)
+FIELDS(WormBrick)
+FIELDS(WormImprovise, v.subroutine, v.draw, v.module, v.cost_slot)
+FIELDS(WormJump, v.to)
+FIELDS(WormCon, v.subroutine, v.draw, v.modules)
+FIELDS(WormDuel, v.victim, v.module)
+FIELDS(WormCoerce, v.card, v.type)
+FIELDS(WormBattleResponse, v.accept)
+FIELDS(ChooseHostModule, v.type)
 FIELDS(VirusRun, v.kind, v.card, v.node)
 FIELDS(VirusRaid, v.source, v.move, v.battle)
 FIELDS(VirusConvert, v.node)
@@ -332,15 +342,21 @@ private:
 bool write_match_record(std::ostream &output, MatchRecord record) {
   if (record.factions && record.draft)
     return false;
-  output << (record.relocate_preplaced_landmark ? relocation_magic
-             : record.draft                     ? draft_magic
-             : record.factions                  ? roster_magic
-                                                : magic)
+  output << (record.worm_pack != WormPack::base   ? worm_magic
+             : record.relocate_preplaced_landmark ? relocation_magic
+             : record.draft                       ? draft_magic
+             : record.factions                    ? roster_magic
+                                                  : magic)
          << '\n';
   RecordStream<false> archive(output);
   if (!archive.value(record) || !archive.value(record.landmarks))
     return false;
-  if (record.relocate_preplaced_landmark) {
+  if (record.worm_pack != WormPack::base) {
+    if (!archive.value(record.factions) || !archive.value(record.draft) ||
+        !archive.value(record.relocate_preplaced_landmark) ||
+        !archive.value(record.worm_pack))
+      return false;
+  } else if (record.relocate_preplaced_landmark) {
     if (!archive.value(record.factions) || !archive.value(record.draft))
       return false;
   } else if ((record.factions && !archive.value(*record.factions)) ||
@@ -354,21 +370,26 @@ std::optional<MatchRecord> read_match_record(std::istream &input) {
   std::string header;
   input.width(24);
   if (!(input >> header) ||
-      (header != relocation_magic && header != draft_magic &&
-       header != roster_magic && header != magic && header != landmark_magic &&
-       header != old_magic))
+      (header != worm_magic && header != relocation_magic &&
+       header != draft_magic && header != roster_magic && header != magic &&
+       header != landmark_magic && header != old_magic))
     return std::nullopt;
   MatchRecord record{};
   record.relocate_preplaced_landmark = header == relocation_magic;
   RecordStream<true> archive(
-      input, record.relocate_preplaced_landmark || header == draft_magic ||
-                 header == roster_magic || header == magic);
+      input, header == worm_magic || record.relocate_preplaced_landmark ||
+                 header == draft_magic || header == roster_magic ||
+                 header == magic);
   if (!archive.value(record) ||
       (header != old_magic && !archive.value(record.landmarks)) ||
       (header == roster_magic && !archive.value(record.factions.emplace())) ||
       (header == draft_magic && !archive.value(record.draft.emplace())) ||
-      (record.relocate_preplaced_landmark &&
-       (!archive.value(record.factions) || !archive.value(record.draft))))
+      (header == relocation_magic &&
+       (!archive.value(record.factions) || !archive.value(record.draft))) ||
+      (header == worm_magic &&
+       (!archive.value(record.factions) || !archive.value(record.draft) ||
+        !archive.value(record.relocate_preplaced_landmark) ||
+        !archive.value(record.worm_pack))))
     return std::nullopt;
   input >> std::ws;
   if (!input.eof() || input.bad())

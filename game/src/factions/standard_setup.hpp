@@ -35,6 +35,7 @@ enum class Faction {
   spacex,
   crowdstrike,
   bears,
+  worm_two,
   count
 };
 
@@ -44,6 +45,7 @@ std::string_view faction_name(Faction faction);
 std::optional<Faction> parse_faction(std::string_view name);
 std::size_t faction_reach(Faction faction);
 bool militant_faction(Faction faction);
+bool worm_faction(std::optional<Faction> faction);
 
 enum class IbmOperator { compiler, provisioning, strike, salvage };
 enum class JobColumn { recruit, move, battle, build };
@@ -75,7 +77,7 @@ struct StandardSetup {
   std::optional<MicrosoftSetup> microsoft;
   std::optional<IbmSetup> ibm;
   bool gnu = false;
-  bool worm = false;
+  SeatArray<bool> worm_ready{};
   std::optional<VirusSetup> virus;
   std::optional<NodeId> aws_home;
   bool att = false;

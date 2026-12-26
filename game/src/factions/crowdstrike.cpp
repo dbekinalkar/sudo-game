@@ -48,11 +48,12 @@ void MatchSession::Frame::stand_down_endpoints(Seat actor) {
 
 std::optional<Seat>
 MatchSession::Frame::crowd_worm_support(const BattlePrompt &battle) const {
-  if (!state.crowdstrike || state.faction_for(battle.attacker) != Faction::worm)
+  if (!state.crowdstrike || !worm_faction(state.faction_for(battle.attacker)))
     return std::nullopt;
   const auto seat = state.standard->seat_for(Faction::crowdstrike).value();
   if (seat == battle.defender ||
-      state.worm->view.relationships[seat_index(seat)] != WormTrust::allied ||
+      state.worms[seat_index(battle.attacker)]
+              ->view.relationships[seat_index(seat)] != WormTrust::allied ||
       !state.board[node_index(battle.node)].processes[seat_index(seat)])
     return std::nullopt;
   return seat;
@@ -63,7 +64,7 @@ MatchSession::Frame::crowd_intervention(const BattlePrompt &battle) const {
   if (!state.crowdstrike ||
       state.crowdstrike->endpoints[node_index(battle.node)] ==
           EndpointMode::none ||
-      state.faction_for(battle.defender) == Faction::worm)
+      worm_faction(state.faction_for(battle.defender)))
     return std::nullopt;
   const auto seat = state.standard->seat_for(Faction::crowdstrike).value();
   if (seat == battle.attacker || seat == battle.defender ||

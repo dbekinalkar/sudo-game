@@ -1057,11 +1057,9 @@ export function createMatchScreen(root, submit, requestChoices) {
                       ? "Confirm one move"
                       : "Confirm both moves"
                     : "Confirm " +
-                      (draft.command === "job"
-                        ? label("job")
-                        : label(draft.command).replace(/^./, (letter) =>
-                            letter.toLowerCase(),
-                          )),
+                      (draft.command === "build"
+                        ? "build"
+                        : label(draft.command)),
                 () => play(draft.command, draft.prefix),
                 {
                   class: "primary",

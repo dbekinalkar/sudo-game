@@ -249,8 +249,12 @@ try {
         )) {
           if (!node.textContent.trim() && !node.getAttribute("aria-label"))
             issues.push("Unlabeled control");
-          if (/\bibm\b|\bgnu\b/.test(node.textContent))
-            issues.push("Faction acronym appears in lowercase");
+          if (
+            [...node.textContent.matchAll(/\b(?:IBM|GNU)\b/gi)].some(
+              ([name]) => name !== name.toUpperCase(),
+            )
+          )
+            issues.push("Faction acronym has incorrect capitalization");
         }
         // Store structural observations only. Names, card text, and room IDs
         // never enter evidence, including for nonacting players.

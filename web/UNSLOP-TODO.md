@@ -37,4 +37,5 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 
 ## Confirmation labels
 
-- [ ] **The GNU response caption has mixed case.** A GNU response-order confirmation passes “GNU order” through a helper that lowercases the first character, producing “Confirm gNU order.” Preserve a faction acronym at the start of a confirmation. Keep the established **Confirm build** and **Confirm Run IBM job** captions.
+- [x] **The GNU response caption has mixed case.** A GNU response-order confirmation passes “GNU order” through a helper that lowercases the first character, producing “Confirm gNU order.” Preserve a faction acronym at the start of a confirmation. Keep the established **Confirm build** and **Confirm Run IBM job** captions.
+- **Retest** The seeded GNU response-order replay checks **Confirm GNU order** during the nested response and submits it successfully.

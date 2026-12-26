@@ -320,8 +320,17 @@ async function guidedSamples(name, seed, roster, custom = null) {
             }
             await page.locator(`[data-next-option="${arg}"]`).press("Enter");
           }
-          if (!(command === "job" && args.length === 1))
-            await page.locator("[data-submit-choice]").press("Enter");
+          if (!(command === "job" && args.length === 1)) {
+            const confirm = page.locator("[data-submit-choice]");
+            const captions = {
+              build: "Confirm build",
+              job: "Confirm Run IBM job",
+              "gnu-order": "Confirm GNU order",
+            };
+            if (captions[command])
+              assert.equal(await confirm.innerText(), captions[command]);
+            await confirm.press("Enter");
+          }
         }
         const accepted = await response;
         assert(accepted.ok(), await accepted.text());

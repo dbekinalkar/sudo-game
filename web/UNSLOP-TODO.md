@@ -34,3 +34,7 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 
 - [x] **Connection status pushes the bottom of the rail off-screen.** Campus, Base, Standard, setup revision 0 at 1280×800, Microsoft seat 1 observing IBM placement. A temporary connection interruption appeared above the match shell, and the rail extended below the desktop viewport. Expected the status to remain legible while the match shell stays the same size.
 - **Retest** Interrupted and restored the Microsoft guest’s browser network connection at 1280×800. The status was visible during both transitions, and the rail bounds remained identical. The four-seat browser smoke test now repeats that check.
+
+## Confirmation labels
+
+- [ ] **The GNU response caption has mixed case.** A GNU response-order confirmation passes “GNU order” through a helper that lowercases the first character, producing “Confirm gNU order.” Preserve a faction acronym at the start of a confirmation. Keep the established **Confirm build** and **Confirm Run IBM job** captions.

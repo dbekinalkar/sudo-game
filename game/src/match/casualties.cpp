@@ -6,12 +6,11 @@
 namespace sudo_game {
 namespace {
 
-std::vector<Casualty> targets(const NodeState &node, NodeId id, Seat victim,
-                              const StandardSetup &standard,
-                              bool adoption = false,
-                              const AwsView *aws = nullptr,
-                              const AttState *att = nullptr,
-                              const BotnetState *botnet = nullptr) {
+std::vector<Casualty>
+targets(const NodeState &node, NodeId id, Seat victim,
+        const StandardSetup &standard, bool adoption = false,
+        const AwsView *aws = nullptr, const AttState *att = nullptr,
+        const BotnetState *botnet = nullptr, const SwarmView *swarm = nullptr) {
   std::vector<Casualty> options;
   for (std::size_t index = 0; index < node.slots.size(); ++index) {
     const auto *service = std::get_if<Service>(&node.slots[index]);
@@ -35,6 +34,9 @@ std::vector<Casualty> targets(const NodeState &node, NodeId id, Seat victim,
   else if (botnet && standard.faction_for(victim) == Faction::botnet &&
            botnet->payloads[node_index(id)])
     options.push_back(Casualty::payload);
+  else if (swarm && standard.faction_for(victim) == Faction::swarm &&
+           swarm->overloads[node_index(id)])
+    options.push_back(Casualty::overload);
   return options;
 }
 
@@ -48,6 +50,7 @@ struct DamageLosses {
   bool aws_service = false;
   bool exchange = false;
   bool payload = false;
+  bool overload = false;
 };
 
 DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
@@ -70,6 +73,10 @@ DamageLosses remove_pieces(NodeState &node, NodeId id, Seat victim,
       break;
     case Casualty::adoption:
       losses.adoption = true;
+      ++losses.tokens;
+      break;
+    case Casualty::overload:
+      losses.overload = true;
       ++losses.tokens;
       break;
     case Casualty::payload:
@@ -120,7 +127,8 @@ CommandStatus MatchSession::Frame::terminate_worm(const WormTerminate &command,
       node, *id, *victim, *state.standard,
       state.gnu_copyleft && state.gnu && state.gnu->adopted[index],
       state.aws ? &*state.aws : nullptr, state.att ? &*state.att : nullptr,
-      state.botnet ? &*state.botnet : nullptr);
+      state.botnet ? &*state.botnet : nullptr,
+      state.swarm ? &*state.swarm : nullptr);
   if (node.processes[seat_index(*victim)]) {
     if (command.target)
       return CommandStatus::invalid_worm_action;
@@ -143,6 +151,8 @@ CommandStatus MatchSession::Frame::terminate_worm(const WormTerminate &command,
     lose_att_exchange(*id);
   if (loss.payload)
     remove_botnet_payload(*id);
+  if (loss.overload)
+    state.swarm->overloads[node_index(*id)] = false;
   if (loss.adoption) {
     state.gnu->adopted[index] = false;
     state.gnu->activated[index] = false;
@@ -235,7 +245,8 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
     const auto options = targets(node, command.node, seat, *state.standard,
                                  false, state.aws ? &*state.aws : nullptr,
                                  state.att ? &*state.att : nullptr,
-                                 state.botnet ? &*state.botnet : nullptr);
+                                 state.botnet ? &*state.botnet : nullptr,
+                                 state.swarm ? &*state.swarm : nullptr);
     const auto losses = remove_pieces(node, command.node, seat, *state.standard,
                                       node.processes[seat_index(seat)], options,
                                       state.aws ? &*state.aws : nullptr);
@@ -247,6 +258,8 @@ CommandStatus MatchSession::Frame::clean_install(const CleanInstall &command) {
       lose_att_exchange(command.node);
     if (losses.payload)
       remove_botnet_payload(command.node);
+    if (losses.overload)
+      state.swarm->overloads[index] = false;
     const auto total = losses.processes + losses.services + losses.tokens;
     if (total)
       events.push_back({.kind = EventKind::pieces_removed,
@@ -305,7 +318,7 @@ void MatchSession::Frame::resolve_node_failure(Seat actor, CardId card,
 
 void MatchSession::Frame::remove_enemy_node_pieces(
     Seat actor, std::span<const NodeId> nodes,
-    std::optional<CardId> failed_card) {
+    std::optional<CardId> failed_card, bool tokens_and_services_only) {
   state.immediate_effect = PendingImmediateEffect{failed_card, {}};
   SeatCounts points{};
   bool aws_service = false;
@@ -321,17 +334,21 @@ void MatchSession::Frame::remove_enemy_node_pieces(
           node, printed.id, victim, *state.standard,
           state.gnu_copyleft && state.gnu && state.gnu->adopted[index],
           state.aws ? &*state.aws : nullptr, state.att ? &*state.att : nullptr,
-          state.botnet ? &*state.botnet : nullptr);
+          state.botnet ? &*state.botnet : nullptr,
+          state.swarm ? &*state.swarm : nullptr);
       const auto losses =
           remove_pieces(node, printed.id, victim, *state.standard,
-                        att_buyer_has_lease(actor) &&
-                                state.faction_for(victim) == Faction::att
+                        (tokens_and_services_only ||
+                         (att_buyer_has_lease(actor) &&
+                          state.faction_for(victim) == Faction::att))
                             ? 0
                             : node.processes[seat_index(victim)],
                         options, state.aws ? &*state.aws : nullptr);
       aws_service |= losses.aws_service;
       if (losses.payload)
         botnet_losses.push_back(id);
+      if (losses.overload)
+        state.swarm->overloads[index] = false;
       if (losses.exchange)
         lose_att_exchange(printed.id);
       if (losses.distribution)
@@ -343,7 +360,8 @@ void MatchSession::Frame::remove_enemy_node_pieces(
         state.gnu->activated[index] = false;
         queue_copyleft(actor, printed.id);
       }
-      if (state.faction_for(victim) == Faction::worm && worm_at(printed.id)) {
+      if (!tokens_and_services_only &&
+          state.faction_for(victim) == Faction::worm && worm_at(printed.id)) {
         const auto undamaged = undamaged_worm_modules();
         if (undamaged.size() <= 3)
           damage_worm_modules(undamaged);
@@ -405,7 +423,19 @@ MatchSession::Frame::choose_restore_node(const ChooseRestoreNode &choice) {
 void MatchSession::Frame::begin_damage(
     const BattlePrompt &battle, std::optional<std::array<std::size_t, 2>> rolls,
     SeatCounts hits, std::optional<InterruptContinuation> continuation) {
-  state.damage = PendingDamage{battle,
+  auto combat = battle;
+  if (state.swarm && !combat.swarm_hardening_used &&
+      state.swarm->objective == SwarmObjective::hardening) {
+    for (const auto seat : {combat.attacker, combat.defender}) {
+      if (!swarm_at(seat, combat.node) || hits[seat_index(seat)] == 0)
+        continue;
+      --hits[seat_index(seat)];
+      combat.swarm_hardening_used = true;
+      if (continuation)
+        continuation->battle.swarm_hardening_used = true;
+    }
+  }
+  state.damage = PendingDamage{combat,
                                BattleResult{battle.node, rolls, 0, 0},
                                hits,
                                {},
@@ -446,7 +476,8 @@ void MatchSession::Frame::advance_damage() {
         node, id, victim, *state.standard,
         state.gnu_copyleft && state.gnu && state.gnu->adopted[node_index(id)],
         state.aws ? &*state.aws : nullptr, state.att ? &*state.att : nullptr,
-        state.botnet ? &*state.botnet : nullptr);
+        state.botnet ? &*state.botnet : nullptr,
+        state.swarm ? &*state.swarm : nullptr);
     const auto rival = victim == damage.battle.attacker
                            ? damage.battle.defender
                            : damage.battle.attacker;
@@ -480,6 +511,17 @@ void MatchSession::Frame::advance_damage() {
     node.processes[seat_index(carrier)] -=
         attack_lease_losses + defend_lease_losses;
   }
+  const auto remove_orchestrator = [&](Seat seat, std::size_t own_hits) {
+    if (swarm_at(seat, id) && own_hits > node.processes[seat_index(seat)]) {
+      state.swarm->orchestrator.reset();
+      return std::size_t{1};
+    }
+    return std::size_t{0};
+  };
+  const auto attack_orchestrator = remove_orchestrator(
+      attacker, resolved.hits[attacker_index] - attack_lease_losses);
+  const auto defend_orchestrator = remove_orchestrator(
+      defender, resolved.hits[defender_index] - defend_lease_losses);
   const auto attacker_losses = remove_pieces(
       node, id, attacker, *state.standard,
       resolved.hits[attacker_index] - attack_lease_losses,
@@ -496,6 +538,13 @@ void MatchSession::Frame::advance_damage() {
     lose_att_exchange(id);
   if (attacker_losses.payload || defender_losses.payload)
     remove_botnet_payload(id);
+  if (attacker_losses.overload || defender_losses.overload)
+    state.swarm->overloads[node_index(id)] = false;
+  if (state.swarm_loot_battle && !resolved.continuation &&
+      state.swarm_loot_battle->attacker == attacker &&
+      state.swarm_loot_battle->defender == defender &&
+      state.swarm_loot_battle->node == id)
+    state.swarm_loot_resolved = true;
   const auto hosts_lost =
       attacker_losses.infected_hosts + defender_losses.infected_hosts;
   for (std::size_t loss = 0; loss < hosts_lost; ++loss)
@@ -508,8 +557,10 @@ void MatchSession::Frame::advance_damage() {
     queue_copyleft(attacker_losses.adoption ? defender : attacker, id);
   }
   auto result = resolved.result;
-  result.attacker_losses = attacker_losses.processes + attack_lease_losses;
-  result.defender_losses = defender_losses.processes + defend_lease_losses;
+  result.attacker_losses =
+      attacker_losses.processes + attack_lease_losses + attack_orchestrator;
+  result.defender_losses =
+      defender_losses.processes + defend_lease_losses + defend_orchestrator;
   result.attacker_services_lost = attacker_losses.services;
   result.defender_services_lost = defender_losses.services;
   result.attacker_tokens_lost = attacker_losses.tokens;

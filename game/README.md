@@ -122,6 +122,12 @@ Choose `factions botnet aws` in the interactive lobby. Standard setup uses `setu
 
 Use `botnet plant NODE ddos|lockout|blackmail|phishing` and `botnet swap NODE NODE` in Run. Advance through Init with `end` to compile, flip eligible Payloads with `botnet flip NODE`, and recruit with `botnet recruit CARD_ID`. For a Root payment, add the ordinary suit name. During Sync, enter `botnet overtime` to exchange the draw for one Run action. Other factions can use `probe NODE PAYLOAD CARD_ID` while they have pieces at a hidden Payload's node.
 
+### AI Swarm playtest
+
+Choose `factions swarm aws` in the interactive lobby. Place the Orchestrator and first GPU Cluster with `setup-swarm NODE`. In Init, the command panel lists the legal Objectives and any placement choices from Cascade. Enter `swarm objective INDEX` to select the turn's Objective.
+
+Use `swarm compile keep|score CARD_ID NODE ...` to choose what happens to a compiled module. In Command, use `swarm build CARD_ID NODE`, `move`, or `swarm battle NODE [DEFENDER_SEAT]`. Use `swarm loot NODE [DEFENDER_SEAT]` when the defender has a compiled module, then `swarm take MODULE_INDEX` if you rule the site after battle. During Advance, `swarm advance NODE COUNT` moves the Orchestrator and the named number of ordinary processes. In Sync, use `swarm overload CARD_ID NODE` before ending the phase.
+
 ### Maps
 
 Campus is the default. Prefix the play or server mode with `--map backbone` to use Backbone, for example `sudo_game --map backbone tui 42`. Enter numbered nodes on Backbone, such as `setup-microsoft 1 5 1 10` and `setup-ibm 3 compiler`. The seed fixes the four markers of each suit and the match record stores the map choice. Switchboard has a Shuttle. Use `shuttle FROM TO COUNT` to carry it on a move. On Firewall, use `open-link FROM TO CARD_ID` once during Run and score at Sync when you rule Relay. Partition keeps its Barrier and Bridge as separate movement links. For Outage, optionally select covered sites with `--map outage --outage 10 6 12`. The three choices are `10|11`, `6|8`, and `12|13`.

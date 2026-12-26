@@ -100,14 +100,15 @@ FactionRoster legacy_roster(MatchMode mode) {
 }
 
 std::string_view faction_name(Faction faction) {
-  constexpr std::array names{"Microsoft", "IBM", "GNU",  "Worm",
-                             "Virus",     "AWS", "AT&T", "Botnet"};
+  constexpr std::array names{"Microsoft", "IBM",  "GNU",    "Worm",    "Virus",
+                             "AWS",       "AT&T", "Botnet", "AI Swarm"};
   return names.at(static_cast<std::size_t>(faction));
 }
 
 std::optional<Faction> parse_faction(std::string_view name) {
-  constexpr std::array<std::string_view, 8> names{
-      "microsoft", "ibm", "gnu", "worm", "virus", "aws", "att", "botnet"};
+  constexpr std::array<std::string_view, 9> names{
+      "microsoft", "ibm", "gnu",    "worm", "virus",
+      "aws",       "att", "botnet", "swarm"};
   const auto found = std::ranges::find(names, name);
   if (found == names.end())
     return std::nullopt;
@@ -115,7 +116,7 @@ std::optional<Faction> parse_faction(std::string_view name) {
 }
 
 std::size_t faction_reach(Faction faction) {
-  constexpr std::array<std::size_t, 8> reach{10, 7, 3, 5, 2, 8, 5, 3};
+  constexpr std::array<std::size_t, 9> reach{10, 7, 3, 5, 2, 8, 5, 3, 9};
   return reach.at(static_cast<std::size_t>(faction));
 }
 
@@ -125,7 +126,7 @@ std::optional<Faction> StandardSetup::faction_for(Seat seat) const {
 
 bool militant_faction(Faction faction) {
   return faction == Faction::microsoft || faction == Faction::ibm ||
-         faction == Faction::aws;
+         faction == Faction::aws || faction == Faction::swarm;
 }
 
 std::optional<Seat> StandardSetup::seat_for(Faction faction) const {
@@ -142,10 +143,10 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
     return false;
   const auto faction = faction_for(actor);
   const auto player = seat_index(actor);
-  std::array homes{microsoft ? std::optional{microsoft->headquarters}
-                             : std::nullopt,
-                   ibm ? std::optional{ibm->home} : std::nullopt,
-                   virus ? std::optional{virus->home} : std::nullopt, aws_home};
+  std::array homes{
+      microsoft ? std::optional{microsoft->headquarters} : std::nullopt,
+      ibm ? std::optional{ibm->home} : std::nullopt,
+      virus ? std::optional{virus->home} : std::nullopt, aws_home, swarm_home};
   const auto open_corner = [&](NodeId node) {
     return map.opposite_corner(node).has_value() &&
            std::ranges::find(homes, node) == homes.end();
@@ -241,6 +242,14 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
         candidate[node_index(node.id)].processes[player] = 2;
     }
     aws_home = choice->home;
+  } else if (const auto *choice = std::get_if<SwarmSetup>(&command)) {
+    if (faction != Faction::swarm || swarm_home ||
+        !preferred_corner(choice->home) ||
+        !place_service(candidate, choice->home,
+                       {actor, ServiceType::gpu_cluster}, map))
+      return false;
+    candidate[node_index(choice->home)].processes[player] = 4;
+    swarm_home = choice->home;
   } else if (const auto *choice = std::get_if<BotnetSetup>(&command)) {
     if (!place_botnet(actor, *choice, candidate, map, false))
       return false;
@@ -262,7 +271,8 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
            (assigned == Faction::virus && virus) ||
            (assigned == Faction::aws && aws_home) ||
            (assigned == Faction::att && att) ||
-           (assigned == Faction::botnet && botnet);
+           (assigned == Faction::botnet && botnet) ||
+           (assigned == Faction::swarm && swarm_home);
   };
   waiting = std::ranges::all_of(order.participating(), ready)
                 ? std::nullopt

@@ -191,7 +191,7 @@ std::size_t MatchSession::Frame::battle_processes(Seat participant, Seat rival,
                                                   NodeId node) const {
   const auto &processes = state.board[node_index(node)].processes;
   const auto carrier = att_lessor(participant, rival);
-  return processes[seat_index(participant)] +
+  return processes[seat_index(participant)] + swarm_at(participant, node) +
          (carrier ? processes[seat_index(*carrier)] : 0);
 }
 

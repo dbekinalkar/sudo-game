@@ -139,7 +139,8 @@ enum class Casualty {
   adoption,
   gateway,
   exchange,
-  payload
+  payload,
+  overload
 };
 struct WormTerminate {
   std::optional<Casualty> target;
@@ -336,6 +337,12 @@ struct AttCompile {
 using AttAction = std::variant<CommitAttCredit, AttRecruit, OpenAttExchange,
                                AttCompile, SetAttPrices>;
 
+struct SwarmCompile {
+  CompileModule compile;
+  std::optional<CompileChoice> choice;
+  bool keep;
+};
+
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
     CompileModule, SetupCommand, March, RunAsAdministrator, BuildService,
@@ -352,7 +359,8 @@ using Command = std::variant<
     OrchestrateBattle, BatchMove, ResolveRetryAttack, ResolveMovementEffect,
     StartTargetedBattle, TakeMonopoly, ActivateMonopoly, ClaimMonopoly,
     DraftFaction, TargetedAction, AwsAction, ChooseAwsOutage, UseAwsService,
-    BuyAttService, AttAction, BotnetAction, ProbeBotnet>;
+    BuyAttService, AttAction, BotnetAction, ProbeBotnet, SwarmAction,
+    SwarmCompile>;
 
 enum class ActionSuit { compute, storage, network, root };
 constexpr std::array<std::string_view, 4> action_suits{"Compute", "Storage",
@@ -454,6 +462,8 @@ enum class CommandStatus {
   att_purchase_pending,
   invalid_botnet_action,
   locked_out,
+  invalid_swarm_action,
+  swarm_choice_required,
   aws_outage_required,
 };
 
@@ -466,6 +476,8 @@ struct BattlePrompt {
   bool ibm_salvage_scored = false;
   bool exception_handler_available = false;
   Seat defender = opponent(attacker);
+  bool swarm_fault_offered = false;
+  bool swarm_hardening_used = false;
 
   Seat responder() const {
     return window == BattleWindow::defender_interrupt ? defender : attacker;
@@ -589,6 +601,14 @@ enum class EventKind {
   botnet_phishing,
   botnet_probe,
   botnet_card_shown,
+  swarm_objective,
+  swarm_overload,
+  swarm_roll,
+  swarm_failover,
+  swarm_footprint,
+  swarm_module_gained,
+  swarm_module_removed,
+  swarm_loot,
   service_built,
   license_issued,
   init_licenses_placed,
@@ -761,6 +781,8 @@ struct PlayerView {
   std::optional<AwsView> aws;
   std::optional<AttView> att;
   std::optional<BotnetView> botnet;
+  std::optional<SwarmView> swarm;
+  std::optional<Seat> swarm_fault_responder;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -933,7 +955,6 @@ private:
 
   struct WormState {
     WormView view;
-    std::array<std::optional<Module>, campus_node_count> hosts;
     std::vector<Subroutine> deck;
     SeatCounts aids{};
   };
@@ -990,10 +1011,16 @@ private:
     std::optional<IbmQueue> ibm_queue;
     std::optional<GnuState> gnu;
     std::optional<WormState> worm;
+    std::array<std::vector<Module>, campus_node_count> host_modules;
+    bool hosts_stocked = false;
     std::optional<VirusState> virus;
     std::optional<AwsView> aws;
     std::optional<AttState> att;
     std::optional<BotnetState> botnet;
+    std::optional<SwarmView> swarm;
+    std::optional<BattlePrompt> swarm_fault_battle;
+    std::optional<BattlePrompt> swarm_loot_battle;
+    bool swarm_loot_resolved = false;
     std::optional<PendingCopyleft> copyleft;
     std::optional<InterruptContinuation> gnu_interrupt;
     std::optional<GnuResponse> gnu_response;
@@ -1070,6 +1097,20 @@ private:
     void draw(Seat actor);
     void deal_starting_cards(std::size_t count);
     void begin_faction_draft();
+    void start_swarm_init(Seat actor);
+    void advance_swarm_init(Seat actor);
+    void roll_swarm_overload(Seat actor);
+    bool advance_swarm_phase();
+    CommandStatus check_swarm_phase(const Command &command) const;
+    CommandStatus swarm_action(Seat actor, const SwarmAction &action);
+    CommandStatus swarm_battle(Seat actor, const SwarmBattle &action);
+    CommandStatus swarm_move_orchestrator(Seat actor,
+                                          const SwarmAdvanceMove &move);
+    CommandStatus resolve_swarm_fault(Seat actor,
+                                      const SwarmFaultTolerance &action);
+    void gain_swarm_module(Seat actor, Module module);
+    void advance_swarm_loot();
+    bool swarm_at(Seat actor, NodeId node) const;
     BotnetView view_botnet(Seat viewer) const;
     void start_botnet_turn();
     void draw_botnet_hand(Seat actor);
@@ -1080,7 +1121,8 @@ private:
     bool botnet_lockout(Seat actor, NodeId node) const;
     bool can_place_at(Seat actor, NodeId node) const;
     void remove_enemy_node_pieces(Seat actor, std::span<const NodeId> nodes,
-                                  std::optional<CardId> failed_card);
+                                  std::optional<CardId> failed_card,
+                                  bool tokens_and_services_only = false);
     void start_att_turn(Seat actor);
     void offer_att_services();
     CommandStatus buy_att_service(Seat actor, const BuyAttService &purchase);
@@ -1155,6 +1197,8 @@ private:
     std::size_t gnu_reserve() const;
     GnuView view_gnu(Seat viewer) const;
     void setup_worm(const WormSetup &setup);
+    void stock_abandoned_hosts();
+    std::optional<Module> take_host_module(NodeId node);
     void start_worm_init();
     CommandStatus check_worm_phase(const Command &command) const;
     CommandStatus refresh_worm(const WormRefresh &command);
@@ -1233,7 +1277,8 @@ private:
                           const std::optional<CardId> *aggressive = nullptr);
     CommandStatus compile(Seat actor, const CompileModule &command,
                           const CompileChoice *choice = nullptr,
-                          bool free = false);
+                          bool free = false,
+                          std::optional<bool> swarm_keep = {});
     bool can_compile_automatically(Seat actor) const;
     void finish_build_automation(Seat actor);
     void resolve_privilege_claim(Seat actor);

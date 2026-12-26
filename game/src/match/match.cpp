@@ -64,7 +64,8 @@ constexpr std::uint32_t landmark_relocation_record_version = 51;
 constexpr std::uint32_t aws_record_version = 52;
 constexpr std::uint32_t att_record_version = 53;
 constexpr std::uint32_t botnet_record_version = 54;
-constexpr std::uint32_t record_version = botnet_record_version;
+constexpr std::uint32_t swarm_record_version = 55;
+constexpr std::uint32_t record_version = swarm_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 
@@ -279,7 +280,8 @@ MatchSession::Frame::battle_defender(Seat actor, NodeId node,
         (faction == Faction::microsoft && state.manual_casualties) ||
         (faction == Faction::gnu && state.gnu_copyleft) ||
         faction == Faction::worm || faction == Faction::aws ||
-        faction == Faction::att || faction == Faction::botnet;
+        faction == Faction::att || faction == Faction::botnet ||
+        faction == Faction::swarm;
     if (!state.board[index].occupied_by(seat) &&
         !(tokens_targetable && faction_present(seat, node)))
       continue;
@@ -382,10 +384,19 @@ void MatchSession::Frame::resolve_rolled_battle(
   const bool strike =
       state.ibm_queue && state.faction_for(prompt.attacker) == Faction::ibm &&
       state.standard->ibm->system_operator == IbmOperator::strike;
-  const auto attack_hits =
-      (modifiers.firewall[defender_index] ? 0 : std::min(rolls[0], attacker)) +
-      (defender == 0) + strike + modifiers.brute_force +
-      modifiers.extra_hits[attacker_index];
+  const bool loot = state.swarm_loot_battle &&
+                    state.swarm_loot_battle->node == prompt.node &&
+                    state.swarm_loot_battle->attacker == prompt.attacker &&
+                    state.swarm_loot_battle->defender == prompt.defender;
+  const bool aggressive =
+      swarm_at(prompt.attacker, prompt.node) &&
+      state.swarm->objective == SwarmObjective::aggressive_optimization;
+  const auto attack_hits = (loot || modifiers.firewall[defender_index]
+                                ? 0
+                                : std::min(rolls[0], attacker)) +
+                           (defender == 0) + strike + aggressive +
+                           modifiers.brute_force +
+                           modifiers.extra_hits[attacker_index];
   const auto &payload = state.botnet
                             ? state.botnet->payloads[node_index(prompt.node)]
                             : std::optional<BotnetToken>{};
@@ -619,15 +630,16 @@ std::optional<Seat> MatchSession::Frame::ruler_at(NodeId node) const {
     token_strength[seat_index(*gnu)] = 2;
   const auto priority =
       state.ibm_queue ? standard.seat_for(Faction::ibm) : std::nullopt;
+  auto position = state.board[index];
+  if (state.swarm && state.swarm->orchestrator == node)
+    ++position.processes[seat_index(*standard.seat_for(Faction::swarm))];
   if (att_buyer_has_lease(state.active)) {
-    auto leased = state.board[index];
     const auto provider = state.standard->seat_for(Faction::att).value();
-    auto &processes = leased.processes[seat_index(provider)];
-    leased.processes[seat_index(state.active)] += processes;
+    auto &processes = position.processes[seat_index(provider)];
+    position.processes[seat_index(state.active)] += processes;
     processes = 0;
-    return leased.ruler(priority, token_strength);
   }
-  return state.board[index].ruler(priority, token_strength);
+  return position.ruler(priority, token_strength);
 }
 
 bool MatchSession::Frame::compilation_piece_at(Seat actor, NodeId node) const {
@@ -641,7 +653,8 @@ bool MatchSession::Frame::compilation_piece_at(Seat actor, NodeId node) const {
   return std::ranges::any_of(state.board[index].slots, [&](const auto &slot) {
     const auto *service = std::get_if<Service>(&slot);
     return service && service->owner == actor &&
-           (service->type == ServiceType::build_server ||
+           (service->type == ServiceType::gpu_cluster ||
+            service->type == ServiceType::build_server ||
             service->type == ServiceType::mainframe ||
             service->type == ServiceType::data_center ||
             service->type == ServiceType::billing_center ||
@@ -661,6 +674,10 @@ bool MatchSession::Frame::rules_at(Seat actor, NodeId node) const {
 
 void MatchSession::Frame::finish_init_start() {
   const auto faction = state.faction_for(state.active);
+  if (faction == Faction::swarm) {
+    start_swarm_init(state.active);
+    return;
+  }
   if (faction == Faction::botnet) {
     start_botnet_turn();
     return;
@@ -718,6 +735,10 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
                : CommandStatus::att_purchase_pending;
   if (std::holds_alternative<BuyAttService>(command))
     return CommandStatus::wrong_phase;
+  if (state.swarm && state.faction_for(state.active) == Faction::swarm &&
+      (state.swarm->loot || !state.swarm->pending_modules.empty() ||
+       !state.swarm->growth_sites.empty()))
+    return check_swarm_phase(command);
   const auto claim = std::holds_alternative<ClaimMonopoly>(command);
   if (state.turn->phase_offer == Effect::privilege_claim || claim)
     return state.turn->phase_offer == Effect::privilege_claim && claim
@@ -794,6 +815,11 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
                ? CommandStatus::accepted
                : CommandStatus::wrong_phase;
   }
+  if (state.faction_for(state.active) == Faction::swarm)
+    return check_swarm_phase(command);
+  if (std::holds_alternative<SwarmAction>(command) ||
+      std::holds_alternative<SwarmCompile>(command))
+    return CommandStatus::wrong_phase;
   if (state.faction_for(state.active) == Faction::botnet)
     return check_botnet_phase(command);
   if (std::holds_alternative<BotnetAction>(command))
@@ -953,6 +979,14 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
       return CommandStatus::accepted;
     }
   }
+  if (state.faction_for(state.active) == Faction::swarm) {
+    if (state.swarm->choosing_objective || !state.swarm->init_recruited ||
+        !state.swarm->growth_sites.empty() ||
+        !state.swarm->pending_modules.empty())
+      return CommandStatus::swarm_choice_required;
+    if (advance_swarm_phase())
+      return CommandStatus::accepted;
+  }
   if (state.faction_for(state.active) == Faction::botnet) {
     auto &botnet = *state.botnet;
     if (turn.phase == Phase::init && botnet.init != BotnetInitStep::recruit) {
@@ -1042,6 +1076,7 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
            state.faction_for(state.active) != Faction::aws &&
            state.faction_for(state.active) != Faction::att &&
            state.faction_for(state.active) != Faction::botnet &&
+           state.faction_for(state.active) != Faction::swarm &&
            (!state.gnu_distributions ||
             state.faction_for(state.active) != Faction::gnu))
     finish_sync_start();
@@ -1087,7 +1122,8 @@ void MatchSession::Frame::finish_sync_start() {
   const auto &tracks = state.standard->service_tracks;
   std::size_t draws = 1;
   if (state.faction_for(state.active) == Faction::att ||
-      state.faction_for(state.active) == Faction::botnet)
+      state.faction_for(state.active) == Faction::botnet ||
+      state.faction_for(state.active) == Faction::swarm)
     return;
   if (state.faction_for(state.active) == Faction::aws) {
     draws += aws_centers(state.active, ServiceType::billing_center);
@@ -1139,7 +1175,8 @@ void MatchSession::Frame::finish_sync_start() {
 CommandStatus MatchSession::Frame::compile(Seat actor,
                                            const CompileModule &command,
                                            const CompileChoice *choice,
-                                           bool free) {
+                                           bool free,
+                                           std::optional<bool> swarm_keep) {
   auto &hand = state.hands[seat_index(actor)];
   const auto card = std::ranges::find(hand, command.card);
   if (card == hand.end()) {
@@ -1346,13 +1383,15 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     auto slot = std::ranges::find_if(slots, [&](ExpansionSlot &candidate) {
       auto *service = std::get_if<Service>(&candidate);
       const auto eligible =
-          service && (virus ? service->type == ServiceType::infected_host &&
-                                  state.map.node(node).suit ==
-                                      virus_suit_name(state.virus->target)
-                            : service->type == ServiceType::build_server ||
-                                  service->type == ServiceType::mainframe ||
-                                  service->type == ServiceType::data_center ||
-                                  service->type == ServiceType::billing_center);
+          service &&
+          (virus ? service->type == ServiceType::infected_host &&
+                       state.map.node(node).suit ==
+                           virus_suit_name(state.virus->target)
+                 : service->type == ServiceType::build_server ||
+                       service->type == ServiceType::mainframe ||
+                       service->type == ServiceType::data_center ||
+                       service->type == ServiceType::billing_center ||
+                       service->type == ServiceType::gpu_cluster);
       return eligible && service->owner == actor && !service->activated &&
              std::ranges::find(selected, service) == selected.end();
     });
@@ -1386,7 +1425,11 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
     return CommandStatus::accepted;
   }
   --state.module_market[module_index(recipe->module)];
-  if (worm)
+  const auto swarm = state.faction_for(actor) == Faction::swarm;
+  if (swarm) {
+    if (swarm_keep.value_or(true))
+      gain_swarm_module(actor, recipe->module);
+  } else if (worm)
     state.worm->view.modules.push_back({recipe->module});
   else
     ++state.compiled_modules[seat_index(actor)][module_index(recipe->module)];
@@ -1397,7 +1440,9 @@ CommandStatus MatchSession::Frame::compile(Seat actor,
                               state.ibm_queue.has_value()
                         : !selected.empty() &&
                               selected.front()->type == ServiceType::mainframe;
-  const auto base_points = ibm && !compiler_operator ? 1 : recipe->points;
+  const auto base_points = swarm && swarm_keep.value_or(true) ? 0
+                           : ibm && !compiler_operator        ? 1
+                                                              : recipe->points;
   const auto cluster = state.map.landmark(LandmarkKind::build_cluster);
   auto &cluster_used = state.used_landmarks[static_cast<std::size_t>(
       LandmarkKind::build_cluster)];
@@ -1709,6 +1754,9 @@ void MatchSession::Frame::initialize_faction(Faction faction) {
   case Faction::virus:
     state.virus.emplace();
     break;
+  case Faction::swarm:
+    state.swarm.emplace();
+    break;
   case Faction::botnet:
     state.botnet.emplace();
     break;
@@ -1824,6 +1872,9 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       {},
   };
   view.aws = state.aws;
+  view.swarm = state.swarm;
+  if (state.swarm_fault_battle)
+    view.swarm_fault_responder = state.standard->seat_for(Faction::swarm);
   if (state.botnet)
     view.botnet = frames_[cursor_].view_botnet(viewer);
   if (state.att) {
@@ -2049,6 +2100,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *copyleft = std::get_if<CopyleftResponse>(&action);
   const auto *trim_repo = std::get_if<TrimRepo>(&action);
   const auto *gnu_order = std::get_if<OrderGnuResponses>(&action);
+  const auto *swarm_action = std::get_if<SwarmAction>(&action);
+  const auto *swarm_compile = std::get_if<SwarmCompile>(&action);
+  const auto *swarm_fault =
+      swarm_action ? std::get_if<SwarmFaultTolerance>(swarm_action) : nullptr;
   const auto *aws_outage = std::get_if<ChooseAwsOutage>(&action);
   const auto gnu_responses = current.gnu_responses();
   const auto waiting =
@@ -2124,7 +2179,12 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *effects = aggressive ? &aggressive->effects
                                    : std::get_if<ChooseBattleEffects>(&action);
   const auto *effect_order = std::get_if<OrderBattleEffects>(&action);
-  if (current.state.aws && !current.state.aws->outage.empty()) {
+  if (current.state.swarm_fault_battle) {
+    if (!swarm_fault || current.state.faction_for(actor) != Faction::swarm)
+      return CommandStatus::swarm_choice_required;
+  } else if (swarm_fault) {
+    return CommandStatus::wrong_phase;
+  } else if (current.state.aws && !current.state.aws->outage.empty()) {
     if (!aws_outage || current.state.faction_for(actor) != Faction::aws)
       return CommandStatus::aws_outage_required;
   } else if (aws_outage) {
@@ -2225,10 +2285,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (actor != current.state.active) {
     return CommandStatus::wrong_turn;
   }
-  if (current.state.turn && !aws_outage && !gift && !storage_hub &&
-      !storage_order && !copyleft && !trim_repo && !gnu_order && !worm_damage &&
-      !before_response && !retry && !current.state.orchestrating &&
-      !current.state.batch_processing &&
+  if (current.state.turn && !swarm_fault && !aws_outage && !gift &&
+      !storage_hub && !storage_order && !copyleft && !trim_repo && !gnu_order &&
+      !worm_damage && !before_response && !retry &&
+      !current.state.orchestrating && !current.state.batch_processing &&
       current.state.movement_effects.empty()) {
     const auto status = targeted
                             ? current.check_phase(StartBattle{targeted->node})
@@ -2302,6 +2362,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       state.att->prices = att_setup->prices;
       state.att->payments[seat_index(actor)] = 3;
     }
+    if (const auto *swarm_setup = std::get_if<SwarmSetup>(setup)) {
+      state.swarm->orchestrator = swarm_setup->home;
+      next.stock_abandoned_hosts();
+    }
     if (const auto *aws_setup = std::get_if<AwsSetup>(setup))
       state.aws->gateways[node_index(aws_setup->home)] = true;
     if (std::holds_alternative<GnuSetup>(*setup)) {
@@ -2333,6 +2397,17 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return status;
   } else if (open_link) {
     const auto status = next.open_link(actor, *open_link);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (swarm_fault || swarm_action || swarm_compile) {
+    const auto status =
+        swarm_fault ? next.resolve_swarm_fault(actor, *swarm_fault)
+        : swarm_action
+            ? next.swarm_action(actor, *swarm_action)
+            : next.compile(actor, swarm_compile->compile,
+                           swarm_compile->choice ? &*swarm_compile->choice
+                                                 : nullptr,
+                           false, swarm_compile->keep);
     if (status != CommandStatus::accepted)
       return status;
   } else if (const auto *probe = std::get_if<ProbeBotnet>(&action)) {
@@ -2594,6 +2669,11 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     next.finish_orchestration();
   if (state.batch_processing)
     next.advance_batch_processing();
+  if (state.swarm) {
+    next.advance_swarm_loot();
+    if (state.faction_for(state.active) == Faction::swarm)
+      next.advance_swarm_init(state.active);
+  }
   if (preview)
     return CommandStatus::accepted;
   if (cursor_ + 1 == frames_.size()) {
@@ -2698,6 +2778,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != landmark_relocation_record_version &&
        record.version != aws_record_version &&
        record.version != att_record_version &&
+       record.version != botnet_record_version &&
        record.version != record_version) ||
       (record.factions && (record.version < roster_record_version ||
                            record.mode != MatchMode::standard ||
@@ -2757,6 +2838,13 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
              record.factions->end()) ||
         (record.draft &&
          std::ranges::find(record.draft->eligible, Faction::botnet) !=
+             record.draft->eligible.end()))) ||
+      (record.version < swarm_record_version &&
+       ((record.factions &&
+         std::ranges::find(*record.factions, Faction::swarm) !=
+             record.factions->end()) ||
+        (record.draft &&
+         std::ranges::find(record.draft->eligible, Faction::swarm) !=
              record.draft->eligible.end()))) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;

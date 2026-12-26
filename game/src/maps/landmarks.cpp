@@ -60,6 +60,9 @@ bool MatchSession::Frame::faction_present(Seat actor, NodeId node) const {
     return microsoft_present(node);
   if (faction == Faction::worm && worm_at(node))
     return true;
+  if (swarm_at(actor, node) || (faction == Faction::swarm && state.swarm &&
+                                state.swarm->overloads[index]))
+    return true;
   if (faction == Faction::botnet && state.botnet &&
       state.botnet->payloads[index])
     return true;

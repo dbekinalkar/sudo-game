@@ -448,8 +448,9 @@ bool MatchSession::Frame::battle_pending() const {
 
 bool MatchSession::Frame::battle_responses_pending() const {
   return state.battle || state.before_roll || state.after_roll ||
-         state.damage || state.storage_hub || state.restore ||
-         (state.aws && !state.aws->outage.empty()) || !gnu_responses().empty();
+         state.swarm_fault_battle || state.damage || state.storage_hub ||
+         state.restore || (state.aws && !state.aws->outage.empty()) ||
+         !gnu_responses().empty();
 }
 
 bool MatchSession::Frame::can_take_battle(Seat attacker, NodeId node,
@@ -468,7 +469,8 @@ bool MatchSession::Frame::can_take_battle(Seat attacker, NodeId node,
 }
 
 void MatchSession::Frame::offer_retry_attack() {
-  if (!state.winner && battle_responses_pending())
+  if (!state.winner && (battle_responses_pending() ||
+                        (state.swarm_loot_battle && state.swarm_loot_resolved)))
     return;
   const auto candidate = *state.retry_candidate;
   state.retry_candidate.reset();

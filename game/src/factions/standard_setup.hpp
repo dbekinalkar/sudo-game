@@ -4,6 +4,7 @@
 #include "aws.hpp"
 #include "botnet.hpp"
 #include "maps/campus.hpp"
+#include "swarm.hpp"
 #include "virus.hpp"
 #include "worm.hpp"
 
@@ -25,6 +26,7 @@ enum class Faction {
   aws,
   att,
   botnet,
+  swarm,
   count
 };
 
@@ -54,8 +56,9 @@ struct GnuSetup {
   bool operator==(const GnuSetup &) const = default;
 };
 
-using SetupCommand = std::variant<MicrosoftSetup, IbmSetup, GnuSetup, WormSetup,
-                                  VirusSetup, AwsSetup, AttSetup, BotnetSetup>;
+using SetupCommand =
+    std::variant<MicrosoftSetup, IbmSetup, GnuSetup, WormSetup, VirusSetup,
+                 AwsSetup, AttSetup, BotnetSetup, SwarmSetup>;
 
 struct StandardSetup {
   std::optional<Seat> waiting;
@@ -68,6 +71,7 @@ struct StandardSetup {
   std::optional<NodeId> aws_home;
   bool att = false;
   bool botnet = false;
+  std::optional<NodeId> swarm_home;
   std::array<std::size_t, 4> service_tracks{};
   std::array<JobColumn, 2> system_jobs{};
   std::size_t license_supply = 8;

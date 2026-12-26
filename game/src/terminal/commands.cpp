@@ -60,6 +60,8 @@ std::string available_commands(const PlayerView &view) {
                       " REGION");
     case Faction::virus:
       return only(seat, "setup-virus NODE Compute|Storage|Network");
+    case Faction::swarm:
+      return only(seat, "setup-swarm NODE");
     case Faction::botnet:
       return only(seat,
                   view.draft
@@ -78,6 +80,9 @@ std::string available_commands(const PlayerView &view) {
                ? "Waiting for the remaining seats to select starting hands."
                : "keep CARD_ID CARD_ID CARD_ID";
   }
+  if (view.swarm_fault_responder)
+    return only(*view.swarm_fault_responder,
+                "Fault Tolerance | swarm fault [NODE ...]");
   if (view.exchange_giver)
     return only(*view.exchange_giver, "Peer-to-Peer Exchange | gift CARD_ID");
   if (view.aws && !view.aws->outage.empty()) {
@@ -225,6 +230,59 @@ std::string available_commands(const PlayerView &view) {
       prompt +=
           "  |  buy-att lease (" + std::to_string(carrier.prices[2]) + ")";
     return prompt + "  |  end to continue Init";
+  }
+  if (faction == Faction::swarm && view.swarm) {
+    const auto &swarm = *view.swarm;
+    if (swarm.loot)
+      return "Loot | swarm take MODULE_INDEX (see market)";
+    if (!swarm.pending_modules.empty())
+      return "Rack full | swarm replace command|capacity [RACK_POSITION]";
+    if (!swarm.growth_sites.empty()) {
+      std::string choices = "Overload | swarm grow NODE";
+      for (const auto node : swarm.growth_sites)
+        choices += " " + std::string(view.map.node(node).name);
+      return choices;
+    }
+    if (view.turn->phase == Phase::init) {
+      if (!swarm.orchestrator)
+        return "Failover | swarm failover NODE";
+      if (swarm.choosing_objective) {
+        std::string choices = "swarm objective INDEX";
+        for (std::size_t i = 0; i < swarm_objectives.size(); ++i) {
+          const auto module = swarm_objectives[i].module;
+          if (static_cast<SwarmObjective>(i) != swarm.objective &&
+              (!module || (std::ranges::find(swarm.command, *module) ==
+                               swarm.command.end() &&
+                           std::ranges::find(swarm.capacity, *module) ==
+                               swarm.capacity.end())))
+            choices += " | " + std::to_string(i + 1) + " " +
+                       std::string(swarm_objectives[i].name);
+        }
+        return choices;
+      }
+      return swarm.objective == SwarmObjective::resource_allocation
+                 ? "swarm allocate MODULE_INDEX ...  |  end"
+                 : "end to begin Run";
+    }
+    if (view.turn->phase == Phase::sync) {
+      if (swarm.sync_drew)
+        return view.hand.size() > 5 ? "discard CARD_ID" : "end";
+      return swarm.throughput_rolls
+                 ? "swarm roll  |  swarm overload CARD_ID NODE  |  end to "
+                   "score and draw"
+                 : "swarm overload CARD_ID NODE  |  end to score and draw";
+    }
+    switch (swarm.step) {
+    case SwarmRunStep::compile:
+      return "swarm compile keep|score CARD_ID NODE ...  |  end";
+    case SwarmRunStep::command:
+      return "move FROM TO COUNT  |  swarm build CARD_ID NODE  |  "
+             "swarm battle|loot NODE [DEFENDER_SEAT]  |  end";
+    case SwarmRunStep::advance:
+      return "swarm advance NODE PROCESS_COUNT  |  swarm battle|loot NODE "
+             "[DEFENDER_SEAT]  |  "
+             "swarm next to finish this Advance  |  end";
+    }
   }
   if (faction == Faction::botnet && view.botnet) {
     const auto &botnet = *view.botnet;

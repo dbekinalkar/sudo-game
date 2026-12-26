@@ -122,8 +122,8 @@ Enable these factions after the shared rules and four-player milestone. Use the 
 - [x] **CrowdStrike.** Implement Detection and Prevention Endpoints, Reserves, Exception, and Audit. Verify third-party Intervene and hit order, including interactions with Worm and SpaceX. [CrowdStrike rules](../design/game/LAW.md#law-2007)
 - [x] **Dancing Bears.** Implement Cell Profile selection and rotation, Operators, Arsenal, Persistence, and Assets. Verify off-grid movement, capture and release, and eligibility alongside Worm. [Dancing Bears rules](../design/game/LAW.md#law-2039)
 - [x] Add the two-seat Advanced draft when the roster includes a third eligible militant. Verify the three-card pool without hirelings and the fallback to Standard Setup if a valid pool cannot be formed. [Draft eligibility](../design/game/ADVANCED_SETUP.md#law-2472)
-- [ ] Add the remaining nine [Worm Profiles](../design/game/LAW.md#law-100) by pack. Once the required content is available, verify two independent Worm instances, their shared host stocking, and the applicable Worm and Dancing Bears eligibility rules.
-- [ ] Add expansion faction and map interaction fixtures. Start with SpaceX and CrowdStrike in the same defense, Virus's Log alongside Constellation routing, and AT&T Transit and Lease across variant maps.
+- [x] Add the nine expansion [Worm Profiles](../design/game/LAW.md#law-100) by pack. Verify two independent Worms, shared hosts and Subroutines, and Standard and Advanced eligibility with Dancing Bears. [Worm fixtures](tests/worm_profiles_test.cpp)
+- [x] Verify expansion interactions. Cover [SpaceX and CrowdStrike sharing a defense](tests/crowdstrike_test.cpp), [Virus's Log and the Constellation](tests/spacex_test.cpp), and [AT&T Transit and Lease on variant maps](tests/att_test.cpp).
 
 ## Deferred
 

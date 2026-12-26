@@ -102,6 +102,14 @@ Use `tui-worm 42`, `worm 42`, or `serve-worm PORT [SEED]` to start with Microsof
 
 Use `tui-virus 42`, `virus 42`, or `serve-virus PORT [SEED]` for Microsoft and Virus. Use `setup-virus CORNER Compute|Storage|Network` to set the starting Target Suit. Discards and spent cards enter the public Virus Log until Virus's Init. Use `view` to inspect it. Virus spends Samples on `raid`, `convert`, or `replace` during Init. During Run, use `infect CARD_ID NODE`, `replicate CARD_ID NODE`, `virus-score CARD_ID`, or `store CARD_ID`. Revealed cards return at Sync. Compile with ready Infected Hosts that match the Target Suit before entering `end` to draw.
 
+### AT&T playtest
+
+In the `setup` or `serve-setup` lobby, choose `factions att aws` and `start`. Place four processes on backbone nodes, for example `setup-att B1 B1 B2 C1 1 2 3` on Campus. The final three numbers set the prices of Data, Transit, and Lease.
+
+In Run, enter `att exchange NODE` to spend two Credits owned by the node's ruler. Other Run actions name the paying seat, for example `att move 1 B1 C1 1` or `att draw 2`. Use `att compile CARD_ID OWNER_SEAT:SUIT ...` to allocate Credits to uncovered spaces, such as `att compile 1 1:network`. Use `att sell` with the same payment to collect a process in Payments instead. Enter `att prices DATA TRANSIT LEASE` in Sync to change prices.
+
+Customers can enter `buy-att data CARD_ID`, `buy-att transit`, or `buy-att lease` at the start of Init. Use `view` to see the public hand and Credit ownership. Enter `end` to close the offer early.
+
 ### AWS playtest
 
 In interactive setup, use `factions aws virus` and `start`, then place AWS with `setup-aws CORNER`. The AWS turn shows Console, Managed Services, and Enable in order. Recruit with `aws-recruit`, deploy with `aws-connect CARD_ID NODE COUNT`, or build with `aws-build CARD_ID NODE data|billing`. Use `aws-transfer NODE COUNT in|out` to move through a Gateway.

@@ -241,6 +241,8 @@ bool StandardSetup::apply_advanced(Seat actor, const SetupCommand &command,
     homelands.push_back(choice->home);
     return true;
   }
+  if (const auto *choice = std::get_if<AttSetup>(&command))
+    return place_att(actor, *choice, board, map);
   if (const auto *choice = std::get_if<AwsSetup>(&command)) {
     if (faction != Faction::aws || aws_home)
       return false;

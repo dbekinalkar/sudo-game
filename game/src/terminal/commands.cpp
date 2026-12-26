@@ -60,6 +60,8 @@ std::string available_commands(const PlayerView &view) {
                       " REGION");
     case Faction::virus:
       return only(seat, "setup-virus NODE Compute|Storage|Network");
+    case Faction::att:
+      return only(seat, "setup-att NODE NODE NODE NODE DATA TRANSIT LEASE");
     case Faction::aws:
       return only(seat, "setup-aws NODE");
     case Faction::count:
@@ -203,6 +205,35 @@ std::string available_commands(const PlayerView &view) {
       return "use CARD_ID NODE  |  end to pass";
     default:
       return "use CARD_ID FROM TO COUNT  |  end to pass";
+    }
+  }
+  if (view.att && view.att->purchases_left) {
+    const auto &carrier = *view.att;
+    std::string prompt = "AT&T services (" +
+                         std::to_string(*carrier.purchases_left) + " left)\n";
+    prompt += "buy-att data CARD_ID (" + std::to_string(carrier.prices[0]) +
+              ")  |  buy-att transit (" + std::to_string(carrier.prices[1]) +
+              ")";
+    if (faction == Faction::worm)
+      prompt += "  |  include WORM_MODULE_INDEX ... for payment";
+    else
+      prompt +=
+          "  |  buy-att lease (" + std::to_string(carrier.prices[2]) + ")";
+    return prompt + "  |  end to continue Init";
+  }
+  if (faction == Faction::att && view.att) {
+    switch (view.turn->phase) {
+    case Phase::init:
+      return "end to begin Run";
+    case Phase::run:
+      return "att move OWNER_SEAT FROM TO COUNT  |  att battle OWNER_SEAT NODE "
+             "[DEFENDER_SEAT]\n"
+             "att recruit OWNER_SEAT NODE  |  att exchange NODE  |  att draw "
+             "OWNER_SEAT\n"
+             "att compile|sell CARD_ID OWNER_SEAT:SUIT ...  |  end";
+    case Phase::sync:
+      return view.hand.size() > 5 ? "discard CARD_ID"
+                                  : "att prices DATA TRANSIT LEASE  |  end";
     }
   }
   if (!view.turn->init_effects.empty()) {

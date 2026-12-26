@@ -31,6 +31,23 @@ bool StandardSetup::place_service(CampusBoard &board, NodeId node,
   return true;
 }
 
+bool StandardSetup::place_att(Seat actor, const AttSetup &setup,
+                              CampusBoard &board, const BoardMap &map) {
+  if (faction_for(actor) != Faction::att || att ||
+      !att_valid_prices(setup.prices))
+    return false;
+  for (const auto node : setup.nodes) {
+    if (!att_touches_backbone(map, node) ||
+        (microsoft && !headquarters_destroyed &&
+         microsoft->headquarters == node))
+      return false;
+  }
+  for (const auto node : setup.nodes)
+    ++board[node_index(node)].processes[seat_index(actor)];
+  att = true;
+  return true;
+}
+
 FactionRoster legacy_roster(MatchMode mode) {
   switch (mode) {
   case MatchMode::prototype:
@@ -48,13 +65,14 @@ FactionRoster legacy_roster(MatchMode mode) {
 }
 
 std::string_view faction_name(Faction faction) {
-  constexpr std::array names{"Microsoft", "IBM", "GNU", "Worm", "Virus", "AWS"};
+  constexpr std::array names{"Microsoft", "IBM", "GNU", "Worm",
+                             "Virus",     "AWS", "AT&T"};
   return names.at(static_cast<std::size_t>(faction));
 }
 
 std::optional<Faction> parse_faction(std::string_view name) {
-  constexpr std::array<std::string_view, 6> names{"microsoft", "ibm",   "gnu",
-                                                  "worm",      "virus", "aws"};
+  constexpr std::array<std::string_view, 7> names{
+      "microsoft", "ibm", "gnu", "worm", "virus", "aws", "att"};
   const auto found = std::ranges::find(names, name);
   if (found == names.end())
     return std::nullopt;
@@ -62,7 +80,7 @@ std::optional<Faction> parse_faction(std::string_view name) {
 }
 
 std::size_t faction_reach(Faction faction) {
-  constexpr std::array<std::size_t, 6> reach{10, 7, 3, 5, 2, 8};
+  constexpr std::array<std::size_t, 7> reach{10, 7, 3, 5, 2, 8, 5};
   return reach.at(static_cast<std::size_t>(faction));
 }
 
@@ -188,6 +206,9 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
         candidate[node_index(node.id)].processes[player] = 2;
     }
     aws_home = choice->home;
+  } else if (const auto *choice = std::get_if<AttSetup>(&command)) {
+    if (!place_att(actor, *choice, candidate, map))
+      return false;
   } else {
     if (faction != Faction::gnu || gnu)
       return false;
@@ -201,7 +222,8 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
            (assigned == Faction::gnu && gnu) ||
            (assigned == Faction::worm && worm) ||
            (assigned == Faction::virus && virus) ||
-           (assigned == Faction::aws && aws_home);
+           (assigned == Faction::aws && aws_home) ||
+           (assigned == Faction::att && att);
   };
   waiting = std::ranges::all_of(order.participating(), ready)
                 ? std::nullopt
@@ -234,7 +256,9 @@ std::string_view job_name(JobColumn job) {
 std::size_t process_reserve(const CampusBoard &board, Seat seat,
                             Faction faction) {
   const auto index = seat_index(seat);
-  std::size_t reserve = faction == Faction::microsoft ? 25 : 20;
+  std::size_t reserve = faction == Faction::microsoft ? 25
+                        : faction == Faction::att     ? 15
+                                                      : 20;
   for (const auto &node : board)
     reserve -= node.processes[index];
   return reserve;

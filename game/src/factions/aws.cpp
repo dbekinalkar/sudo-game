@@ -25,7 +25,8 @@ std::size_t MatchSession::Frame::aws_reserve(Seat actor) const {
       [index](std::size_t total, const NodeState &node) {
         return total + node.processes[index];
       });
-  return 20 - deployed - state.crash_dump_processes[index];
+  return 20 - deployed - state.crash_dump_processes[index] -
+         att_reserved(actor);
 }
 
 void MatchSession::Frame::recruit_aws_cloud(Seat actor, std::size_t count) {

@@ -84,7 +84,8 @@ void MatchSession::Frame::return_virus_reveals() {
 std::size_t MatchSession::Frame::virus_reserve() const {
   const auto virus_seat = state.standard->seat_for(Faction::virus).value();
   auto reserve = std::size_t{25} - state.virus->samples -
-                 state.crash_dump_processes[seat_index(virus_seat)];
+                 state.crash_dump_processes[seat_index(virus_seat)] -
+                 att_reserved(virus_seat);
   for (const auto &node : state.board)
     reserve -= node.processes[seat_index(virus_seat)];
   return reserve;

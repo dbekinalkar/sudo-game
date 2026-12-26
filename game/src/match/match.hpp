@@ -137,7 +137,8 @@ enum class Casualty {
   license,
   headquarters,
   adoption,
-  gateway
+  gateway,
+  exchange
 };
 struct WormTerminate {
   std::optional<Casualty> target;
@@ -316,6 +317,24 @@ struct UseAwsService {
   bool follow_up = false;
 };
 
+using AttCommittedAction =
+    std::variant<MoveProcesses, StartBattle, StartTargetedBattle, DrawCard>;
+
+struct CommitAttCredit {
+  Seat payment;
+  AttCommittedAction action;
+};
+
+struct AttCompile {
+  CardId card;
+  std::vector<std::pair<Seat, std::size_t>> payments;
+  std::optional<CompileChoice> choice;
+  bool sell = false;
+};
+
+using AttAction = std::variant<CommitAttCredit, AttRecruit, OpenAttExchange,
+                               AttCompile, SetAttPrices>;
+
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
     CompileModule, SetupCommand, March, RunAsAdministrator, BuildService,
@@ -331,7 +350,8 @@ using Command = std::variant<
     ResolveWatchdog, ResolveDeployment, PlayExceptionHandler, UseDynamicLinking,
     OrchestrateBattle, BatchMove, ResolveRetryAttack, ResolveMovementEffect,
     StartTargetedBattle, TakeMonopoly, ActivateMonopoly, ClaimMonopoly,
-    DraftFaction, TargetedAction, AwsAction, ChooseAwsOutage, UseAwsService>;
+    DraftFaction, TargetedAction, AwsAction, ChooseAwsOutage, UseAwsService,
+    BuyAttService, AttAction>;
 
 enum class ActionSuit { compute, storage, network, root };
 constexpr std::array<std::string_view, 4> action_suits{"Compute", "Storage",
@@ -429,6 +449,8 @@ enum class CommandStatus {
   draft_pick_required,
   invalid_target,
   invalid_aws_action,
+  invalid_att_action,
+  att_purchase_pending,
   aws_outage_required,
 };
 
@@ -550,6 +572,13 @@ enum class EventKind {
   aws_enabled,
   aws_outage,
   aws_service_used,
+  att_service_bought,
+  att_exchange_opened,
+  att_exchange_lost,
+  att_prices_updated,
+  att_revenue,
+  att_recruited,
+  att_sold,
   service_built,
   license_issued,
   init_licenses_placed,
@@ -720,6 +749,7 @@ struct PlayerView {
   std::optional<Seat> coalition_winner;
   std::optional<DraftView> draft;
   std::optional<AwsView> aws;
+  std::optional<AttView> att;
   bool operator==(const PlayerView &) const = default;
 };
 
@@ -951,6 +981,7 @@ private:
     std::optional<WormState> worm;
     std::optional<VirusState> virus;
     std::optional<AwsView> aws;
+    std::optional<AttState> att;
     std::optional<PendingCopyleft> copyleft;
     std::optional<InterruptContinuation> gnu_interrupt;
     std::optional<GnuResponse> gnu_response;
@@ -1027,6 +1058,19 @@ private:
     void draw(Seat actor);
     void deal_starting_cards(std::size_t count);
     void begin_faction_draft();
+    void start_att_turn(Seat actor);
+    void offer_att_services();
+    CommandStatus buy_att_service(Seat actor, const BuyAttService &purchase);
+    CommandStatus att_action(Seat actor, const AttAction &command);
+    std::size_t att_reserved(Seat actor) const;
+    bool att_buyer_has_lease(Seat actor) const;
+    std::optional<Seat> att_lessor(Seat actor, Seat opponent) const;
+    std::size_t battle_processes(Seat participant, Seat opponent,
+                                 NodeId node) const;
+    std::size_t leased_losses(Seat victim, Seat opponent, NodeId node,
+                              std::size_t hits) const;
+    void lose_att_exchange(NodeId node);
+    CommandStatus compile_att(Seat actor, const AttCompile &command);
     std::size_t aws_centers(Seat actor, ServiceType type) const;
     std::size_t aws_reserve(Seat actor) const;
     void recruit_aws_cloud(Seat actor, std::size_t count);

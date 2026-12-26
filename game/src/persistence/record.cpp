@@ -35,6 +35,13 @@ FIELDS(ActionModifiers, v.abstraction, v.sudo)
 FIELDS(AbstractionUse, v.effect, v.card, v.suit)
 FIELDS(SudoUse, v.effect, v.payment, v.node)
 FIELDS(std::monostate)
+FIELDS(AttSetup, v.nodes, v.prices)
+FIELDS(BuyAttService, v.service, v.card, v.worm_modules)
+FIELDS(CommitAttCredit, v.payment, v.action)
+FIELDS(AttRecruit, v.payment, v.node)
+FIELDS(OpenAttExchange, v.node)
+FIELDS(SetAttPrices, v.prices)
+FIELDS(AttCompile, v.card, v.payments, v.choice, v.sell)
 FIELDS(AwsSetup, v.home)
 FIELDS(AwsRecruit)
 FIELDS(AwsBuild, v.card, v.node, v.center)
@@ -136,6 +143,10 @@ public:
   bool value(PlayedCommand &play) {
     return value(play.actor) && value(play.command) &&
            (!modifiers_ || value(play.modifiers));
+  }
+
+  template <typename A, typename B> bool value(std::pair<A, B> &pair) {
+    return value(pair.first) && value(pair.second);
   }
 
   template <typename T>

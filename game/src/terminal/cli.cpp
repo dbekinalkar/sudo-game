@@ -28,9 +28,11 @@ void write_counts(std::ostream &out, const SeatCounts &counts,
     out << (index ? separator : "") << counts[index];
 }
 
-constexpr std::array<std::string_view, 10> casualty_names{
-    "slot1",    "slot2",   "slot3",    "license", "hq",
-    "adoption", "gateway", "exchange", "payload", "overload"};
+constexpr std::array<std::string_view, 10 + scale_sample_count> casualty_names{
+    "slot1",   "slot2",    "slot3",    "license",  "hq",      "adoption",
+    "gateway", "exchange", "payload",  "overload", "sample1", "sample2",
+    "sample3", "sample4",  "sample5",  "sample6",  "sample7", "sample8",
+    "sample9", "sample10", "sample11", "sample12"};
 
 constexpr std::array<std::string_view, 3> gnu_response_names{
     "restore", "copyleft", "repo"};
@@ -106,6 +108,7 @@ std::string render_view(const PlayerView &view) {
       case Faction::att:
       case Faction::botnet:
       case Faction::swarm:
+      case Faction::scale:
         out << process_reserve(view.board, seat, *faction) -
                    view.crash_dump_processes[index] - carrier_held -
                    (faction == Faction::microsoft ? restoring : 0);
@@ -158,6 +161,10 @@ std::string render_view(const PlayerView &view) {
                                    *view.draft->pending_placement->worm_profile)
                              : "thief|recycler|ranger")
               << " REGION.\n";
+          break;
+        case Faction::scale:
+          out << "Use setup-scale HOME EDGE_NODE for the two Scale AI "
+                 "garrisons.\n";
           break;
         case Faction::swarm:
           out << "Use setup-swarm NODE to place the Orchestrator and GPU "
@@ -360,6 +367,55 @@ std::string render_view(const PlayerView &view) {
       out << "Revealed:";
       for (const auto &card : virus.revealed)
         out << ' ' << card.id << ' ' << card.face.name;
+      out << '\n';
+    }
+  }
+  if (view.scale) {
+    const auto &scale = *view.scale;
+    out << "Scale AI Workflow\n";
+    for (std::size_t column = 0; column < scale.workflow.size(); ++column) {
+      out << scale_columns[column];
+      const auto &tasks = scale.workflow[column];
+      for (std::size_t i = 0; i < tasks.size(); ++i) {
+        out << " | " << i + 1 << ' ';
+        if (const auto *card = std::get_if<CardId>(&tasks[i].card)) {
+          const auto definition = card_by_id(*card);
+          out << definition.face.name << " (" << definition.face.suit << ')';
+        } else {
+          out << scale_starter_tasks[static_cast<std::size_t>(
+                     std::get<ScaleColumn>(tasks[i].card))]
+              << " (Root)";
+        }
+        if (tasks[i].used)
+          out << " used";
+      }
+      out << '\n';
+    }
+    out << "Labeling Centers";
+    for (std::size_t i = 0; i < scale.centers.size(); ++i) {
+      const auto &center = scale.centers[i];
+      out << " | " << i + 1 << ' ';
+      if (center.node)
+        out << scale_sample_types[static_cast<std::size_t>(
+                   scale_center_type(i, center.reverse))]
+            << " at " << view.map.node(*center.node).name;
+      else
+        out << scale_sample_types[i] << '/' << scale_sample_types[(i + 1) % 3]
+            << " in supply";
+    }
+    out << "\nTraining Sets";
+    for (std::size_t i = 0; i < scale.training.size(); ++i)
+      out << " | " << scale_sample_types[i] << ' ' << scale.training[i] << "/4";
+    out << "\nData Samples\n";
+    for (std::size_t i = 0; i < scale.samples.size(); ++i) {
+      const auto &sample = scale.samples[i];
+      if (!sample.location)
+        continue;
+      out << i + 1 << ' '
+          << scale_sample_types[static_cast<std::size_t>(sample.type)] << " at "
+          << view.map.location_name(*sample.location);
+      if (sample.value)
+        out << " | Value " << *sample.value;
       out << '\n';
     }
   }
@@ -1272,6 +1328,9 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
             << map.node(virus->home).name;
       } else if (const auto *aws = std::get_if<AwsSetup>(&*entry.setup)) {
         out << "AWS placed a Gateway at " << map.node(aws->home).name;
+      } else if (const auto *scale = std::get_if<ScaleSetup>(&*entry.setup)) {
+        out << "Scale AI garrisoned " << map.node(scale->home).name << " and "
+            << map.node(scale->site).name;
       } else if (const auto *swarm = std::get_if<SwarmSetup>(&*entry.setup)) {
         out << "AI Swarm garrisoned " << map.node(swarm->home).name;
       } else if (std::holds_alternative<BotnetSetup>(*entry.setup)) {
@@ -1281,6 +1340,42 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
       } else {
         out << "GNU set up the Repo";
       }
+      break;
+    case EventKind::scale_deployed:
+      out << "deployed a " << scale_sample_types.at(entry.amount)
+          << " Labeling Center at " << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::scale_packed:
+      out << "packed a Labeling Center at "
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::scale_recruited:
+      out << "recruited " << entry.amount << " processes at "
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::scale_extracted:
+      out << "extracted sample " << entry.amount + 1 << " from "
+          << map.location_name(*entry.location) << " into "
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::scale_curated:
+      out << "curated a sample for " << entry.amount << " points at "
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::scale_carried:
+      out << "carried " << entry.amount << " samples to "
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::scale_scheduled:
+      out << "updated the Workflow";
+      break;
+    case EventKind::scale_crowded:
+      out << "removed a process from crowded "
+          << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::scale_bounty:
+      out << "returned sample " << entry.amount + 1 << " to "
+          << map.location_name(*entry.location);
       break;
     case EventKind::swarm_objective:
       out << "selected " << swarm_objectives.at(entry.amount).name;
@@ -1398,6 +1493,8 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
       if (*entry.service == ServiceType::data_center ||
           *entry.service == ServiceType::billing_center) {
         out << "AWS";
+      } else if (*entry.service == ServiceType::labeling_center) {
+        out << "Scale AI";
       } else if (*entry.service == ServiceType::gpu_cluster) {
         out << "AI Swarm";
       } else {
@@ -1700,6 +1797,10 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_target:
     return "Choose a participating opponent for an action that accepts a "
            "target.";
+  case CommandStatus::invalid_scale_action:
+    return "Choose an eligible Scale AI task, sample, site, or payment.";
+  case CommandStatus::scale_bounty_required:
+    return "Return the removed Data Sample to an off-grid region.";
   case CommandStatus::invalid_swarm_action:
     return "Choose an eligible AI Swarm action or payment.";
   case CommandStatus::swarm_choice_required:
@@ -1936,6 +2037,128 @@ static std::string execute_request(MatchSession &match, Seat viewer,
              "setup-aws NODE\n";
     }
     status = submit(*setup);
+  } else if (input.starts_with("setup-scale ")) {
+    std::istringstream fields{std::string(input.substr(12))};
+    std::string word, extra;
+    const auto home = fields >> word ? map.find_node(word) : std::nullopt;
+    const auto edge = fields >> word ? map.find_node(word) : std::nullopt;
+    if (!home || !edge || fields >> extra)
+      return "Usage: setup-scale HOME EDGE_NODE\n";
+    status = submit(SetupCommand{ScaleSetup{*home, *edge}});
+  } else if (input.starts_with("scale ")) {
+    std::istringstream fields{std::string(input.substr(6))};
+    std::string verb, word, extra;
+    fields >> verb;
+    constexpr auto usage = "Enter help for Scale AI actions.\n";
+    const auto number = [&]() -> std::optional<std::size_t> {
+      const auto value = fields >> word ? parse_card_id(word) : std::nullopt;
+      if (!value || *value == 0)
+        return std::nullopt;
+      return *value - 1;
+    };
+    const auto node = [&]() {
+      return fields >> word ? map.find_node(word) : std::nullopt;
+    };
+    const auto column = [&]() -> std::optional<ScaleColumn> {
+      if (!(fields >> word))
+        return std::nullopt;
+      constexpr std::array names{"move", "extract", "curate"};
+      const auto index = std::ranges::find(names, word);
+      if (index == names.end())
+        return std::nullopt;
+      return static_cast<ScaleColumn>(index - names.begin());
+    };
+    ScaleAction action;
+    if (verb == "deploy") {
+      const auto site = node();
+      const auto center = number();
+      const auto sided = fields >> word && (word == "front" || word == "back");
+      if (!site || !center || !sided)
+        return usage;
+      action = ScaleDeploy{*site, *center, word == "back"};
+    } else if (verb == "pack") {
+      const auto center = number();
+      if (!center)
+        return usage;
+      action = ScalePack{*center};
+    } else if (verb == "recruit") {
+      const auto site = node();
+      const auto card = fields >> word ? parse_card_id(word) : std::nullopt;
+      if (!site || !card)
+        return usage;
+      action = ScaleRecruit{*site, *card};
+    } else if (verb == "move") {
+      const auto task = number();
+      const auto movement = read_move(fields, map);
+      if (!task || !movement)
+        return usage;
+      ScaleWorkflowMove move{*task, *movement, {}};
+      while (fields >> word) {
+        const auto sample = parse_card_id(word);
+        if (!sample || *sample == 0)
+          return usage;
+        move.samples.push_back(*sample - 1);
+      }
+      action = std::move(move);
+    } else if (verb == "extract" || verb == "curate") {
+      const auto task = number();
+      const auto site = node();
+      if (!task || !site)
+        return usage;
+      if (verb == "extract") {
+        ScaleExtract extract{*task, *site, {}, {}};
+        if (fields >> word) {
+          if (word != "-") {
+            const auto sample = parse_card_id(word);
+            if (!sample || *sample == 0)
+              return usage;
+            extract.sample = *sample - 1;
+          }
+          if (fields >> word) {
+            extract.defender = parse_seat_number(word, match.player_count());
+            if (!extract.defender)
+              return usage;
+          }
+        }
+        action = extract;
+      } else {
+        ScaleCurate curate{*task, *site, {}};
+        while (fields >> word) {
+          const auto sample = parse_card_id(word);
+          if (!sample || *sample == 0)
+            return usage;
+          curate.samples.push_back(*sample - 1);
+        }
+        action = std::move(curate);
+      }
+    } else if (verb == "schedule") {
+      ScaleSchedule schedule{};
+      while (fields >> word) {
+        const auto card = parse_card_id(word);
+        const auto destination = column();
+        if (!card || !destination)
+          return usage;
+        schedule.cards.emplace_back(*card, *destination);
+      }
+      action = std::move(schedule);
+    } else if (verb == "shift") {
+      const auto from = column();
+      const auto task = number();
+      const auto to = column();
+      if (!from || !task || !to)
+        return usage;
+      action = ScaleShiftTask{*from, *task, *to};
+    } else if (verb == "bounty") {
+      const auto region = fields >> word ? map.find_region(word) : std::nullopt;
+      if (!region)
+        return usage;
+      action = ScaleReturnSample{*region};
+    } else {
+      return usage;
+    }
+    if (fields >> extra)
+      return usage;
+    status = submit(action);
   } else if (input.starts_with("setup-swarm ")) {
     const auto node = map.find_node(input.substr(12));
     if (!node)

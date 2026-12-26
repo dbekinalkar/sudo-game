@@ -31,7 +31,7 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
   for (std::size_t seat = 0; seat < view.turn_order.count; ++seat)
     row << (seat ? "/" : "") << node.processes[seat];
   row << "  ";
-  constexpr std::array types{"B", "M", "L", "W", "D", "I", "C", "P", "U"};
+  constexpr std::array types{"B", "M", "L", "W", "D", "I", "C", "P", "U", "T"};
   for (std::size_t slot = 0; slot < printed.expansion_slots; ++slot) {
     if (const auto *service = std::get_if<Service>(&node.slots[slot]))
       row << types[static_cast<std::size_t>(service->type)]
@@ -56,6 +56,16 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
       row << "   ";
   } else {
     row << "      ";
+  }
+  if (view.scale) {
+    const auto samples =
+        std::ranges::count_if(view.scale->samples, [&](const auto &sample) {
+          return sample.location == CampusLocation{printed.id};
+        });
+    if (samples)
+      row << 's' << samples;
+    else
+      row << "  ";
   }
   if (view.swarm) {
     row << (view.swarm->orchestrator == printed.id ? "O" : " ")
@@ -192,6 +202,8 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
     out << "  D Dist.  A Adopted";
   if (view.virus)
     out << "  I Infected Host";
+  if (view.scale)
+    out << "  T Labeling Center  s Data Samples";
   if (view.swarm)
     out << "  O Orchestrator  ! Overload  U GPU Cluster";
   if (view.botnet)
@@ -320,7 +332,7 @@ bool configure_terminal_match(MatchConfiguration &configuration,
            "opponent ibm|gnu|worm|virus  |  players 2|3|4\n"
            "factions FACTION FACTION [FACTION ...]\n"
            "draft 2|3|4 [ELIGIBLE_FACTION ...]\n"
-           "Factions: microsoft ibm gnu worm virus aws att botnet swarm\n"
+           "Factions: microsoft ibm gnu worm virus aws att botnet swarm scale\n"
            "rules standard|advanced  |  landmarks 0|1|2\n"
            "relocate-landmark yes|no (optional on Firewall or Switchboard)\n"
            "seed NUMBER|random  |  outage 10|11 6|8 12|13\n"

@@ -140,7 +140,9 @@ enum class Casualty {
   gateway,
   exchange,
   payload,
-  overload
+  overload,
+  first_sample,
+  last_sample = first_sample + scale_sample_count - 1
 };
 struct WormTerminate {
   std::optional<Casualty> target;
@@ -343,6 +345,17 @@ struct SwarmCompile {
   bool keep;
 };
 
+struct ScaleWorkflowMove {
+  std::size_t task;
+  MoveProcesses move;
+  std::vector<std::size_t> samples;
+};
+
+using ScaleAction =
+    std::variant<ScaleDeploy, ScalePack, ScaleRecruit, ScaleExtract,
+                 ScaleCurate, ScaleSchedule, ScaleShiftTask, ScaleWorkflowMove,
+                 ScaleReturnSample>;
+
 using Command = std::variant<
     DrawCard, DiscardCard, MoveProcesses, EndTurn, StartBattle, BattleResponse,
     CompileModule, SetupCommand, March, RunAsAdministrator, BuildService,
@@ -360,7 +373,7 @@ using Command = std::variant<
     StartTargetedBattle, TakeMonopoly, ActivateMonopoly, ClaimMonopoly,
     DraftFaction, TargetedAction, AwsAction, ChooseAwsOutage, UseAwsService,
     BuyAttService, AttAction, BotnetAction, ProbeBotnet, SwarmAction,
-    SwarmCompile>;
+    SwarmCompile, ScaleAction>;
 
 enum class ActionSuit { compute, storage, network, root };
 constexpr std::array<std::string_view, 4> action_suits{"Compute", "Storage",
@@ -463,6 +476,8 @@ enum class CommandStatus {
   invalid_botnet_action,
   locked_out,
   invalid_swarm_action,
+  invalid_scale_action,
+  scale_bounty_required,
   swarm_choice_required,
   aws_outage_required,
 };
@@ -478,6 +493,7 @@ struct BattlePrompt {
   Seat defender = opponent(attacker);
   bool swarm_fault_offered = false;
   bool swarm_hardening_used = false;
+  bool scale_redundancy_used = false;
 
   Seat responder() const {
     return window == BattleWindow::defender_interrupt ? defender : attacker;
@@ -609,6 +625,15 @@ enum class EventKind {
   swarm_module_gained,
   swarm_module_removed,
   swarm_loot,
+  scale_deployed,
+  scale_packed,
+  scale_recruited,
+  scale_extracted,
+  scale_curated,
+  scale_carried,
+  scale_scheduled,
+  scale_crowded,
+  scale_bounty,
   service_built,
   license_issued,
   init_licenses_placed,
@@ -782,6 +807,7 @@ struct PlayerView {
   std::optional<AttView> att;
   std::optional<BotnetView> botnet;
   std::optional<SwarmView> swarm;
+  std::optional<ScaleView> scale;
   std::optional<Seat> swarm_fault_responder;
   bool operator==(const PlayerView &) const = default;
 };
@@ -1018,6 +1044,11 @@ private:
     std::optional<AttState> att;
     std::optional<BotnetState> botnet;
     std::optional<SwarmView> swarm;
+    std::optional<ScaleView> scale;
+    std::array<bool, campus_node_count> scale_packed{};
+    std::array<bool, campus_node_count> scale_deployed{};
+    std::optional<ScaleExtract> scale_extraction;
+    std::vector<std::pair<std::size_t, Seat>> scale_bounties;
     std::optional<BattlePrompt> swarm_fault_battle;
     std::optional<BattlePrompt> swarm_loot_battle;
     bool swarm_loot_resolved = false;
@@ -1097,6 +1128,19 @@ private:
     void draw(Seat actor);
     void deal_starting_cards(std::size_t count);
     void begin_faction_draft();
+    void setup_scale(const ScaleSetup &setup);
+    void start_scale_init();
+    void start_scale_sync();
+    bool advance_scale_phase();
+    ScaleView view_scale() const;
+    CommandStatus check_scale_phase(const Command &command) const;
+    CommandStatus scale_action(Seat seat, const ScaleAction &command);
+    CommandStatus run_scale_workflow(Seat actor, const ScaleAction &command);
+    void finish_scale_extraction();
+    void reconcile_scale_centers();
+    void queue_scale_bounties(Seat remover,
+                              std::span<const std::size_t> samples);
+    bool scale_samples_at(NodeId node) const;
     void start_swarm_init(Seat actor);
     void advance_swarm_init(Seat actor);
     void roll_swarm_overload(Seat actor);

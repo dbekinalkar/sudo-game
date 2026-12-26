@@ -187,23 +187,68 @@ TEST_CASE("AT&T Advanced placement preserves public starting hand selection") {
 }
 
 TEST_CASE("Lease puts leased battle casualties back in AT&T's supply") {
+  const auto kind =
+      GENERATE(MapKind::campus, MapKind::backbone, MapKind::switchboard,
+               MapKind::firewall, MapKind::partition, MapKind::outage);
   const MatchConfiguration config{
       .mode = MatchMode::standard,
+      .map = kind,
       .factions = FactionRoster{Faction::att, Faction::aws, Faction::virus}};
   constexpr auto opponent = Seat::three;
-  constexpr auto battle_site = NodeId::c1;
   for (std::uint32_t seed = 1; seed < 100; ++seed) {
     MatchSession match{seed, config};
     const auto order = match.view_for(carrier).turn_order;
     if (order.seats[0] != carrier || order.seats[1] != customer)
       continue;
+    CAPTURE(map_name(kind), seed);
+    const auto &map = match.board_map();
+    struct Placement {
+      NodeId aws;
+      NodeId virus;
+      NodeId carrier_site;
+      NodeId battle_site;
+    };
+    std::optional<Placement> placement;
+    for (const auto &home : map.nodes) {
+      const auto enemy = map.opposite_corner(home.id);
+      if (!enemy)
+        continue;
+      for (const auto &site : map.nodes) {
+        if (site.id == home.id || !map.link_is_open(*enemy, site.id) ||
+            map.link_is_open(home.id, site.id))
+          continue;
+        const auto origin =
+            std::ranges::find_if(map.nodes, [&](const auto &source) {
+              return source.id != home.id && source.id != *enemy &&
+                     map.touches_backbone(source.id) &&
+                     (source.id == site.id ||
+                      map.movement_link(source.id, site.id));
+            });
+        if (origin != map.nodes.end()) {
+          placement = {home.id, *enemy, origin->id, site.id};
+          break;
+        }
+      }
+      if (placement)
+        break;
+    }
+    REQUIRE(placement);
+    const auto [aws_home, virus_home, carrier_site, battle_site] = *placement;
+    const auto spare = std::ranges::find_if(map.nodes, [&](const auto &site) {
+      return site.id != battle_site && map.touches_backbone(site.id);
+    });
+    REQUIRE(spare != map.nodes.end());
+    const auto rest = carrier_site == battle_site ? spare->id : carrier_site;
     accept(match, carrier,
-           SetupCommand{AttSetup{
-               {NodeId::b1, NodeId::b1, NodeId::b1, battle_site}, {1, 1, 1}}});
-    accept(match, customer, SetupCommand{AwsSetup{NodeId::a1}});
+           SetupCommand{AttSetup{{rest, rest, rest, carrier_site}, {1, 1, 1}}});
+    accept(match, customer, SetupCommand{AwsSetup{aws_home}});
     accept(match, opponent,
-           SetupCommand{VirusSetup{NodeId::d3, VirusSuit::network}});
+           SetupCommand{VirusSetup{virus_home, VirusSuit::network}});
     end(match, carrier);
+    if (carrier_site != battle_site)
+      accept(match, carrier,
+             AttAction{CommitAttCredit{
+                 carrier, MoveProcesses{carrier_site, battle_site, 1}}});
     end(match, carrier);
     end(match, carrier);
     accept(match, customer, BuyAttService{AttService::lease, {}, {}});

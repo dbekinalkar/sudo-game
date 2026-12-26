@@ -18,3 +18,7 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 
 - The next live Campus/Base run reached the end of turn 20 with 454 button presses and 10,994 screen observations. No automated checks flagged issues. It did not reproduce the first runner stall.
 - The Build replay at 1280×800 now places the popup outside the rail, keeps all three service choices visible, and returns focus on Escape. The card-name line is fully visible within the hand strip at rest. The browser fixtures assert both positions.
+
+## Service-track follow-up
+
+- [ ] **A rebuilt service slot reads “Setup.”** Campus, Base, Standard, seed 5. Virus replaces Microsoft’s Build Server in A2 on turn 6. The first Build Server slot becomes available again with a 0 VP placement reward. Label it with its actual reward so it reads as a slot that can be rebuilt during normal play.

@@ -286,10 +286,13 @@ export function info(title, description) {
           const popup = event.currentTarget;
           const anchor = trigger.getBoundingClientRect();
           const { width, height } = popup.getBoundingClientRect();
+          const rail = trigger.closest(".map-dock")?.getBoundingClientRect();
           const left =
-            anchor.left >= width + 20
-              ? anchor.left - width - 8
-              : anchor.right + 8;
+            rail && rail.left >= width + 20
+              ? rail.left - width - 8
+              : anchor.left >= width + 20
+                ? anchor.left - width - 8
+                : anchor.right + 8;
           popup.style.left =
             Math.max(12, Math.min(left, innerWidth - width - 12)) + "px";
           popup.style.top =

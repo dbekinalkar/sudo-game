@@ -293,8 +293,6 @@ export function mapPanel(view, selected, options, mode, callbacks) {
     "aria-label": "Board clearings",
   });
   if (!isList) graph.routeLinks = view.links;
-  const node = view.nodes.find((site) => site.id === selected);
-  const selectedRegion = view.regions.find((region) => region.id === selected);
   const legal = new Map(
     options.filter((item) => item.site).map((item) => [item.site, item]),
   );
@@ -401,150 +399,150 @@ export function mapPanel(view, selected, options, mode, callbacks) {
     event.preventDefault();
     graph.querySelector(`[data-node="${next.id}"]`)?.focus();
   });
-  return {
-    board: h(
-      "section",
-      { class: "board-surface", "aria-label": "Board · " + view.map },
+  return h(
+    "section",
+    { class: "board-surface", "aria-label": "Board · " + view.map },
+    h(
+      "header",
+      { class: "board-tools" },
+      h("strong", {}, view.map),
       h(
-        "header",
-        { class: "board-tools" },
-        h("strong", {}, view.map),
-        h(
-          "div",
-          { class: "board-controls" },
-          button(isList ? "Show map" : "Show node list", callbacks.toggleList, {
-            id: "board-mode",
-          }),
-          info(
-            "Map key",
+        "div",
+        { class: "board-controls" },
+        button(isList ? "Show map" : "Show node list", callbacks.toggleList, {
+          id: "board-mode",
+        }),
+        info(
+          "Map key",
+          h(
+            "div",
+            {},
             h(
               "div",
-              {},
-              h(
-                "div",
-                { class: "legend-suits" },
-                ["Compute", "Storage", "Network", "Root", "Orbital"].map(
-                  suitBadge,
-                ),
-              ),
-              h(
-                "p",
-                {},
-                "Solid route · dashed closed · dotted backbone · teal bridge · banded barrier",
-              ),
-              view.regions.length
-                ? h(
-                    "ul",
-                    { class: "compact-list" },
-                    view.regions.map((region) =>
-                      h(
-                        "li",
-                        {},
-                        region.id + " · " + region.adjacent.join(", "),
-                      ),
-                    ),
-                  )
-                : null,
-            ),
-          ),
-        ),
-      ),
-      graph,
-    ),
-    inspector: node
-      ? panel(
-          `Clearing ${node.id}`,
-          h(
-            "p",
-            { class: "inspector-selection " + suitClass(node.suit) },
-            `Selected → ${node.id} · ${node.suit}`,
-          ),
-          h(
-            "p",
-            {},
-            node.ruler
-              ? `Ruled by ${view.players[node.ruler - 1].faction}`
-              : "Unruled",
-          ),
-          h(
-            "ul",
-            { class: "compact-list" },
-            node.processes.flatMap((count, index) =>
-              count
-                ? [
-                    h(
-                      "li",
-                      { class: factionClass(view.players[index]) },
-                      `${mark(index + 1, view.players[index].faction)} ${view.players[index].faction} · ${count} processes`,
-                    ),
-                  ]
-                : [],
-            ),
-          ),
-          node.headquarters
-            ? h("p", {}, "Microsoft HQ · anchors the license network.")
-            : null,
-          node.licenses ? h("p", {}, `${node.licenses} license tokens`) : null,
-          view.players.some((player) => player.pawn === node.id)
-            ? h("p", {}, "Worm pawn · Can travel off-grid, scan, and battle.")
-            : null,
-          h("h3", {}, "Service slots"),
-          h(
-            "ul",
-            { class: "compact-list" },
-            node.slots.map((slot, index) =>
-              h(
-                "li",
-                {},
-                slot
-                  ? h(
-                      "details",
-                      {},
-                      h(
-                        "summary",
-                        {},
-                        `${index + 1} · ${slot.name}${slot.owner ? " · " + view.players[slot.owner - 1].faction : ""}${slot.activated ? " · Activated" : ""}`,
-                      ),
-                      h(
-                        "p",
-                        {},
-                        rules[slot.name] ?? "See the faction reference.",
-                      ),
-                    )
-                  : `${index + 1} · Open`,
+              { class: "legend-suits" },
+              ["Compute", "Storage", "Network", "Root", "Orbital"].map(
+                suitBadge,
               ),
             ),
-          ),
-          ...node.landmarks.map((name) =>
-            h(
-              "details",
-              {},
-              h("summary", {}, name),
-              h("p", {}, rules[name] ?? "See the landmark reference."),
-            ),
-          ),
-          h(
-            "p",
-            { class: "muted" },
-            "Routes · " +
-              view.links
-                .filter((link) => link.from === node.id || link.to === node.id)
-                .map(
-                  (link) =>
-                    `${link.from === node.id ? link.to : link.from} (${linkKind(link, layout)})`,
-                )
-                .join(", "),
-          ),
-        )
-      : selectedRegion
-        ? panel(
-            `Off-grid region ${selectedRegion.id}`,
             h(
               "p",
               {},
-              "Adjacent clearings · " + selectedRegion.adjacent.join(", "),
+              "Solid route · dashed closed · dotted backbone · teal bridge · banded barrier",
             ),
-          )
-        : null,
-  };
+            view.regions.length
+              ? h(
+                  "ul",
+                  { class: "compact-list" },
+                  view.regions.map((region) =>
+                    h("li", {}, region.id + " · " + region.adjacent.join(", ")),
+                  ),
+                )
+              : null,
+          ),
+        ),
+      ),
+    ),
+    graph,
+  );
+}
+
+export function clearingInspector(view, selected) {
+  const layout = landscapes[view.map.toLowerCase()];
+  const node = view.nodes.find((site) => site.id === selected);
+  const selectedRegion = view.regions.find((region) => region.id === selected);
+  return node
+    ? panel(
+        `Clearing ${node.id}`,
+        h(
+          "p",
+          { class: "inspector-selection " + suitClass(node.suit) },
+          `Selected → ${node.id} · ${node.suit}`,
+        ),
+        h(
+          "p",
+          {},
+          node.ruler
+            ? `Ruled by ${view.players[node.ruler - 1].faction}`
+            : "Unruled",
+        ),
+        h(
+          "ul",
+          { class: "compact-list" },
+          node.processes.flatMap((count, index) =>
+            count
+              ? [
+                  h(
+                    "li",
+                    { class: factionClass(view.players[index]) },
+                    `${mark(index + 1, view.players[index].faction)} ${view.players[index].faction} · ${count} processes`,
+                  ),
+                ]
+              : [],
+          ),
+        ),
+        node.headquarters
+          ? h("p", {}, "Microsoft HQ · anchors the license network.")
+          : null,
+        node.licenses ? h("p", {}, `${node.licenses} license tokens`) : null,
+        view.players.some((player) => player.pawn === node.id)
+          ? h("p", {}, "Worm pawn · Can travel off-grid, scan, and battle.")
+          : null,
+        h("h3", {}, "Service slots"),
+        h(
+          "ul",
+          { class: "compact-list" },
+          node.slots.map((slot, index) =>
+            h(
+              "li",
+              {},
+              slot
+                ? h(
+                    "details",
+                    {},
+                    h(
+                      "summary",
+                      {},
+                      `${index + 1} · ${slot.name}${slot.owner ? " · " + view.players[slot.owner - 1].faction : ""}${slot.activated ? " · Activated" : ""}`,
+                    ),
+                    h(
+                      "p",
+                      {},
+                      rules[slot.name] ?? "See the faction reference.",
+                    ),
+                  )
+                : `${index + 1} · Open`,
+            ),
+          ),
+        ),
+        ...node.landmarks.map((name) =>
+          h(
+            "details",
+            {},
+            h("summary", {}, name),
+            h("p", {}, rules[name] ?? "See the landmark reference."),
+          ),
+        ),
+        h(
+          "p",
+          { class: "muted" },
+          "Routes · " +
+            view.links
+              .filter((link) => link.from === node.id || link.to === node.id)
+              .map(
+                (link) =>
+                  `${link.from === node.id ? link.to : link.from} (${linkKind(link, layout)})`,
+              )
+              .join(", "),
+        ),
+      )
+    : selectedRegion
+      ? panel(
+          `Off-grid region ${selectedRegion.id}`,
+          h(
+            "p",
+            {},
+            "Adjacent clearings · " + selectedRegion.adjacent.join(", "),
+          ),
+        )
+      : null;
 }

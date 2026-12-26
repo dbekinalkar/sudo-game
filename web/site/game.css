@@ -362,11 +362,6 @@ body:has(.match-app) .status {
   background: #343b35;
   border-bottom: 2px solid #e5d49e;
 }
-.match-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 2.15fr) minmax(18rem, 1fr);
-  gap: 0.8rem;
-}
 .network-map {
   position: relative;
   height: clamp(24rem, 47vh, 38rem);
@@ -523,9 +518,6 @@ body:has(.match-app) .status {
   margin-bottom: 0.22rem;
 }
 @media (max-width: 760px) {
-  .match-workspace {
-    grid-template-columns: 1fr;
-  }
   .network-map {
     height: 25rem;
   }
@@ -580,27 +572,6 @@ body:has(.match-app) .status {
 }
 .sheet-past {
   color: #b1b9b3;
-}
-.inline-help summary {
-  cursor: pointer;
-  color: #e5d49e;
-  list-style: none;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  width: 1.15rem;
-  line-height: 1rem;
-  text-align: center;
-  font-size: 0.8rem;
-  font-weight: bold;
-}
-.inline-help[open] {
-  flex: 1;
-}
-.inline-help p {
-  padding: 0.4rem;
-  background: #303632;
-  border-radius: 0.25rem;
-  font-size: 0.85rem;
 }
 .operator-list {
   display: grid;
@@ -680,45 +651,20 @@ body:has(.match-app) .status {
   min-width: 0;
   min-height: 0;
 }
-.board-tools,
-.board-footer {
+.board-tools {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 4px 12px;
 }
-.board-tools h2,
-.board-tools button,
-.board-footer .map-legend {
+.board-tools button {
   margin: 0;
 }
 .board-tools button,
 .feedback-tools button {
   padding: 0.18rem 0.45rem;
   font-size: 0.78rem;
-}
-.board-footer {
-  border-top: 1px solid #3b403d;
-}
-.board-footer .map-legend {
-  align-items: center;
-}
-.region-reference {
-  position: relative;
-  white-space: nowrap;
-  font-size: 0.78rem;
-}
-.region-reference ul {
-  position: absolute;
-  z-index: 4;
-  bottom: 1rem;
-  right: 0;
-  margin: 0;
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  background: #292e2a;
-  padding: 0.45rem 0.75rem 0.45rem 1.75rem;
 }
 .board-surface .network-map {
   height: auto;
@@ -887,17 +833,6 @@ body:has(.match-app) .status {
     flex-wrap: wrap;
     justify-content: space-between;
   }
-  .match-nav .turn-strip {
-    flex: 0 0 100%;
-    box-sizing: border-box;
-  }
-  .turn-strip {
-    padding: 0.35rem 0.65rem;
-    margin-bottom: 0.2rem;
-  }
-  .match-scores {
-    margin-top: 0.3rem;
-  }
   .match-tabs {
     margin: 0 0 0.25rem;
     order: 1;
@@ -906,7 +841,7 @@ body:has(.match-app) .status {
     order: 2;
   }
   .board-workspace {
-    height: clamp(31rem, calc(100dvh - 11.5rem), 43.5rem);
+    height: calc(100dvh - 6rem);
   }
   .board-surface .clearing {
     --clearing-width: clamp(5.7rem, 14cqw, 9.25rem);
@@ -922,18 +857,6 @@ body:has(.match-app) .status {
   }
   .board-surface .service-mark {
     font-size: 0.74rem;
-  }
-  .board-surface .network-map .clearing {
-    left: clamp(
-      calc(var(--clearing-width) / 2 + 0.35rem),
-      var(--x),
-      calc(100% - var(--clearing-width) / 2 - 0.35rem)
-    );
-    top: clamp(
-      calc(var(--clearing-height) / 2 + 0.35rem),
-      var(--y),
-      calc(100% - var(--clearing-height) / 2 - 0.35rem)
-    );
   }
   .board-surface .clearing-list .clearing {
     width: auto;
@@ -1254,9 +1177,6 @@ body:has(.match-app) .masthead {
 .map-dock {
   grid-template-rows: auto minmax(0, 1.55fr) minmax(0, 1fr);
 }
-.map-dock:not(:has(.dock-detail)) {
-  grid-template-rows: auto minmax(0, 1fr);
-}
 .map-dock .turn-strip {
   margin: 0;
   border: 0;
@@ -1279,9 +1199,6 @@ body:has(.match-app) .masthead {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.board-surface {
-  grid-template-rows: auto minmax(0, 1fr);
 }
 .board-surface .network-map .clearing {
   left: clamp(var(--edge-x, 3.5rem), var(--x), 100% - var(--edge-x, 3.5rem));
@@ -1310,11 +1227,6 @@ body:has(.match-app) .masthead {
   animation: none;
   background: var(--target-color);
 }
-@media (min-width: 1000px) {
-  .board-workspace {
-    height: calc(100dvh - 6rem);
-  }
-}
 
 .board-surface {
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -1339,20 +1251,25 @@ body:has(.match-app) .masthead {
   gap: 4px;
   overflow: auto hidden;
   align-items: end;
-  height: 48px;
+  height: 64px;
 }
 .match-app .hand-peek-card {
-  flex: 0 0 116px;
+  flex: 0 0 136px;
   display: grid;
+  min-width: 0;
+  line-height: 16px;
   text-align: left;
   padding: 4px 8px;
   margin: 0;
-  transform: translateY(12px);
+  transform: translateY(16px);
   transition: transform 140ms ease-out;
   border-top: 2px solid var(--suit);
 }
 .hand-peek-card .suit-tag {
   line-height: 16px;
+}
+.hand-peek-card small {
+  color: var(--quiet);
 }
 .hand-peek-card strong {
   font-size: 0.75rem;

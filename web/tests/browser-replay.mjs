@@ -218,6 +218,19 @@ async function guidedSamples(name, seed, roster, custom = null) {
               .isVisible(),
           );
         }
+        if (command === "setup-microsoft") {
+          const target = page
+            .locator(".network-map .clearing.legal-site")
+            .first();
+          await target.waitFor();
+          assert.equal(
+            await target.evaluate(
+              (node) =>
+                getComputedStyle(node, "::after").animationIterationCount,
+            ),
+            reduced ? "1" : "infinite",
+          );
+        }
         if (!direct) {
           for (const [index, arg] of args.entries()) {
             if (name === "licenseShortage") {
@@ -281,7 +294,10 @@ async function guidedSamples(name, seed, roster, custom = null) {
                         bounds.top >= 0 &&
                         bounds.bottom <= innerHeight &&
                         bounds.left >= 0 &&
-                        bounds.right <= innerWidth &&
+                        bounds.right <=
+                          document
+                            .querySelector(".map-dock")
+                            .getBoundingClientRect().left &&
                         content.bottom <= footer.top &&
                         popup.contains(
                           document.elementFromPoint(
@@ -986,6 +1002,15 @@ async function matchInformation() {
     const rail = await owner.locator(".map-dock").boundingBox();
     const hand = owner.locator(".hand-peek-card");
     assert.equal(await hand.count(), before.hand.length);
+    assert(
+      await hand
+        .first()
+        .evaluate(
+          (card) =>
+            card.querySelector("strong").getBoundingClientRect().bottom <=
+            card.parentElement.getBoundingClientRect().bottom,
+        ),
+    );
     await hand.first().focus();
     await owner.keyboard.press("Enter");
     assert(
@@ -1012,6 +1037,115 @@ async function matchInformation() {
     assert.equal(
       await owner.locator(".module-market tbody tr").count(),
       before.moduleMarket.length,
+    );
+  } finally {
+    await context.close();
+  }
+}
+
+async function handExtremes() {
+  assert.deepEqual(
+    call("create", 42, "campus", "base", 2, "standard", "microsoft ibm", 0),
+    {},
+  );
+  for (const count of [0, 16]) {
+    const context = await browser.newContext({
+      // The CSS viewport of a 1440×920 display at 125% zoom.
+      viewport: { width: 1152, height: 736 },
+      deviceScaleFactor: 1.25,
+      reducedMotion: "reduce",
+    });
+    try {
+      const page = await attach(context, 1, false, (view) => ({
+        ...view,
+        hand: Array.from({ length: count }, (_, index) => ({
+          ...view.hand[index % view.hand.length],
+          id: index + 1000,
+        })),
+      }));
+      const strip = page.locator(".hand-peek");
+      assert.equal(await strip.getByRole("button").count(), count);
+      const last = strip.getByRole("button").last();
+      if (count) {
+        assert.equal(
+          await last.evaluate(
+            (node) => getComputedStyle(node).transitionDuration,
+          ),
+          "0s",
+        );
+        await last.focus();
+        await page.keyboard.press("Enter");
+        assert.equal(
+          await page.locator(".card-tile:focus").getAttribute("data-card"),
+          "1015",
+        );
+      } else {
+        assert(await strip.getByText("Empty", { exact: true }).isVisible());
+      }
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        1152,
+      );
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+async function moduleOwnership() {
+  assert.deepEqual(
+    call("create", 28, "campus", "base", 2, "standard", "microsoft worm", 0),
+    {},
+  );
+  const compiler = (seat) =>
+    call("view", seat).moduleMarket.find(({ name }) => name === "Compiler");
+  const play = (seat, text) =>
+    assert.deepEqual(
+      call("action", seat, call("view", seat).revision, text),
+      {},
+    );
+  play(1, "setup-microsoft A1 A2 A1 B1");
+  play(2, "setup-worm thief F2");
+  play(1, "end");
+  assert.equal(compiler(1).available, 1);
+  play(1, "compile 7 A1");
+  assert.deepEqual(compiler(2), {
+    name: "Compiler",
+    available: 0,
+    owners: [1, 0],
+    wormInventory: 0,
+  });
+  play(1, "end");
+  play(1, "end");
+  play(2, "hop B3");
+  play(2, "end");
+  play(2, "aid 1 23 4");
+  const transferred = {
+    name: "Compiler",
+    available: 0,
+    owners: [0, 0],
+    wormInventory: 1,
+  };
+  assert.deepEqual(compiler(1), transferred);
+  assert.deepEqual(compiler(2), transferred);
+
+  const context = await browser.newContext();
+  try {
+    const page = await attach(context, 1);
+    await page.reload();
+    await page.getByRole("tab", { name: "Players" }).click();
+    assert.deepEqual(
+      await page
+        .getByRole("row")
+        .filter({ hasText: "Compiler" })
+        .getByRole("cell")
+        .allTextContents(),
+      ["0", "—", "1"],
+    );
+    await page.getByRole("tab", { name: "Hand" }).click();
+    assert.equal(
+      await page.locator("[data-card]").count(),
+      call("view", 1).hand.length,
     );
   } finally {
     await context.close();
@@ -1107,6 +1241,8 @@ try {
       ]);
     }
     await matchInformation();
+    await handExtremes();
+    await moduleOwnership();
     await denseMaps();
     await boardMarch();
     await feedbackControls();

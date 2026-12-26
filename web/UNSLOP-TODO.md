@@ -10,5 +10,11 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 
 ## Issues
 
-- [ ] **Build help covers adjacent choices.** Microsoft, seat 1, round 2 turn 3, Campus/Base seeded replay 42. Open the Build Server information popup. Expected the popup beside the rail so the service choices remain visible. It opens over Build Server and Deployment Server.
-- [ ] **Board hand clips the card name at rest.** Same replay and seat. Expected the exposed portion of each card to include its whole name line. The strip cuts into the name line while the suit is fully readable.
+- [x] **Build help covers adjacent choices.** Microsoft, seat 1, round 2 turn 3, Campus/Base seeded replay 42. Open the Build Server information popup. Expected the popup beside the rail so the service choices remain visible. It opens over Build Server and Deployment Server.
+- [x] **Board hand clips the card name at rest.** Same replay and seat. Expected the exposed portion of each card to include its whole name line. The strip cuts into the name line while the suit is fully readable.
+
+
+## Retests
+
+- The next live Campus/Base run reached the end of turn 20 with 454 button presses and 10,994 screen observations. No automated checks flagged issues. It did not reproduce the first runner stall.
+- The Build replay at 1280×800 now places the popup outside the rail, keeps all three service choices visible, and returns focus on Escape. The card-name line is fully visible within the hand strip at rest. The browser fixtures assert both positions.

@@ -18,7 +18,12 @@ import {
   suitClass,
   suitBadge,
 } from "./rules.mjs";
-import { colorFactionText, mapPanel, mark } from "./board.mjs";
+import {
+  clearingInspector,
+  colorFactionText,
+  mapPanel,
+  mark,
+} from "./board.mjs";
 import { factionClass, serviceIcons, suitIcons } from "./assets/icons.mjs";
 import { cues } from "./assets/sound.mjs";
 
@@ -1214,6 +1219,10 @@ export function createMatchScreen(root, submit, requestChoices) {
     if (!view) return;
     const activeControl = document.activeElement;
     const actionScroll = main.querySelector(".action-scroll");
+    const tabScroll = main.querySelector(".tab-scroll");
+    const tabTop =
+      tabScroll?.getAttribute("aria-label") === tab ? tabScroll.scrollTop : 0;
+    const handOffset = main.querySelector(".hand-peek-cards")?.scrollLeft ?? 0;
     const actionKey = draft?.command + "/" + draft?.prefix.join(" ");
     const actionTop =
       actionScroll?.dataset.actionKey === actionKey
@@ -1260,7 +1269,8 @@ export function createMatchScreen(root, submit, requestChoices) {
       view.ibm &&
       view.players[view.active - 1].faction === "IBM" &&
       view.phase === "Run";
-    let content, boardDetail;
+    let content;
+    let boardView = view;
     main.classList.toggle("reduce-map-motion", feedback.reduced());
     if (tab === "Board") {
       const options =
@@ -1270,7 +1280,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         first?.revision === view.revision &&
         !first.inMotion &&
         draft.prefix.length >= 3;
-      const boardView = preview
+      boardView = preview
         ? {
             ...view,
             nodes: view.nodes.map((node) => {
@@ -1287,26 +1297,20 @@ export function createMatchScreen(root, submit, requestChoices) {
             }),
           }
         : view;
-      const { board, inspector } = mapPanel(
-        boardView,
-        selected,
-        options,
-        mode,
-        {
-          pick: selectNode,
-          choose: chooseOption,
-          choiceLabel: draft?.choices?.label,
-          toggleList: () => {
-            mode = mode === "graph" ? "list" : "graph";
-            render();
-            focus("#board-mode");
-          },
-          observe: (target, draw) => {
-            boardObserver = new ResizeObserver(draw);
-            boardObserver.observe(target);
-          },
+      const board = mapPanel(boardView, selected, options, mode, {
+        pick: selectNode,
+        choose: chooseOption,
+        choiceLabel: draft?.choices?.label,
+        toggleList: () => {
+          mode = mode === "graph" ? "list" : "graph";
+          render();
+          focus("#board-mode");
         },
-      );
+        observe: (target, draw) => {
+          boardObserver = new ResizeObserver(draw);
+          boardObserver.observe(target);
+        },
+      });
       const peek = h(
         "section",
         { class: "hand-peek", "aria-label": "Your hand" },
@@ -1317,7 +1321,11 @@ export function createMatchScreen(root, submit, requestChoices) {
               { class: "hand-peek-cards" },
               view.hand.map((card) =>
                 button(
-                  [suitBadge(card.suit), h("strong", {}, card.name)],
+                  [
+                    suitBadge(card.suit),
+                    h("strong", {}, card.name),
+                    h("small", {}, cardRule(card)?.type ?? "Card"),
+                  ],
                   () => {
                     selectTab("Hand");
                     const tile = main.querySelector(`[data-card="${card.id}"]`);
@@ -1335,57 +1343,6 @@ export function createMatchScreen(root, submit, requestChoices) {
       );
       board.append(peek);
       content = board;
-      boardDetail = h(
-        "section",
-        { class: "dock-detail" },
-        h(
-          "div",
-          { class: "dock-tabs" },
-          [
-            ["clearing", "Clearing"],
-            ["result", "Latest result"],
-            ["queue", "IBM queue"],
-          ]
-            .filter(([key]) => key !== "queue" || activeQueue)
-            .map(([key, name]) =>
-              button(
-                name,
-                () => {
-                  detail = key;
-                  render();
-                  focus("#dock-" + key);
-                },
-                {
-                  id: "dock-" + key,
-                  "aria-pressed": String(detail === key),
-                },
-              ),
-            ),
-        ),
-        detail === "result"
-          ? (resultPanel(
-              result && { ...result, text: resultText(result, view) },
-              (site) => {
-                selected = site;
-                detail = "clearing";
-                render();
-                focus(`[data-node="${site}"]`);
-              },
-              () => {
-                logTarget = result.frame;
-                selectTab("Log");
-                main.querySelector("#result-log")?.focus();
-              },
-              scoreChanges,
-            ) ??
-              panel(
-                "Latest result",
-                h("p", {}, "Accepted actions will appear here."),
-              ))
-          : detail === "queue" && activeQueue
-            ? queuePanel(view)
-            : inspector,
-      );
     } else {
       let section;
       switch (tab) {
@@ -1442,6 +1399,57 @@ export function createMatchScreen(root, submit, requestChoices) {
         section,
       );
     }
+    const boardDetail = h(
+      "section",
+      { class: "dock-detail" },
+      h(
+        "div",
+        { class: "dock-tabs" },
+        [
+          ["clearing", "Clearing"],
+          ["result", "Latest result"],
+          ["queue", "IBM queue"],
+        ]
+          .filter(([key]) => key !== "queue" || activeQueue)
+          .map(([key, name]) =>
+            button(
+              name,
+              () => {
+                detail = key;
+                render();
+                focus("#dock-" + key);
+              },
+              {
+                id: "dock-" + key,
+                "aria-pressed": String(detail === key),
+              },
+            ),
+          ),
+      ),
+      detail === "result"
+        ? (resultPanel(
+            result && { ...result, text: resultText(result, view) },
+            (site) => {
+              selected = site;
+              detail = "clearing";
+              selectTab("Board");
+              focus(`[data-node="${site}"]`);
+            },
+            () => {
+              logTarget = result.frame;
+              selectTab("Log");
+              main.querySelector("#result-log")?.focus();
+            },
+            scoreChanges,
+          ) ??
+            panel(
+              "Latest result",
+              h("p", {}, "Accepted actions will appear here."),
+            ))
+        : detail === "queue" && activeQueue
+          ? queuePanel(view)
+          : clearingInspector(boardView, selected),
+    );
     main.dataset.revision = view.revision;
     main.dataset.step = view.step ?? "setup";
     main.replaceChildren(
@@ -1498,7 +1506,6 @@ export function createMatchScreen(root, submit, requestChoices) {
           role: "tabpanel",
           "aria-labelledby": `match-tab-${tab}`,
         },
-        view.winner ? outcome(view) : null,
         h(
           "div",
           { class: "board-workspace" },
@@ -1515,7 +1522,7 @@ export function createMatchScreen(root, submit, requestChoices) {
                 tabindex: 0,
                 "aria-label": "Available actions",
               },
-              decisions(),
+              view.winner ? outcome(view) : decisions(),
             ),
             boardDetail,
           ),
@@ -1536,6 +1543,10 @@ export function createMatchScreen(root, submit, requestChoices) {
       )
         summary.parentElement.open = true;
     }
+    const nextTab = main.querySelector(".tab-scroll");
+    if (nextTab) nextTab.scrollTop = tabTop;
+    const nextHand = main.querySelector(".hand-peek-cards");
+    if (nextHand) nextHand.scrollLeft = handOffset;
     const nextScroll = main.querySelector(".action-scroll");
     if (nextScroll)
       (nextScroll.querySelector(".decision-content") ?? nextScroll).scrollTop =

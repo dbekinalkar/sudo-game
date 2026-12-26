@@ -43,7 +43,7 @@ Choose clearings, off-grid regions, and defenders directly on the board or in it
 
 **Turn sheet** previews Init, Run, and Sync. **IBM queue** identifies the current job. A job marked **Triggers SYSTEM ABEND** resolves the penalty and opens operator replacement when selected.
 
-**Latest result** links to affected clearings and the matching entry in **Log**. Use **Hand** for card effects and **Players** for public boards. Click **Sound muted** to enable cues. **Feedback settings** lets you change motion, adjust volume, and preview each cue. The [WASM setup check](http://127.0.0.1:8787/preview.html) compares the public four-seat preview in the browser and Worker.
+**Latest result** links to affected clearings and the matching entry in **Log**. Open a card from the board hand strip for its compile cost and effect. Use **Players** for public counts, IBM’s job queue, Microsoft’s service tracks, and the module market. Click **Sound muted** to enable cues. **Feedback settings** lets you change motion, adjust volume, and preview each cue. The [WASM setup check](http://127.0.0.1:8787/preview.html) compares the public four-seat preview in the browser and Worker.
 
 ## Verify
 
@@ -64,10 +64,11 @@ For browser verification, install Playwright Core locally with `npm install --no
 
 ```sh
 node tests/browser.mjs
+node tests/browser-audit.mjs http://127.0.0.1:8787
 node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
 ```
 
-The first browser check uses the local Worker with four guest sessions. The second pins fixture seeds through a test WASM instance. It covers crowded and variant maps, an IBM turn through battle reconnect, private keep-three, and victories. Set `SUDO_GUIDED_ONLY=1` to run the desktop design checks without the victory replays.
+The guest smoke check and the four-player audit use the local Worker. The audit drives regular browser controls and records structural observations for each seat through a win or turn 20. Review visual findings and run results in the [audit ledger](UNSLOP-TODO.md). The replay check pins fixture seeds through a test WASM instance. It covers crowded and variant maps, an IBM turn through battle reconnect, private keep-three, and victories. Set `SUDO_GUIDED_ONLY=1` to run the desktop design checks without the victory replays.
 
 Run the desktop faction samples and their conditional branches with the same Worker and Chromium setup.
 

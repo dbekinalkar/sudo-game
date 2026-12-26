@@ -208,7 +208,7 @@ CommandStatus MatchSession::Frame::scan_worm() {
   const auto worm_seat = state.standard->seat_for(Faction::worm).value();
   auto &worm = *state.worm;
   const auto *node = std::get_if<NodeId>(&*worm.view.pawn);
-  if (!node)
+  if (!node || tamper_protected(worm_seat, *node))
     return CommandStatus::invalid_worm_action;
   const auto module = take_host_module(*node);
   if (!module || !exhaust_worm(M::scanner))

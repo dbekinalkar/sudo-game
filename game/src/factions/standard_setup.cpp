@@ -99,16 +99,16 @@ FactionRoster legacy_roster(MatchMode mode) {
 }
 
 std::string_view faction_name(Faction faction) {
-  constexpr std::array names{"Microsoft", "IBM",      "GNU",   "Worm",
-                             "Virus",     "AWS",      "AT&T",  "Botnet",
-                             "AI Swarm",  "Scale AI", "SpaceX"};
+  constexpr std::array names{"Microsoft", "IBM",      "GNU",    "Worm",
+                             "Virus",     "AWS",      "AT&T",   "Botnet",
+                             "AI Swarm",  "Scale AI", "SpaceX", "CrowdStrike"};
   return names.at(static_cast<std::size_t>(faction));
 }
 
 std::optional<Faction> parse_faction(std::string_view name) {
-  constexpr std::array<std::string_view, 11> names{
-      "microsoft", "ibm",    "gnu",   "worm",  "virus", "aws",
-      "att",       "botnet", "swarm", "scale", "spacex"};
+  constexpr std::array<std::string_view, 12> names{
+      "microsoft", "ibm",    "gnu",   "worm",  "virus",  "aws",
+      "att",       "botnet", "swarm", "scale", "spacex", "crowdstrike"};
   const auto found = std::ranges::find(names, name);
   if (found == names.end())
     return std::nullopt;
@@ -116,7 +116,8 @@ std::optional<Faction> parse_faction(std::string_view name) {
 }
 
 std::size_t faction_reach(Faction faction) {
-  constexpr std::array<std::size_t, 11> reach{10, 7, 3, 5, 2, 8, 5, 3, 9, 8, 7};
+  constexpr std::array<std::size_t, 12> reach{10, 7, 3, 5, 2, 8,
+                                              5,  3, 9, 8, 7, 4};
   return reach.at(static_cast<std::size_t>(faction));
 }
 
@@ -144,14 +145,15 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
     return false;
   const auto faction = faction_for(actor);
   const auto player = seat_index(actor);
-  std::array homes{microsoft ? std::optional{microsoft->headquarters}
-                             : std::nullopt,
-                   ibm ? std::optional{ibm->home} : std::nullopt,
-                   virus ? std::optional{virus->home} : std::nullopt,
-                   aws_home,
-                   swarm_home,
-                   scale ? std::optional{scale->home} : std::nullopt,
-                   spacex_home};
+  std::array homes{
+      microsoft ? std::optional{microsoft->headquarters} : std::nullopt,
+      ibm ? std::optional{ibm->home} : std::nullopt,
+      virus ? std::optional{virus->home} : std::nullopt,
+      aws_home,
+      swarm_home,
+      scale ? std::optional{scale->home} : std::nullopt,
+      spacex_home,
+      crowdstrike ? std::optional{crowdstrike->home} : std::nullopt};
   const auto open_corner = [&](NodeId node) {
     return map.opposite_corner(node).has_value() &&
            std::ranges::find(homes, node) == homes.end();
@@ -247,6 +249,16 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
         candidate[node_index(node.id)].processes[player] = 2;
     }
     aws_home = choice->home;
+  } else if (const auto *choice = std::get_if<CrowdStrikeSetup>(&command)) {
+    if (faction != Faction::crowdstrike || crowdstrike ||
+        !map.opposite_corner(choice->home) || choice->home == choice->post ||
+        node_index(choice->post) >= map.nodes.size() ||
+        (microsoft && (microsoft->headquarters == choice->home ||
+                       microsoft->headquarters == choice->post)))
+      return false;
+    candidate[node_index(choice->home)].processes[player] = 4;
+    candidate[node_index(choice->post)].processes[player] = 2;
+    crowdstrike = *choice;
   } else if (const auto *choice = std::get_if<SpaceXSetup>(&command)) {
     if (faction != Faction::spacex || spacex_home ||
         !map.touches_backbone(choice->home) ||
@@ -295,7 +307,8 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
            (assigned == Faction::botnet && botnet) ||
            (assigned == Faction::swarm && swarm_home) ||
            (assigned == Faction::scale && scale) ||
-           (assigned == Faction::spacex && spacex_home);
+           (assigned == Faction::spacex && spacex_home) ||
+           (assigned == Faction::crowdstrike && crowdstrike);
   };
   waiting = std::ranges::all_of(order.participating(), ready)
                 ? std::nullopt

@@ -71,7 +71,7 @@ bool MatchSession::Frame::botnet_lockout(Seat actor, NodeId node) const {
 }
 
 bool MatchSession::Frame::can_place_at(Seat actor, NodeId node) const {
-  return !botnet_lockout(actor, node) &&
+  return !tamper_protected(actor, node) && !botnet_lockout(actor, node) &&
          node_index(node) < state.board.size() &&
          (state.faction_for(actor) == Faction::microsoft ||
           can_place_outside_hq(node));
@@ -150,7 +150,8 @@ CommandStatus MatchSession::Frame::probe_botnet(Seat actor,
   const auto index = node_index(command.node);
   if (index >= state.board.size() ||
       static_cast<std::size_t>(command.guess) >= botnet_payload_names.size() ||
-      !faction_present(actor, command.node))
+      !faction_present(actor, command.node) ||
+      tamper_protected(actor, command.node))
     return CommandStatus::invalid_botnet_action;
   const auto &token = state.botnet->payloads[index];
   if (!token || token->face_up)
@@ -238,7 +239,8 @@ CommandStatus MatchSession::Frame::botnet_action(Seat actor,
     const auto index = node_index(flip->node);
     if (index >= state.board.size() || !botnet.payloads[index] ||
         botnet.payloads[index]->face_up ||
-        !state.board[index].processes[player])
+        !state.board[index].processes[player] ||
+        tamper_protected(actor, flip->node))
       return CommandStatus::invalid_botnet_action;
     auto &token = *botnet.payloads[index];
     token.face_up = true;

@@ -144,6 +144,14 @@ In Run, choose `spacex deploy NODE`, move from eligible origins with `spacex mov
 
 Use `view` to inspect ground stations and the public Constellation. Enter `constellation` to take the next first draw from that pile if available, or `deck-draw` to use the deck. Other factions can submit `open-access NODE [CARD_ID]` to flip a StarShield where they have pieces.
 
+### CrowdStrike playtest
+
+Choose `factions crowdstrike spacex` in the interactive lobby. Use `setup-crowdstrike HOME POST` to place the two garrisons. In Init, reveal cards with `crowd move`, `crowd recruit`, `crowd battle`, and `crowd install`. The command panel gives the payment and target order.
+
+In Sync, use `crowd review CARD_ID return` or choose the eligible Evict, Enforce, or Release action. Compile at Endpoints before Secure. Use `crowd secure [REMOVE_NODE ...]` to remove selected Endpoints and switch ruled Endpoints to Prevention. Audit and the final draw follow.
+
+Other factions can use `exception NODE` to switch a Prevention Endpoint to Detection. CrowdStrike can answer with `crowd respond store`, `crowd respond COUNT`, or `crowd respond pass`. When CrowdStrike and Global Coverage both support a defense, the defender uses `support-losses CROWDSTRIKE_COUNT ORBITAL_COUNT` when prompted.
+
 ### Maps
 
 Campus is the default. Prefix the play or server mode with `--map backbone` to use Backbone, for example `sudo_game --map backbone tui 42`. Enter numbered nodes on Backbone, such as `setup-microsoft 1 5 1 10` and `setup-ibm 3 compiler`. The seed fixes the four markers of each suit and the match record stores the map choice. Switchboard has a Shuttle. Use `shuttle FROM TO COUNT` to carry it on a move. On Firewall, use `open-link FROM TO CARD_ID` once during Run and score at Sync when you rule Relay. Partition keeps its Barrier and Bridge as separate movement links. For Outage, optionally select covered sites with `--map outage --outage 10 6 12`. The three choices are `10|11`, `6|8`, and `12|13`.

@@ -109,7 +109,7 @@ void MatchSession::Frame::disrupt_starlinks(Seat enemy) {
   for (const auto &node : state.map.nodes) {
     const auto index = node_index(node.id);
     if (state.map.stations[index] != GroundStation::starlink ||
-        !faction_present(enemy, node.id))
+        !faction_present(enemy, node.id) || tamper_protected(owner, node.id))
       continue;
     state.map.stations[index] = GroundStation::starshield;
     if (available_processes(owner) && can_place_at(owner, node.id))
@@ -140,6 +140,7 @@ MatchSession::Frame::orbital_defense(const BattlePrompt &battle) const {
   for (const auto seat : state.turn_order.participating()) {
     const auto &monopoly = state.active_monopolies[seat_index(seat)];
     if (seat != battle.attacker && seat != battle.defender && monopoly &&
+        att_lessor(battle.defender, battle.attacker) != seat &&
         card_by_id(monopoly->card).monopoly == Monopoly::global_coverage)
       return seat;
   }
@@ -160,6 +161,7 @@ CommandStatus MatchSession::Frame::open_starlink(Seat actor,
   const auto index = node_index(action.node);
   if (spacex.opened_access || index >= state.board.size() ||
       !faction_present(actor, action.node) ||
+      tamper_protected(actor, action.node) ||
       state.map.stations[index] != GroundStation::starshield)
     return CommandStatus::invalid_spacex_action;
   const auto ruler = ruler_at(action.node);
@@ -270,7 +272,8 @@ MatchSession::Frame::compile_orbital_effect(Seat actor, const Card &card,
       return CommandStatus::invalid_effect;
     auto &station = state.map.stations[node_index(*node)];
     if (effect == Effect::trade_in) {
-      if (station != GroundStation::starlink || !rules_at(actor, *node))
+      if (station != GroundStation::starlink || !rules_at(actor, *node) ||
+          tamper_protected(actor, *node))
         return CommandStatus::invalid_effect;
       station = GroundStation::none;
       if (!state.deck.empty())
@@ -279,6 +282,7 @@ MatchSession::Frame::compile_orbital_effect(Seat actor, const Card &card,
         draw(owner);
     } else if (effect == Effect::phased_array) {
       if (station == GroundStation::starshield ||
+          tamper_protected(actor, *node) ||
           (station == GroundStation::none && !can_place_at(owner, *node)))
         return CommandStatus::invalid_effect;
       station = GroundStation::starshield;
@@ -306,7 +310,7 @@ CommandStatus MatchSession::Frame::spacex_action(Seat actor,
     } else if (const auto *reconnect = std::get_if<SpaceXReconnect>(&action)) {
       for (const auto id : reconnect->nodes) {
         const auto index = node_index(id);
-        if (index >= state.board.size() ||
+        if (index >= state.board.size() || tamper_protected(actor, id) ||
             state.map.stations[index] != GroundStation::starshield)
           return CommandStatus::invalid_spacex_action;
         state.map.stations[index] = GroundStation::starlink;
@@ -422,6 +426,7 @@ CommandStatus MatchSession::Frame::spacex_action(Seat actor,
       return CommandStatus::invalid_spacex_action;
     auto &station = state.map.stations[index];
     if (station == GroundStation::starshield ||
+        tamper_protected(actor, escalate->node) ||
         (station == GroundStation::none &&
          (!can_place_at(actor, escalate->node) ||
           (!state.map.touches_backbone(escalate->node) &&

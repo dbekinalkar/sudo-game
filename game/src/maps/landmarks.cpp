@@ -60,6 +60,9 @@ bool MatchSession::Frame::faction_present(Seat actor, NodeId node) const {
     return microsoft_present(node);
   if (faction == Faction::worm && worm_at(node))
     return true;
+  if (faction == Faction::crowdstrike && state.crowdstrike &&
+      state.crowdstrike->endpoints[index] != EndpointMode::none)
+    return true;
   if (faction == Faction::spacex &&
       state.map.stations[index] != GroundStation::none)
     return true;
@@ -117,7 +120,8 @@ std::size_t MatchSession::Frame::available_processes(Seat actor) const {
   if (faction == Faction::virus)
     return virus_reserve();
   return process_reserve(state.board, actor, faction) -
-         state.crash_dump_processes[seat_index(actor)] - att_reserved(actor);
+         state.crash_dump_processes[seat_index(actor)] - att_reserved(actor) -
+         (faction == Faction::crowdstrike ? state.crowdstrike->reserves : 0);
 }
 
 CommandStatus MatchSession::Frame::use_landmark(Seat actor,

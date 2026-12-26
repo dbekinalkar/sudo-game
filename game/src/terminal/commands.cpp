@@ -60,6 +60,8 @@ std::string available_commands(const PlayerView &view) {
                       " REGION");
     case Faction::virus:
       return only(seat, "setup-virus NODE Compute|Storage|Network");
+    case Faction::crowdstrike:
+      return only(seat, "setup-crowdstrike HOME POST");
     case Faction::spacex:
       return only(seat, "setup-spacex NODE");
     case Faction::scale:
@@ -83,6 +85,17 @@ std::string available_commands(const PlayerView &view) {
     return (*view.starting_hands_ready)[seat_index(view.viewer)]
                ? "Waiting for the remaining seats to select starting hands."
                : "keep CARD_ID CARD_ID CARD_ID";
+  }
+  if (view.crowdstrike && view.crowdstrike->exception)
+    return only(*view.standard->seat_for(Faction::crowdstrike),
+                "Exception | crowd respond pass|store|COUNT");
+  if (view.defense_support) {
+    const auto &choice = *view.defense_support;
+    return only(choice.defender,
+                "support-losses CROWDSTRIKE_COUNT ORBITAL_COUNT" +
+                    std::string(" | Hits ") + std::to_string(choice.hits) +
+                    " | CrowdStrike " + std::to_string(choice.crowdstrike) +
+                    " | Orbital " + std::to_string(choice.orbital));
   }
   if (view.scale && view.scale->bounty_responder)
     return only(*view.scale->bounty_responder, "Bounty | scale bounty REGION");
@@ -243,6 +256,31 @@ std::string available_commands(const PlayerView &view) {
     return "Onboard | onboard CARD_ID NODE ...  |  end to continue Sync";
   if (view.downlink_card)
     return "Downlink | compile " + std::to_string(*view.downlink_card);
+  if (faction == Faction::crowdstrike && view.crowdstrike) {
+    const auto &crowd = *view.crowdstrike;
+    switch (view.turn->phase) {
+    case Phase::init:
+      return "crowd move CARD_ID FROM TO COUNT  |  crowd recruit CARD_ID NODE\n"
+             "crowd battle CARD_ID NODE [DEFENDER_SEAT]  |  crowd install "
+             "CARD_ID NODE [RESERVES]  |  end";
+    case Phase::run:
+      return "Stand Down complete | end to begin Sync";
+    case Phase::sync:
+      switch (crowd.sync) {
+      case CrowdSyncStep::review:
+        return crowd.revealed.empty()
+                   ? "end to begin Compile or Draw"
+                   : "crowd review CARD_ID return|enforce NODE|release NODE "
+                     "reserve|score|evict NODE DEST [DEFENDER]";
+      case CrowdSyncStep::compile_or_draw:
+        return "compile CARD_ID NODE ...  |  end";
+      case CrowdSyncStep::secure:
+        return "crowd secure [REMOVE_NODE ...]  |  end to keep all Endpoints";
+      case CrowdSyncStep::cleanup:
+        return view.hand.size() > 5 ? "discard CARD_ID" : "end";
+      }
+    }
+  }
   if (faction == Faction::spacex && view.spacex) {
     const auto &space = *view.spacex;
     switch (view.turn->phase) {

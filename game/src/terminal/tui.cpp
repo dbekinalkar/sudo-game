@@ -64,6 +64,12 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
   } else {
     row << "      ";
   }
+  if (view.crowdstrike) {
+    const auto mode = view.crowdstrike->endpoints[index];
+    row << (mode == EndpointMode::detection    ? "eD"
+            : mode == EndpointMode::prevention ? "eP"
+                                               : "  ");
+  }
   if (view.scale) {
     const auto samples =
         std::ranges::count_if(view.scale->samples, [&](const auto &sample) {
@@ -209,6 +215,8 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
     out << "  D Dist.  A Adopted";
   if (view.virus)
     out << "  I Infected Host";
+  if (view.crowdstrike)
+    out << "  eD Detection  eP Prevention";
   if (view.spacex)
     out << "  O Orbital  +O StarLink";
   if (view.scale)
@@ -246,6 +254,13 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
           view.viewer == view.active)
         out << "sudo " << card.id << " PAYMENT_ID NODE COMMAND\n";
     }
+  }
+  if (view.crowdstrike && view.turn && !view.winner) {
+    if (view.standard->faction_for(view.viewer) == Faction::crowdstrike &&
+        view.crowdstrike->reserves)
+      out << "crowd release-reserves COUNT\n";
+    else if (view.active == view.viewer && view.turn->phase != Phase::sync)
+      out << "exception NODE\n";
   }
   if (view.spacex && view.active == view.viewer && view.turn && !view.winner) {
     out << "constellation  |  deck-draw";

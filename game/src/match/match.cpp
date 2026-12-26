@@ -67,7 +67,8 @@ constexpr std::uint32_t botnet_record_version = 54;
 constexpr std::uint32_t swarm_record_version = 55;
 constexpr std::uint32_t scale_record_version = 56;
 constexpr std::uint32_t spacex_record_version = 57;
-constexpr std::uint32_t record_version = spacex_record_version;
+constexpr std::uint32_t crowd_record_version = 58;
+constexpr std::uint32_t record_version = crowd_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 
@@ -299,7 +300,7 @@ MatchSession::Frame::battle_defender(Seat actor, NodeId node,
         faction == Faction::worm || faction == Faction::aws ||
         faction == Faction::att || faction == Faction::botnet ||
         faction == Faction::swarm || faction == Faction::scale ||
-        faction == Faction::spacex;
+        faction == Faction::spacex || faction == Faction::crowdstrike;
     if (!state.board[index].occupied_by(seat) &&
         !(tokens_targetable && faction_present(seat, node)))
       continue;
@@ -396,7 +397,13 @@ void MatchSession::Frame::resolve_rolled_battle(
           ? worm_exploits()
           : battle_processes(prompt.attacker, prompt.defender, prompt.node);
   const auto supporter = orbital_defense(prompt);
-  const auto supported = supporter ? node.processes[seat_index(*supporter)] : 0;
+  const auto responder = crowd_intervention(prompt);
+  const auto allied_attacker = crowd_worm_support(prompt);
+  auto supported = supporter ? node.processes[seat_index(*supporter)] : 0;
+  if (responder && responder != supporter)
+    supported += node.processes[seat_index(*responder)];
+  const auto allied_hits =
+      allied_attacker ? node.processes[seat_index(*allied_attacker)] : 0;
   const auto defender =
       worm_defender
           ? worm_exploits()
@@ -414,7 +421,7 @@ void MatchSession::Frame::resolve_rolled_battle(
       state.swarm->objective == SwarmObjective::aggressive_optimization;
   const auto attack_hits = (loot || modifiers.firewall[defender_index]
                                 ? 0
-                                : std::min(rolls[0], attacker)) +
+                                : std::min(rolls[0], attacker + allied_hits)) +
                            (defender == 0) + strike + aggressive +
                            modifiers.brute_force +
                            modifiers.extra_hits[attacker_index];
@@ -424,7 +431,9 @@ void MatchSession::Frame::resolve_rolled_battle(
   const bool backdoor = state.faction_for(prompt.defender) == Faction::botnet &&
                         payload && !payload->face_up;
   const auto defend_hits =
-      (modifiers.firewall[attacker_index] ? 0 : std::min(rolls[1], defender)) +
+      (prompt.evict_to || modifiers.firewall[attacker_index]
+           ? 0
+           : std::min(rolls[1], defender)) +
       modifiers.intrusion_prevention + modifiers.extra_hits[defender_index] +
       backdoor;
   if (state.manual_casualties) {
@@ -678,6 +687,8 @@ bool MatchSession::Frame::compilation_piece_at(Seat actor, NodeId node) const {
     return state.gnu->adopted[index];
   if (state.faction_for(actor) == Faction::spacex && state.spacex)
     return state.map.stations[index] != GroundStation::none;
+  if (state.faction_for(actor) == Faction::crowdstrike && state.crowdstrike)
+    return state.crowdstrike->endpoints[index] != EndpointMode::none;
   if (state.faction_for(actor) == Faction::botnet && state.botnet)
     return state.botnet->payloads[index].has_value();
   return std::ranges::any_of(state.board[index].slots, [&](const auto &slot) {
@@ -705,6 +716,10 @@ bool MatchSession::Frame::rules_at(Seat actor, NodeId node) const {
 
 void MatchSession::Frame::finish_init_start() {
   const auto faction = state.faction_for(state.active);
+  if (faction == Faction::crowdstrike) {
+    start_crowd_init();
+    return;
+  }
   if (faction == Faction::spacex) {
     start_spacex_init();
     return;
@@ -763,6 +778,33 @@ void MatchSession::Frame::finish_init_start() {
         ++standard.licenses[index];
       }
     }
+  }
+}
+
+bool MatchSession::Frame::before_turn_cleanup() const {
+  if (state.turn->phase != Phase::sync)
+    return true;
+  switch (state.faction_for(state.active).value()) {
+  case Faction::aws:
+    return !state.aws->sync_drew;
+  case Faction::gnu:
+    return !state.gnu->sync_drew;
+  case Faction::virus:
+    return !state.virus->sync_drew;
+  case Faction::botnet:
+    return !state.botnet->sync_resolved;
+  case Faction::swarm:
+    return !state.swarm->sync_drew;
+  case Faction::scale:
+    return !state.scale->sync_drew;
+  case Faction::spacex:
+    return state.spacex->sync != SpaceXSyncStep::cleanup;
+  case Faction::crowdstrike:
+    return state.crowdstrike->sync != CrowdSyncStep::cleanup;
+  case Faction::att:
+    return state.hands[seat_index(state.active)].size() > hand_limit;
+  default:
+    return false;
   }
 }
 
@@ -864,23 +906,24 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
       std::holds_alternative<UseLandmark>(command))
     return turn.phase == Phase::run ? CommandStatus::accepted
                                     : CommandStatus::wrong_phase;
-  if (std::holds_alternative<ProbeBotnet>(command)) {
-    const auto &turn = *state.turn;
-    const auto faction = state.faction_for(state.active);
-    const bool before_cleanup =
-        turn.phase != Phase::sync ||
-        (faction == Faction::aws && !state.aws->sync_drew) ||
-        (faction == Faction::gnu && !state.gnu->sync_drew) ||
-        (faction == Faction::virus && !state.virus->sync_drew) ||
-        (faction == Faction::swarm && !state.swarm->sync_drew) ||
-        (faction == Faction::scale && !state.scale->sync_drew);
-    return state.botnet && faction != Faction::botnet && before_cleanup
+  if (std::holds_alternative<ProbeBotnet>(command))
+    return state.botnet && state.faction_for(state.active) != Faction::botnet &&
+                   before_turn_cleanup()
                ? CommandStatus::accepted
                : CommandStatus::wrong_phase;
-  }
+  if (std::holds_alternative<CrowdException>(command))
+    return state.crowdstrike &&
+                   state.faction_for(state.active) != Faction::crowdstrike &&
+                   before_turn_cleanup()
+               ? CommandStatus::accepted
+               : CommandStatus::wrong_phase;
+  if (state.faction_for(state.active) == Faction::crowdstrike)
+    return check_crowd_phase(command);
+  if (std::holds_alternative<CrowdAction>(command))
+    return CommandStatus::wrong_phase;
   if (std::holds_alternative<OpenStarLink>(command))
     return state.spacex && state.faction_for(state.active) != Faction::spacex &&
-                   (turn.phase == Phase::run || turn.phase == Phase::init)
+                   before_turn_cleanup()
                ? CommandStatus::accepted
                : CommandStatus::wrong_phase;
   if (state.faction_for(state.active) == Faction::spacex)
@@ -1068,6 +1111,14 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
       finish_sync_start();
     return CommandStatus::accepted;
   }
+  if (state.faction_for(state.active) == Faction::crowdstrike) {
+    if (turn.phase == Phase::sync &&
+        state.crowdstrike->sync == CrowdSyncStep::review &&
+        !state.crowdstrike->revealed.empty())
+      return CommandStatus::crowd_response_required;
+    if (advance_crowd_phase())
+      return CommandStatus::accepted;
+  }
   if (state.faction_for(state.active) == Faction::spacex) {
     const auto &spacex = *state.spacex;
     if ((turn.phase == Phase::init &&
@@ -1193,6 +1244,7 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
            state.faction_for(state.active) != Faction::swarm &&
            state.faction_for(state.active) != Faction::scale &&
            state.faction_for(state.active) != Faction::spacex &&
+           state.faction_for(state.active) != Faction::crowdstrike &&
            state.onboard_free_suits.empty() &&
            (!state.gnu_distributions ||
             state.faction_for(state.active) != Faction::gnu))
@@ -1202,6 +1254,8 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
 
 void MatchSession::Frame::start_run() {
   state.turn->phase = Phase::run;
+  if (state.faction_for(state.active) == Faction::crowdstrike)
+    stand_down_endpoints(state.active);
   if (state.faction_for(state.active) == Faction::aws) {
     state.aws->step = AwsRunStep::console;
     state.aws->used.fill(false);
@@ -1242,7 +1296,8 @@ void MatchSession::Frame::finish_sync_start() {
       state.faction_for(state.active) == Faction::botnet ||
       state.faction_for(state.active) == Faction::swarm ||
       state.faction_for(state.active) == Faction::scale ||
-      state.faction_for(state.active) == Faction::spacex)
+      state.faction_for(state.active) == Faction::spacex ||
+      state.faction_for(state.active) == Faction::crowdstrike)
     return;
   if (state.faction_for(state.active) == Faction::aws) {
     draws += aws_centers(state.active, ServiceType::billing_center);
@@ -1468,7 +1523,8 @@ CommandStatus MatchSession::Frame::compile(
     return CommandStatus::invalid_compilation_pieces;
   }
   if (std::ranges::any_of(command.nodes, [&](NodeId node) {
-        return node_index(node) >= state.board.size();
+        return node_index(node) >= state.board.size() ||
+               tamper_protected(actor, node);
       }))
     return CommandStatus::invalid_compilation_pieces;
   const auto first_icon = icons.begin();
@@ -1492,10 +1548,21 @@ CommandStatus MatchSession::Frame::compile(
   std::vector<NodeId> adoptions;
   std::vector<BotnetToken *> payloads;
   std::vector<NodeId> stations;
+  std::vector<NodeId> endpoints;
   const bool gnu = state.gnu && state.faction_for(actor) == Faction::gnu;
   const bool worm = state.worm && state.faction_for(actor) == Faction::worm;
   const bool virus = state.virus && state.faction_for(actor) == Faction::virus;
   for (const auto node : command.nodes) {
+    if (!orbital_site_suit &&
+        state.faction_for(actor) == Faction::crowdstrike) {
+      const auto index = node_index(node);
+      if (state.crowdstrike->endpoints[index] == EndpointMode::none ||
+          state.crowdstrike->activated[index] ||
+          std::ranges::find(endpoints, node) != endpoints.end())
+        return CommandStatus::invalid_compilation_pieces;
+      endpoints.push_back(node);
+      continue;
+    }
     if (orbital_site_suit || state.faction_for(actor) == Faction::spacex) {
       const auto index = node_index(node);
       const auto station = state.map.stations[index];
@@ -1561,6 +1628,11 @@ CommandStatus MatchSession::Frame::compile(
     state.gnu->activated[node_index(node)] = true;
   for (auto *payload : payloads)
     payload->activated = true;
+  for (const auto node : endpoints)
+    state.crowdstrike->activated[node_index(node)] = true;
+  if (state.faction_for(actor) == Faction::crowdstrike &&
+      state.turn->phase == Phase::sync)
+    state.crowdstrike->compiled = true;
   for (const auto node : stations)
     (orbital_site_suit ? state.onboard_used
                        : state.spacex->used_stations)[node_index(node)] = true;
@@ -1783,7 +1855,8 @@ CommandStatus MatchSession::Frame::use_effect(Seat actor,
   }
   case Effect::garbage_collection: {
     if (state.turn->phase != Phase::run || !command.node ||
-        state.deck.empty() || node_index(*command.node) >= state.board.size())
+        state.deck.empty() || node_index(*command.node) >= state.board.size() ||
+        tamper_protected(actor, *command.node))
       return CommandStatus::invalid_effect;
     auto &processes = state.board[node_index(*command.node)].processes[seat];
     if (processes == 0)
@@ -1915,6 +1988,9 @@ void MatchSession::Frame::initialize_faction(Faction faction) {
   case Faction::virus:
     state.virus.emplace();
     break;
+  case Faction::crowdstrike:
+    state.crowdstrike.emplace();
+    break;
   case Faction::spacex:
     state.spacex.emplace();
     break;
@@ -2042,6 +2118,9 @@ PlayerView MatchSession::view_for(Seat viewer) const {
   };
   view.aws = state.aws;
   view.swarm = state.swarm;
+  view.crowdstrike = state.crowdstrike;
+  if (state.damage)
+    view.defense_support = state.damage->defense_support;
   if (state.spacex) {
     view.spacex = frames_[cursor_].view_spacex(viewer);
     view.onboard_suits = state.onboard_free_suits;
@@ -2277,6 +2356,12 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *copyleft = std::get_if<CopyleftResponse>(&action);
   const auto *trim_repo = std::get_if<TrimRepo>(&action);
   const auto *gnu_order = std::get_if<OrderGnuResponses>(&action);
+  const auto *crowd_action = std::get_if<CrowdAction>(&action);
+  const auto *crowd_answer = std::get_if<CrowdRespondException>(&action);
+  const auto *defense_support = std::get_if<ChooseDefenseSupport>(&action);
+  const bool free_reserves =
+      crowd_action &&
+      std::holds_alternative<CrowdReleaseReserves>(*crowd_action);
   const auto *scale_action = std::get_if<ScaleAction>(&action);
   const bool scale_bounty =
       scale_action && std::holds_alternative<ScaleReturnSample>(*scale_action);
@@ -2359,7 +2444,23 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   const auto *effects = aggressive ? &aggressive->effects
                                    : std::get_if<ChooseBattleEffects>(&action);
   const auto *effect_order = std::get_if<OrderBattleEffects>(&action);
-  if (!current.state.scale_bounties.empty()) {
+  if (free_reserves) {
+    if (current.state.faction_for(actor) != Faction::crowdstrike)
+      return CommandStatus::wrong_turn;
+  } else if (current.state.crowdstrike &&
+             current.state.crowdstrike->exception) {
+    if (!crowd_answer ||
+        current.state.faction_for(actor) != Faction::crowdstrike)
+      return CommandStatus::crowd_response_required;
+  } else if (crowd_answer) {
+    return CommandStatus::wrong_phase;
+  } else if (current.state.damage && current.state.damage->defense_support) {
+    if (!defense_support ||
+        current.state.damage->defense_support->defender != actor)
+      return CommandStatus::defense_support_required;
+  } else if (defense_support) {
+    return CommandStatus::wrong_phase;
+  } else if (!current.state.scale_bounties.empty()) {
     if (!scale_bounty || actor != current.state.scale_bounties.front().second)
       return CommandStatus::scale_bounty_required;
   } else if (scale_bounty) {
@@ -2470,7 +2571,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
   } else if (actor != current.state.active) {
     return CommandStatus::wrong_turn;
   }
-  if (current.state.turn && !scale_bounty && !swarm_fault && !aws_outage &&
+  if (current.state.turn && !free_reserves && !crowd_answer &&
+      !defense_support && !scale_bounty && !swarm_fault && !aws_outage &&
       !gift && !storage_hub && !storage_order && !copyleft && !trim_repo &&
       !gnu_order && !worm_damage && !before_response && !retry &&
       !current.state.orchestrating && !current.state.batch_processing &&
@@ -2587,6 +2689,17 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return status;
   } else if (open_link) {
     const auto status = next.open_link(actor, *open_link);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (crowd_action || crowd_answer || defense_support) {
+    const auto status = crowd_action ? next.crowd_action(actor, *crowd_action)
+                        : crowd_answer
+                            ? next.respond_crowd_exception(actor, *crowd_answer)
+                            : next.choose_defense_support(*defense_support);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (const auto *exception = std::get_if<CrowdException>(&action)) {
+    const auto status = next.apply_crowd_exception(actor, *exception);
     if (status != CommandStatus::accepted)
       return status;
   } else if (const auto *space = std::get_if<SpaceXAction>(&action)) {
@@ -3000,6 +3113,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != botnet_record_version &&
        record.version != swarm_record_version &&
        record.version != scale_record_version &&
+       record.version != spacex_record_version &&
        record.version != record_version) ||
       (record.factions && (record.version < roster_record_version ||
                            record.mode != MatchMode::standard ||
@@ -3080,6 +3194,13 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
              record.factions->end()) ||
         (record.draft &&
          std::ranges::find(record.draft->eligible, Faction::spacex) !=
+             record.draft->eligible.end()))) ||
+      (record.version < crowd_record_version &&
+       ((record.factions &&
+         std::ranges::find(*record.factions, Faction::crowdstrike) !=
+             record.factions->end()) ||
+        (record.draft &&
+         std::ranges::find(record.draft->eligible, Faction::crowdstrike) !=
              record.draft->eligible.end()))) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;

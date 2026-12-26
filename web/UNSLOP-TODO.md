@@ -68,3 +68,8 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 - **First pass** Reached the end of turn 20 with 481 button activations and 9,302 screen observations. The automated checks were clean. The visual Build replay found the missing phase accent recorded above.
 - **Final pass** Started a fresh room after the popup fix. Reached the end of turn 20 with 472 button activations, 9,250 screen observations, no reconnects, and no issues flagged. The run included all match tabs and both opening and dismissing clearing Info from the map.
 - **Verification** The six-map desktop matrix, seeded faction scenarios, four-guest reconnect check, WASM parity tests, and all 108 native tests passed.
+
+## Synchronized action feedback
+
+- [ ] At 1280×800, Campus/Base Standard, Microsoft chooses A3 for HQ. Its former alternatives D1 and D3 get a dashed ring for the next placement step. The dashes touch the suit strokes, making the left edge look broken. Leave a gap between the dashed ring and the original suit border.
+- [ ] At the same placement step, the action rail names Virus above **Place Microsoft**. The seeded first turn belongs to Virus, while placement belongs to Microsoft. Use the setup heading and the placement step to identify the decision until turns begin.

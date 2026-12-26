@@ -62,7 +62,8 @@ constexpr std::uint32_t faction_target_record_version = 49;
 constexpr std::uint32_t deck_target_record_version = 50;
 constexpr std::uint32_t landmark_relocation_record_version = 51;
 constexpr std::uint32_t aws_record_version = 52;
-constexpr std::uint32_t record_version = aws_record_version;
+constexpr std::uint32_t att_record_version = 53;
+constexpr std::uint32_t record_version = att_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 
@@ -128,7 +129,10 @@ void MatchSession::Frame::draw(Seat actor) {
   const auto card = state.deck.back();
   state.deck.pop_back();
   state.hands[seat_index(actor)].push_back(card);
-  events.push_back({EventKind::drew, actor, card, actor});
+  events.push_back({EventKind::drew, actor, card,
+                    state.faction_for(actor) == Faction::att
+                        ? std::nullopt
+                        : std::optional{actor}});
   refill_deck();
 }
 
@@ -180,6 +184,12 @@ CommandStatus MatchSession::Frame::validate_move(Seat actor,
     return (edge.first == command.from && edge.second == command.to) ||
            (edge.first == command.to && edge.second == command.from);
   };
+  const bool long_lines =
+      !command.shuttle && state.faction_for(actor) == Faction::att &&
+      att_backbone_connects(state.map, command.from, command.to);
+  const bool transit = state.att && state.att->transit &&
+                       actor == state.active &&
+                       std::ranges::any_of(state.map.backbones(), edge_matches);
   const bool vpn = has_effect(actor, Effect::vpn) &&
                    std::ranges::any_of(state.map.backbones(), edge_matches);
   const bool overlay = has_effect(actor, Effect::overlay_network) &&
@@ -195,7 +205,8 @@ CommandStatus MatchSession::Frame::validate_move(Seat actor,
   };
   if (rule == MovementRule::same_suit
           ? !shares_suit()
-          : (!linked && (command.shuttle || (!vpn && !overlay)))) {
+          : (!linked && (command.shuttle ||
+                         (!vpn && !overlay && !long_lines && !transit)))) {
     return CommandStatus::move_requires_link;
   }
   const auto player = seat_index(actor);
@@ -206,7 +217,7 @@ CommandStatus MatchSession::Frame::validate_move(Seat actor,
   const bool must_rule =
       (command.shuttle &&
        state.record_version >= landmark_relocation_record_version) ||
-      (rule == MovementRule::normal &&
+      (rule == MovementRule::normal && !long_lines &&
        !has_effect(actor, Effect::privilege_escalation));
   if (must_rule && !rules_at(actor, command.from) &&
       !rules_at(actor, command.to)) {
@@ -250,20 +261,21 @@ std::optional<Seat>
 MatchSession::Frame::battle_defender(Seat actor, NodeId node,
                                      std::optional<Seat> chosen) const {
   const auto index = node_index(node);
-  if (index >= state.board.size() ||
-      (state.board[index].processes[seat_index(actor)] == 0 &&
-       !(state.faction_for(actor) == Faction::worm && worm_at(node))))
+  if (index >= state.board.size())
     return std::nullopt;
 
   std::optional<Seat> defender;
   for (const auto seat : state.turn_order.participating()) {
-    if (seat == actor || (chosen && chosen != seat))
+    if (seat == actor || (chosen && chosen != seat) ||
+        (battle_processes(actor, seat, node) == 0 &&
+         !(state.faction_for(actor) == Faction::worm && worm_at(node))))
       continue;
     const auto faction = state.faction_for(seat);
     const bool tokens_targetable =
         (faction == Faction::microsoft && state.manual_casualties) ||
         (faction == Faction::gnu && state.gnu_copyleft) ||
-        faction == Faction::worm || faction == Faction::aws;
+        faction == Faction::worm || faction == Faction::aws ||
+        faction == Faction::att;
     if (!state.board[index].occupied_by(seat) &&
         !(tokens_targetable && faction_present(seat, node)))
       continue;
@@ -356,9 +368,13 @@ void MatchSession::Frame::resolve_rolled_battle(
       state.faction_for(prompt.defender) == Faction::worm &&
       worm_at(prompt.node);
   const auto attacker =
-      worm_attacker ? worm_exploits() : node.processes[attacker_index];
+      worm_attacker
+          ? worm_exploits()
+          : battle_processes(prompt.attacker, prompt.defender, prompt.node);
   const auto defender =
-      worm_defender ? worm_exploits() : node.processes[defender_index];
+      worm_defender
+          ? worm_exploits()
+          : battle_processes(prompt.defender, prompt.attacker, prompt.node);
   const bool strike =
       state.ibm_queue && state.faction_for(prompt.attacker) == Faction::ibm &&
       state.standard->ibm->system_operator == IbmOperator::strike;
@@ -406,10 +422,10 @@ void MatchSession::Frame::finish_interrupt(
   discard_card(continuation.interrupt);
   refill_deck();
   const auto &prompt = continuation.battle;
-  if (!state.winner && (state.board[node_index(prompt.node)]
-                                .processes[seat_index(prompt.attacker)] != 0 ||
-                        (state.faction_for(prompt.attacker) == Faction::worm &&
-                         worm_at(prompt.node)))) {
+  if (!state.winner &&
+      (battle_processes(prompt.attacker, prompt.defender, prompt.node) != 0 ||
+       (state.faction_for(prompt.attacker) == Faction::worm &&
+        worm_at(prompt.node)))) {
     offer_before_roll(prompt);
   }
 }
@@ -559,7 +575,10 @@ void MatchSession::Frame::start_turn() {
         effect == Effect::remote_orchestration)
       state.turn->init_effects.push_back(card);
   }
-  offer_init_effects();
+  if (state.att)
+    offer_att_services();
+  if (!state.att || !state.att->purchases_left)
+    offer_init_effects();
 }
 
 bool MatchSession::Frame::has_effect(Seat actor, Effect effect) const {
@@ -590,6 +609,14 @@ std::optional<Seat> MatchSession::Frame::ruler_at(NodeId node) const {
     token_strength[seat_index(*gnu)] = 2;
   const auto priority =
       state.ibm_queue ? standard.seat_for(Faction::ibm) : std::nullopt;
+  if (att_buyer_has_lease(state.active)) {
+    auto leased = state.board[index];
+    const auto provider = state.standard->seat_for(Faction::att).value();
+    auto &processes = leased.processes[seat_index(provider)];
+    leased.processes[seat_index(state.active)] += processes;
+    processes = 0;
+    return leased.ruler(priority, token_strength);
+  }
   return state.board[index].ruler(priority, token_strength);
 }
 
@@ -622,6 +649,10 @@ bool MatchSession::Frame::rules_at(Seat actor, NodeId node) const {
 
 void MatchSession::Frame::finish_init_start() {
   const auto faction = state.faction_for(state.active);
+  if (faction == Faction::att) {
+    start_att_turn(state.active);
+    return;
+  }
   if (faction == Faction::aws) {
     constexpr std::array recruitment{1U, 2U, 4U, 6U};
     recruit_aws_cloud(
@@ -664,6 +695,13 @@ void MatchSession::Frame::finish_init_start() {
 }
 
 CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
+  if (state.att && state.att->purchases_left)
+    return std::holds_alternative<BuyAttService>(command) ||
+                   std::holds_alternative<EndTurn>(command)
+               ? CommandStatus::accepted
+               : CommandStatus::att_purchase_pending;
+  if (std::holds_alternative<BuyAttService>(command))
+    return CommandStatus::wrong_phase;
   const auto claim = std::holds_alternative<ClaimMonopoly>(command);
   if (state.turn->phase_offer == Effect::privilege_claim || claim)
     return state.turn->phase_offer == Effect::privilege_claim && claim
@@ -728,6 +766,17 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
       std::holds_alternative<UseLandmark>(command))
     return turn.phase == Phase::run ? CommandStatus::accepted
                                     : CommandStatus::wrong_phase;
+  if (state.faction_for(state.active) == Faction::att) {
+    if (std::holds_alternative<AttAction>(command))
+      return CommandStatus::accepted;
+    if (turn.phase == Phase::sync &&
+        state.hands[seat_index(state.active)].size() > hand_limit &&
+        std::holds_alternative<DiscardCard>(command))
+      return CommandStatus::accepted;
+    return CommandStatus::wrong_phase;
+  }
+  if (std::holds_alternative<AttAction>(command))
+    return CommandStatus::wrong_phase;
   if (state.faction_for(state.active) == Faction::aws) {
     if (turn.phase == Phase::sync) {
       if (std::holds_alternative<CompileModule>(command))
@@ -810,6 +859,11 @@ CommandStatus MatchSession::Frame::check_phase(const Command &command) const {
 }
 
 CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
+  if (state.att && state.att->purchases_left) {
+    state.att->purchases_left.reset();
+    offer_init_effects();
+    return CommandStatus::accepted;
+  }
   auto &turn = *state.turn;
   if (turn.phase_offer) {
     if (turn.phase_offer == Effect::remote_orchestration &&
@@ -937,6 +991,7 @@ CommandStatus MatchSession::Frame::end_phase(bool abended, bool claimed) {
     turn.phase_offer = Effect::free_trial;
   else if (state.faction_for(state.active) != Faction::virus &&
            state.faction_for(state.active) != Faction::aws &&
+           state.faction_for(state.active) != Faction::att &&
            (!state.gnu_distributions ||
             state.faction_for(state.active) != Faction::gnu))
     finish_sync_start();
@@ -981,6 +1036,8 @@ void MatchSession::Frame::close_phase_offer() {
 void MatchSession::Frame::finish_sync_start() {
   const auto &tracks = state.standard->service_tracks;
   std::size_t draws = 1;
+  if (state.faction_for(state.active) == Faction::att)
+    return;
   if (state.faction_for(state.active) == Faction::aws) {
     draws += aws_centers(state.active, ServiceType::billing_center);
   } else if (state.faction_for(state.active) == Faction::virus && state.virus) {
@@ -1590,6 +1647,9 @@ void MatchSession::Frame::initialize_faction(Faction faction) {
   case Faction::virus:
     state.virus.emplace();
     break;
+  case Faction::att:
+    state.att.emplace();
+    break;
   case Faction::aws:
     state.aws.emplace();
     break;
@@ -1699,6 +1759,13 @@ PlayerView MatchSession::view_for(Seat viewer) const {
       {},
   };
   view.aws = state.aws;
+  if (state.att) {
+    view.att = AttView{*state.att, {}};
+    const auto carrier = state.standard->seat_for(Faction::att).value();
+    if (!state.starting_hands || viewer == carrier)
+      for (const auto id : state.hands[seat_index(carrier)])
+        view.att->hand.push_back(card_by_id(id));
+  }
   if (state.draft && state.draft->next_seat()) {
     const auto pool = state.draft->pool();
     view.draft = DraftView{*state.draft->next_seat(),
@@ -2152,6 +2219,10 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       if (state.draft)
         state.virus->samples = 2;
     }
+    if (const auto *att_setup = std::get_if<AttSetup>(setup)) {
+      state.att->prices = att_setup->prices;
+      state.att->payments[seat_index(actor)] = 3;
+    }
     if (const auto *aws_setup = std::get_if<AwsSetup>(setup))
       state.aws->gateways[node_index(aws_setup->home)] = true;
     if (std::holds_alternative<GnuSetup>(*setup)) {
@@ -2183,6 +2254,14 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       return status;
   } else if (open_link) {
     const auto status = next.open_link(actor, *open_link);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (const auto *purchase = std::get_if<BuyAttService>(&action)) {
+    const auto status = next.buy_att_service(actor, *purchase);
+    if (status != CommandStatus::accepted)
+      return status;
+  } else if (const auto *carrier = std::get_if<AttAction>(&action)) {
+    const auto status = next.att_action(actor, *carrier);
     if (status != CommandStatus::accepted)
       return status;
   } else if (aws_outage) {
@@ -2530,6 +2609,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != faction_target_record_version &&
        record.version != deck_target_record_version &&
        record.version != landmark_relocation_record_version &&
+       record.version != aws_record_version &&
        record.version != record_version) ||
       (record.factions && (record.version < roster_record_version ||
                            record.mode != MatchMode::standard ||
@@ -2576,6 +2656,12 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
                                 record.factions->end()) ||
         (record.draft &&
          std::ranges::find(record.draft->eligible, Faction::aws) !=
+             record.draft->eligible.end()))) ||
+      (record.version < att_record_version &&
+       ((record.factions && std::ranges::find(*record.factions, Faction::att) !=
+                                record.factions->end()) ||
+        (record.draft &&
+         std::ranges::find(record.draft->eligible, Faction::att) !=
              record.draft->eligible.end()))) ||
       record.cursor > record.commands.size()) {
     return std::nullopt;

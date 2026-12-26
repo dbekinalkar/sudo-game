@@ -28,8 +28,9 @@ void write_counts(std::ostream &out, const SeatCounts &counts,
     out << (index ? separator : "") << counts[index];
 }
 
-constexpr std::array<std::string_view, 7> casualty_names{
-    "slot1", "slot2", "slot3", "license", "hq", "adoption", "gateway"};
+constexpr std::array<std::string_view, 8> casualty_names{
+    "slot1", "slot2",    "slot3",   "license",
+    "hq",    "adoption", "gateway", "exchange"};
 
 constexpr std::array<std::string_view, 3> gnu_response_names{
     "restore", "copyleft", "repo"};
@@ -67,6 +68,13 @@ std::string render_view(const PlayerView &view) {
     }
     out << "): ";
     for (std::size_t index = 0; index < players; ++index) {
+      std::size_t carrier_held = 0;
+      if (view.att) {
+        carrier_held = view.att->payments[index] + view.att->balance[index] +
+                       view.att->committed[index];
+        for (const auto &track : view.att->allocations)
+          carrier_held += std::ranges::count(track, static_cast<Seat>(index));
+      }
       const auto seat = static_cast<Seat>(index);
       const auto faction = setup.factions[index];
       out << (index ? " / " : "");
@@ -83,7 +91,7 @@ std::string render_view(const PlayerView &view) {
             20 - view.aws->cloud_processes - view.crash_dump_processes[index];
         for (const auto &node : view.board)
           available -= node.processes[index];
-        out << available;
+        out << available - carrier_held;
         break;
       }
       case Faction::count:
@@ -95,8 +103,9 @@ std::string render_view(const PlayerView &view) {
         break;
       case Faction::ibm:
       case Faction::microsoft:
+      case Faction::att:
         out << process_reserve(view.board, seat, *faction) -
-                   view.crash_dump_processes[index] -
+                   view.crash_dump_processes[index] - carrier_held -
                    (faction == Faction::microsoft ? restoring : 0);
         break;
       }
@@ -147,6 +156,10 @@ std::string render_view(const PlayerView &view) {
                                    *view.draft->pending_placement->worm_profile)
                              : "thief|recycler|ranger")
               << " REGION.\n";
+          break;
+        case Faction::att:
+          out << "Use setup-att NODE NODE NODE NODE DATA TRANSIT LEASE "
+                 "with backbone nodes and prices from 1 to 4.\n";
           break;
         case Faction::aws:
           out << "Choose setup-aws NODE for the first Gateway.\n";
@@ -339,6 +352,31 @@ std::string render_view(const PlayerView &view) {
         out << ' ' << card.id << ' ' << card.face.name;
       out << '\n';
     }
+  }
+  if (view.att) {
+    const auto &carrier = *view.att;
+    out << "AT&T prices";
+    for (std::size_t i = 0; i < carrier.prices.size(); ++i)
+      out << " | " << att_service_names[i] << ' ' << carrier.prices[i];
+    out << "\nCredits by owner | Balance ";
+    write_counts(out, carrier.balance, view.turn_order.count);
+    out << " | Payments ";
+    write_counts(out, carrier.payments, view.turn_order.count);
+    out << " | Committed ";
+    write_counts(out, carrier.committed, view.turn_order.count);
+    out << "\nExchange tracks";
+    for (std::size_t i = 0; i < att_exchange_suits.size(); ++i)
+      out << " | " << att_exchange_suits[i] << ' ' << carrier.exchanges_left[i]
+          << " left, " << carrier.allocations[i].size() << " allocated";
+    out << "\nExchanges:";
+    for (const auto &node : view.map.nodes)
+      if (carrier.exchanges[node_index(node.id)])
+        out << ' ' << node.name;
+    out << "\nAT&T public hand:";
+    for (const auto &card : carrier.hand)
+      out << " | " << card.id << ' ' << card.face.name << " (" << card.face.suit
+          << ')';
+    out << '\n';
   }
   if (view.aws) {
     out << "AWS Private Cloud: " << view.aws->cloud_processes
@@ -719,6 +757,121 @@ std::optional<CardId> parse_card_id(std::string_view input) {
   return card;
 }
 
+bool read_att_prices(std::istream &fields, AttPrices &prices) {
+  for (auto &price : prices)
+    if (!(fields >> price))
+      return false;
+  std::string extra;
+  return att_valid_prices(prices) && !(fields >> extra);
+}
+
+std::optional<BuyAttService> parse_att_purchase(std::string_view input) {
+  std::istringstream fields{std::string(input)};
+  std::string service, number;
+  if (!(fields >> service))
+    return std::nullopt;
+  constexpr std::array names{"data", "transit", "lease"};
+  const auto found = std::ranges::find(names, service);
+  if (found == names.end())
+    return std::nullopt;
+  BuyAttService purchase{
+      static_cast<AttService>(found - names.begin()), {}, {}};
+  if (purchase.service == AttService::data) {
+    if (!(fields >> number) || !(purchase.card = parse_card_id(number)))
+      return std::nullopt;
+  }
+  while (fields >> number) {
+    const auto index = parse_card_id(number);
+    if (!index || *index < 1)
+      return std::nullopt;
+    purchase.worm_modules.push_back(*index - 1);
+  }
+  return purchase;
+}
+
+std::optional<AttAction> parse_att_action(std::string_view input,
+                                          const BoardMap &map,
+                                          std::size_t players) {
+  std::istringstream fields{std::string(input)};
+  std::string kind, arg, extra;
+  if (!(fields >> kind))
+    return std::nullopt;
+  if (kind == "prices") {
+    SetAttPrices pricing{};
+    if (!read_att_prices(fields, pricing.prices))
+      return std::nullopt;
+    return pricing;
+  }
+  if (!(fields >> arg))
+    return std::nullopt;
+  if (kind == "exchange") {
+    const auto node = map.find_node(arg);
+    if (!node || fields >> extra)
+      return std::nullopt;
+    return OpenAttExchange{*node};
+  }
+  if (kind == "compile" || kind == "sell") {
+    const auto card = parse_card_id(arg);
+    if (!card)
+      return std::nullopt;
+    AttCompile compile{
+        .card = *card, .payments = {}, .choice = {}, .sell = kind == "sell"};
+    while (fields >> arg) {
+      if (arg == "at" || arg == "trade")
+        break;
+      const auto colon = arg.find(':');
+      if (colon == std::string::npos)
+        return std::nullopt;
+      const auto owner = parse_seat_number(arg.substr(0, colon), players);
+      constexpr std::array suits{"compute", "storage", "network"};
+      const auto suit = std::ranges::find(suits, arg.substr(colon + 1));
+      if (!owner || suit == suits.end())
+        return std::nullopt;
+      compile.payments.emplace_back(*owner, suit - suits.begin());
+    }
+    if (arg == "at") {
+      const auto node = fields >> extra ? map.find_node(extra) : std::nullopt;
+      if (!node || fields >> extra)
+        return std::nullopt;
+      compile.choice = *node;
+    } else if (arg == "trade") {
+      std::string take;
+      if (!(fields >> extra >> take))
+        return std::nullopt;
+      const auto gift = parse_card_id(extra);
+      const auto target = parse_card_id(take);
+      if (!gift || !target || fields >> extra)
+        return std::nullopt;
+      compile.choice = CompiledCardTrade{*gift, *target};
+    }
+    return compile;
+  }
+  const auto owner = parse_seat_number(arg, players);
+  if (!owner)
+    return std::nullopt;
+  if (kind == "draw" && !(fields >> extra))
+    return CommitAttCredit{*owner, DrawCard{}};
+  if (kind == "move") {
+    const auto movement = read_move(fields, map);
+    if (movement && !(fields >> extra))
+      return CommitAttCredit{*owner, *movement};
+    return std::nullopt;
+  }
+  const auto node = fields >> arg ? map.find_node(arg) : std::nullopt;
+  if (!node)
+    return std::nullopt;
+  if (kind == "recruit" && !(fields >> extra))
+    return AttRecruit{*owner, *node};
+  if (kind != "battle")
+    return std::nullopt;
+  if (!(fields >> arg))
+    return CommitAttCredit{*owner, StartBattle{*node}};
+  const auto target = parse_seat_number(arg, players);
+  if (!target || fields >> extra)
+    return std::nullopt;
+  return CommitAttCredit{*owner, StartTargetedBattle{*node, *target}};
+}
+
 std::optional<AwsService> parse_aws_service_index(std::string_view input) {
   const auto index = parse_card_id(input);
   if (!index || *index == 0 || *index > aws_catalog.size())
@@ -1073,9 +1226,38 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
             << map.node(virus->home).name;
       } else if (const auto *aws = std::get_if<AwsSetup>(&*entry.setup)) {
         out << "AWS placed a Gateway at " << map.node(aws->home).name;
+      } else if (std::holds_alternative<AttSetup>(*entry.setup)) {
+        out << "AT&T placed processes along the backbone";
       } else {
         out << "GNU set up the Repo";
       }
+      break;
+    case EventKind::att_service_bought:
+      out << "bought AT&T " << att_service_names.at(entry.amount);
+      if (entry.card) {
+        out << " ";
+        write_card(out, *entry.card);
+      }
+      break;
+    case EventKind::att_exchange_opened:
+      out << "opened an AT&T Exchange at " << map.node(*entry.battle_node).name
+          << " for 2 points";
+      break;
+    case EventKind::att_exchange_lost:
+      out << "lost the AT&T Exchange at " << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::att_prices_updated:
+      out << "updated AT&T service prices";
+      break;
+    case EventKind::att_revenue:
+      out << "scored " << entry.amount << " points from AT&T Revenue";
+      break;
+    case EventKind::att_recruited:
+      out << "recruited at " << map.node(*entry.battle_node).name;
+      break;
+    case EventKind::att_sold:
+      out << "sold ";
+      write_card(out, *entry.card);
       break;
     case EventKind::aws_cloud_recruited:
       out << "AWS recruited " << entry.amount << " into the Private Cloud";
@@ -1412,6 +1594,10 @@ std::string_view status_message(CommandStatus status) {
   case CommandStatus::invalid_target:
     return "Choose a participating opponent for an action that accepts a "
            "target.";
+  case CommandStatus::att_purchase_pending:
+    return "Buy an AT&T service or enter end to continue Init.";
+  case CommandStatus::invalid_att_action:
+    return "Choose an eligible AT&T action, payment, or service.";
   case CommandStatus::aws_outage_required:
     return "AWS must choose a highest-tier service to return.";
   case CommandStatus::invalid_aws_action:
@@ -1636,6 +1822,33 @@ static std::string execute_request(MatchSession &match, Seat viewer,
              "setup-aws NODE\n";
     }
     status = submit(*setup);
+  } else if (input.starts_with("setup-att ")) {
+    std::istringstream fields{std::string(input.substr(10))};
+    AttSetup setup{};
+    constexpr auto usage =
+        "Usage: setup-att NODE NODE NODE NODE DATA TRANSIT LEASE\n";
+    for (auto &site : setup.nodes) {
+      std::string name;
+      const auto node = fields >> name ? map.find_node(name) : std::nullopt;
+      if (!node)
+        return usage;
+      site = *node;
+    }
+    if (!read_att_prices(fields, setup.prices))
+      return usage;
+    status = submit(SetupCommand{setup});
+  } else if (input.starts_with("buy-att ")) {
+    const auto purchase = parse_att_purchase(input.substr(8));
+    if (!purchase)
+      return "Usage: buy-att data CARD_ID|transit|lease [WORM_MODULE_INDEX "
+             "...]\n";
+    status = submit(*purchase);
+  } else if (input.starts_with("att ")) {
+    const auto action =
+        parse_att_action(input.substr(4), map, match.player_count());
+    if (!action)
+      return "Enter help for AT&T actions.\n";
+    status = submit(*action);
   } else if (input.starts_with("aws-outage ")) {
     const auto index = parse_card_id(input.substr(11));
     if (!index || *index < 1 || *index > aws_catalog.size())
@@ -1735,7 +1948,7 @@ static std::string execute_request(MatchSession &match, Seat viewer,
   } else if (input.starts_with("draft ")) {
     const auto faction = parse_faction(input.substr(6));
     if (!faction)
-      return "Usage: draft microsoft|ibm|gnu|worm|virus|aws\n";
+      return "Usage: draft microsoft|ibm|gnu|worm|virus|aws|att\n";
     status = submit(DraftFaction{*faction});
   } else if (input.starts_with("keep ")) {
     std::istringstream fields{std::string(input.substr(5))};

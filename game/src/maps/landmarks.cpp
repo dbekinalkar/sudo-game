@@ -60,6 +60,8 @@ bool MatchSession::Frame::faction_present(Seat actor, NodeId node) const {
     return microsoft_present(node);
   if (faction == Faction::worm && worm_at(node))
     return true;
+  if (faction == Faction::att && state.att && state.att->exchanges[index])
+    return true;
   if (faction == Faction::aws && state.aws && state.aws->gateways[index])
     return true;
   if (faction == Faction::gnu && state.gnu && state.gnu->adopted[index])
@@ -104,7 +106,7 @@ std::size_t MatchSession::Frame::available_processes(Seat actor) const {
   if (faction == Faction::virus)
     return virus_reserve();
   return process_reserve(state.board, actor, faction) -
-         state.crash_dump_processes[seat_index(actor)];
+         state.crash_dump_processes[seat_index(actor)] - att_reserved(actor);
 }
 
 CommandStatus MatchSession::Frame::use_landmark(Seat actor,

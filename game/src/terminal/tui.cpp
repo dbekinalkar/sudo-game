@@ -57,6 +57,8 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
   } else {
     row << "      ";
   }
+  if (view.att)
+    row << (view.att->exchanges[index] ? "E " : "  ");
   if (view.aws)
     row << (view.aws->gateways[index] ? "G " : "  ");
   if (view.gnu)
@@ -175,6 +177,8 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
     out << "  D Dist.  A Adopted";
   if (view.virus)
     out << "  I Infected Host";
+  if (view.att)
+    out << "  E Exchange | AT&T public hand and prices in view";
   if (view.aws) {
     out << "  C Data Center  P Billing Center  G Gateway";
     out << "\nAWS Private Cloud: " << view.aws->cloud_processes
@@ -294,7 +298,7 @@ bool configure_terminal_match(MatchConfiguration &configuration,
            "opponent ibm|gnu|worm|virus  |  players 2|3|4\n"
            "factions FACTION FACTION [FACTION ...]\n"
            "draft 2|3|4 [ELIGIBLE_FACTION ...]\n"
-           "Factions: microsoft ibm gnu worm virus aws\n"
+           "Factions: microsoft ibm gnu worm virus aws att\n"
            "rules standard|advanced  |  landmarks 0|1|2\n"
            "relocate-landmark yes|no (optional on Firewall or Switchboard)\n"
            "seed NUMBER|random  |  outage 10|11 6|8 12|13\n"

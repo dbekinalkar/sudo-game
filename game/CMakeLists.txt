@@ -9,6 +9,7 @@ add_library(sudo_game_core STATIC
   src/decks/monopolies.cpp
   src/factions/advanced_setup.cpp
   src/factions/aws.cpp
+    src/factions/att.cpp
   src/factions/gnu.cpp
   src/factions/ibm.cpp
   src/factions/microsoft.cpp
@@ -51,6 +52,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
       tests/match_test.cpp
       tests/multiplayer_maps_test.cpp
       tests/aws_test.cpp
+      tests/att_test.cpp
       tests/setup_test.cpp
     )
     target_link_libraries(sudo_game_tests PRIVATE sudo_game_core Catch2::Catch2WithMain)

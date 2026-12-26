@@ -1,0 +1,367 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+
+const base = process.argv[2] ?? "http://127.0.0.1:8787";
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH,
+  args: ["--no-sandbox"],
+});
+const sizes = [
+  { width: 1280, height: 800 },
+  { width: 1366, height: 768 },
+  { width: 1440, height: 920 },
+  { width: 1280, height: 800 },
+];
+const issues = new Map();
+let turn = 0;
+let checks = 0;
+let clicks = 0;
+let url;
+let checkpoint;
+const pages = [];
+
+function record(kind, seat, action, revision) {
+  if (!issues.has(kind))
+    issues.set(kind, { kind, seat, action, turn, revision });
+}
+
+async function check(action, selected = pages) {
+  for (const page of selected) {
+    const seat = pages.indexOf(page) + 1;
+    for (const frame of await page.evaluate(
+      () => window.auditDrain?.() ?? [],
+    )) {
+      checks++;
+      for (const issue of frame.issues)
+        record(issue, seat, action, frame.revision);
+    }
+  }
+}
+
+async function click(page, locator, description) {
+  // Read every rendered state and pause play at each interaction.
+  await check("Before " + description);
+  await locator.click();
+  clicks++;
+  await check(description);
+}
+
+async function state(page) {
+  const path = new URL(url).pathname;
+  const response = await page.request.get(base + "/api/v1" + path + "/view");
+  assert(response.ok(), "Could not read authenticated match view");
+  return await response.json();
+}
+
+async function synchronize(revision, description) {
+  await Promise.all(
+    pages.map((page) =>
+      page.locator(`.match-shell[data-revision="${revision}"]`).waitFor(),
+    ),
+  );
+  await check(description);
+}
+
+const priority = new Map([
+  ["microsoft/Init", ["licenses"]],
+  [
+    "microsoft/Run",
+    ["compile", "build", "battle", "march", "roll-out", "issue"],
+  ],
+  ["ibm/Init", ["submit", "cold-start"]],
+  ["ibm/Run", ["compile", "job", "operator"]],
+  ["gnu/Init", ["clean-install", "distribute"]],
+  ["gnu/Run", ["compile", "train", "commit"]],
+  ["gnu/Sync", ["battle", "recruit", "move", "organize"]],
+  ["virus/Init", ["convert", "replace", "raid"]],
+  ["virus/Run", ["virus-score", "replicate", "infect", "store"]],
+  ["virus/Sync", ["compile"]],
+  ["worm/Init", ["refresh", "hop"]],
+  ["worm/Run", ["subroutine", "scan", "battle", "worm-move"]],
+]);
+const used = new Set();
+const TabNames = ["Hand", "Turn sheet", "Players", "Log", "Help", "Board"];
+
+function pick(available, view) {
+  if (view.response) return available.includes("pass") ? "pass" : available[0];
+  const faction = view.players[view.seat - 1].faction.toLowerCase();
+  const ranked = priority.get(faction + "/" + view.phase) ?? [];
+  return (
+    ranked.find(
+      (command) =>
+        available.includes(command) &&
+        (command === "job" || !used.has(`${turn}/${view.phase}/${command}`)),
+    ) ?? (available.includes("end") ? "end" : available[0])
+  );
+}
+
+async function play(page, command, revision) {
+  let pending;
+  const attachResponse = (response) => {
+    if (response.url().endsWith("/action")) pending = response;
+  };
+  page.on("response", attachResponse);
+  checkpoint = {
+    turn,
+    seat: pages.indexOf(page) + 1,
+    command,
+    revision,
+    step: 0,
+  };
+  try {
+    await click(page, page.locator(`[data-open-action="${command}"]`), command);
+    for (let step = 0; !pending && step < 30; step++) {
+      checkpoint.step = step;
+
+      await page.waitForFunction(
+        () =>
+          document.querySelector(
+            "[data-next-option]:not(:disabled), [data-submit-choice]:not(:disabled)",
+          ) ||
+          document
+            .querySelector(".action-scroll")
+            ?.textContent.includes("No legal choices in the current state.") ||
+          !document.querySelector(".decision-grid"),
+      );
+      if (pending) break;
+      const confirm = page.locator("[data-submit-choice]:enabled");
+      const next = page.locator("[data-next-option]:enabled").first();
+      if (await confirm.count()) {
+        await click(page, confirm, "Confirm " + command);
+        break;
+      }
+      if (await next.count()) {
+        const abend = await next.evaluate((button) =>
+          button.classList.contains("abend-option"),
+        );
+        await click(page, next, "Choose " + command);
+        if (abend) break;
+      } else {
+        break;
+      }
+    }
+    await page
+      .locator(`.match-shell[data-revision="${revision + 1}"]`)
+      .waitFor();
+    assert(pending?.ok(), "Action was not accepted: " + command);
+    await synchronize(revision + 1, command + " accepted");
+  } finally {
+    page.off("response", attachResponse);
+  }
+}
+
+try {
+  const contexts = await Promise.all(
+    sizes.map((viewport) => browser.newContext({ viewport })),
+  );
+  for (const context of contexts) {
+    await context.addInitScript(() => {
+      const frames = [];
+      function inspect() {
+        const issues = [];
+        const shell = document.querySelector(".match-shell");
+        const board = document.querySelector(".network-map");
+        const rail = document.querySelector(".map-dock");
+        const footer = document.querySelector(".action-footer");
+        const status = document.querySelector("#status")?.textContent;
+        const inBounds = (box, area, padding = 0) =>
+          box.left >= area.left + padding - 1 &&
+          box.right <= area.right - padding + 1 &&
+          box.top >= area.top + padding - 1 &&
+          box.bottom <= area.bottom - padding + 1;
+        if (document.documentElement.scrollWidth > innerWidth + 1)
+          issues.push("Horizontal page overflow");
+        if (board) {
+          const area = board.getBoundingClientRect();
+          const clearings = Array.from(board.querySelectorAll(".clearing")).map(
+            (node) => node.getBoundingClientRect(),
+          );
+          if (clearings.some((box) => !inBounds(box, area, 5)))
+            issues.push("Clearing or target ring clipped");
+          if (
+            clearings.some((box, index) =>
+              clearings
+                .slice(index + 1)
+                .some(
+                  (other) =>
+                    box.left < other.right &&
+                    box.right > other.left &&
+                    box.top < other.bottom &&
+                    box.bottom > other.top,
+                ),
+            )
+          )
+            issues.push("Clearing controls overlap");
+        }
+        if (rail && rail.getBoundingClientRect().bottom > innerHeight + 1)
+          issues.push("Action rail extends below viewport");
+        if (
+          footer &&
+          rail &&
+          !inBounds(
+            footer.getBoundingClientRect(),
+            rail.getBoundingClientRect(),
+          )
+        )
+          issues.push("Confirmation row clipped");
+        if (status?.includes("Connection interrupted"))
+          issues.push("Connection interrupted");
+        for (const node of document.querySelectorAll(
+          ".action-scroll button, .match-tabs button",
+        )) {
+          if (!node.textContent.trim() && !node.getAttribute("aria-label"))
+            issues.push("Unlabeled control");
+          if (/\bibm\b|\bgnu\b/.test(node.textContent))
+            issues.push("Faction acronym appears in lowercase");
+        }
+        // Store structural observations only. Names, card text, and room IDs
+        // never enter evidence, including for nonacting players.
+        frames.push({ revision: shell?.dataset.revision ?? "lobby", issues });
+      }
+      window.auditDrain = () => {
+        inspect();
+        return frames.splice(0);
+      };
+      window.addEventListener("DOMContentLoaded", () => {
+        const observe = new MutationObserver(inspect);
+        for (const id of ["app", "status"]) {
+          const target = document.getElementById(id);
+          if (target)
+            observe.observe(target, {
+              childList: true,
+              attributes: true,
+              subtree: true,
+            });
+        }
+      });
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(12000);
+    page.on("pageerror", () =>
+      record("Uncaught browser error", pages.indexOf(page) + 1, "Render", null),
+    );
+    pages.push(page);
+  }
+  const [host, ...guests] = pages;
+  await host.goto(base);
+  await click(
+    host,
+    host.getByRole("button", { name: "Create guest room" }),
+    "Create guest room",
+  );
+  await host.waitForURL("**/rooms/*");
+  url = host.url();
+  await host.locator("select[name=players]").selectOption("4");
+  await click(
+    host,
+    host.getByRole("button", { name: "Save settings" }),
+    "Save room settings",
+  );
+  await host.getByText("Seat 4 · Virus · Open").waitFor();
+  for (const [index, guest] of guests.entries()) {
+    await guest.goto(url);
+    await click(
+      guest,
+      guest.getByRole("button", { name: `Claim seat ${index + 2}` }),
+      "Claim seat",
+    );
+    await guest
+      .locator("#identity")
+      .getByText(`Seat ${index + 2}`)
+      .waitFor();
+  }
+  for (const page of pages)
+    await click(
+      page,
+      page.getByRole("button", { name: "Ready", exact: true }),
+      "Ready",
+    );
+  await click(
+    host,
+    host.getByRole("button", { name: "Start match" }),
+    "Start match",
+  );
+  await synchronize(0, "Match started");
+
+  let winner = 0;
+  let announcedTurn = 0;
+  for (let count = 0; count < 500; count++) {
+    const view = await state(host);
+    turn = view.turn ?? 0;
+    winner = view.winner ?? 0;
+    if (winner || turn > 20) break;
+    const active = view.response?.responder ?? view.active;
+    let page;
+    let available;
+    for (const candidate of [
+      pages[active - 1],
+      ...pages.filter((p) => p !== pages[active - 1]),
+    ]) {
+      const controls = candidate.locator("[data-open-action]:enabled");
+      available = await controls.evaluateAll((nodes) =>
+        nodes.map((node) => node.dataset.openAction),
+      );
+      if (available.length) {
+        page = candidate;
+        break;
+      }
+    }
+    if (!page) {
+      await host.waitForTimeout(120);
+      continue;
+    }
+    const actor = await state(page);
+    if (
+      actor.phase === "Init" &&
+      actor.turn <= 4 &&
+      !used.has(`tabs/${actor.turn}`)
+    ) {
+      used.add(`tabs/${actor.turn}`);
+      for (const name of TabNames)
+        await click(
+          page,
+          page.getByRole("tab", { name, exact: true }),
+          "Inspect " + name,
+        );
+    }
+    const command = pick(available, actor);
+    used.add(`${turn}/${actor.phase}/${command}`);
+    await play(page, command, actor.revision);
+    if (actor.turn && actor.turn !== announcedTurn) {
+      announcedTurn = actor.turn;
+      console.log("Turn", announcedTurn);
+    }
+  }
+  assert(winner || turn === 21, "Stopped before a win or the end of turn 20");
+  console.log(
+    JSON.stringify(
+      {
+        stop: winner ? { winner, turn } : { turn: 20 },
+        checks,
+        clicks,
+        issues: [...issues.values()],
+      },
+      null,
+      2,
+    ),
+  );
+  if (issues.size) process.exitCode = 1;
+} catch (error) {
+  console.error(
+    JSON.stringify(
+      {
+        turn,
+        checks,
+        clicks,
+        issues: [...issues.values()],
+        checkpoint,
+        error: error.message,
+      },
+      null,
+      2,
+    ),
+  );
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+}

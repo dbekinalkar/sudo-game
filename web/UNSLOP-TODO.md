@@ -81,3 +81,9 @@ This audit uses the unslop skill by Damir Sokolovsky ([@heydamir](https://x.com/
 - **Four-seat retest** After adjusting the dashed border and setup heading, a fresh Campus/Base Standard room reached turn 20 with 508 activations, 9,917 observations, and one successful reconnect. The scripted audit flagged no visual issues. The repeatable-target check was added to verify the combined double border and ripple on the next run.
 - [x] A fresh room reached turn 7, revision 50, with Microsoft responding. Activating Pass left the same response on screen without a submission. Direct actions are already enabled from the authority's legal-action list. Send them through the revision-checked submission path immediately. Keep the guided query for actions that need arguments.
 - **Pass retest** Restored revision 50 and activated Pass with the keyboard. The browser sent one action request and advanced to revision 51. The seeded battle reconnect test also verifies that Pass sends a single action request.
+
+### Final action feedback run
+
+- **Setup** Fresh Campus, Base deck, Standard room with Microsoft, IBM, GNU, and Virus in four independent Chromium guest sessions. Tested at 1280×800, 1366×768, and 1440×920.
+- **Result** Reached the end of turn 20 with 468 button activations, 9,330 screen observations, no reconnects, and no issues flagged.
+- **Verification** The desktop feedback fixtures passed synchronized ripples, selected and unavailable borders, two-leg March, reduced motion, and direct Pass after a battle reconnect. The four-guest smoke test passed keyboard placement and seat recovery.

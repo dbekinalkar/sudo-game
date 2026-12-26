@@ -261,8 +261,8 @@ Use the existing turn sheet, public information tabs, map targeting, Info popups
 
 ## 5.28. Run the action feedback unslop loop
 
-- [ ] Start a fresh four-seat desktop match in independent browser sessions. Review every button activation and visible update through victory or turn 20, including unaffected controls and seats that are waiting.
-- [ ] Record and commit findings in [UNSLOP-TODO.md](UNSLOP-TODO.md), fix and verify them, and repeat from a fresh room until a complete run finds no issues.
+- [x] Start a fresh four-seat desktop match in independent browser sessions. Review every button activation and visible update through victory or turn 20, including unaffected controls and seats that are waiting.
+- [x] Record and commit findings in [UNSLOP-TODO.md](UNSLOP-TODO.md), fix and verify them, and repeat from a fresh room until a complete run finds no issues.
 
 ## 6. Release hosted guest play
 

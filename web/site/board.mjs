@@ -1,10 +1,15 @@
 import { info } from "./turn.mjs";
 import { routeBetween } from "./routes.mjs";
-import { button, element as h, panel } from "./ui.mjs";
+import { button, element as h } from "./ui.mjs";
 import { landscapes } from "./positions.mjs";
 import { rules, suitBadge, suitClass, suitIcons } from "./rules.mjs";
 
-import { factionClass, factionIcon, serviceIcons } from "./assets/icons.mjs";
+import {
+  factionClass,
+  factionIcon,
+  serviceIcons,
+  tokenIcons,
+} from "./assets/icons.mjs";
 
 export const mark = (seat, faction) => factionIcon(seat, faction).glyph;
 
@@ -54,13 +59,18 @@ const factionPattern = new RegExp(
   "gi",
 );
 
-export function colorFactionText(root, players) {
+export function decorateMatchText(root, players) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const terms = new RegExp(
+    factionPattern.source + "|\\b(?:Init|Run|Sync)\\b",
+    "gi",
+  );
   const entries = [];
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    if (node.parentElement.closest("option, .faction-text")) continue;
-    const matches = [...node.data.matchAll(factionPattern)];
+    if (node.parentElement.closest("option, .faction-text, .phase-keyword"))
+      continue;
+    const matches = [...node.data.matchAll(terms)];
     if (matches.length) entries.push([node, matches]);
   }
   for (const [node, matches] of entries) {
@@ -68,6 +78,14 @@ export function colorFactionText(root, players) {
     let offset = 0;
     for (const match of matches) {
       const word = match[0].toLowerCase();
+      if (["Init", "Run", "Sync"].includes(match[0])) {
+        parts.push(
+          node.data.slice(offset, match.index),
+          h("strong", { class: "phase-keyword phase-" + word }, match[0]),
+        );
+        offset = match.index + match[0].length;
+        continue;
+      }
       const faction =
         factionForTerm.get(word) ??
         players[Number(word.at(-1)) - 1]?.faction.toLowerCase();
@@ -116,8 +134,14 @@ function draw(canvas, view, layout) {
   }
   const origin = canvas.getBoundingClientRect();
   for (const control of canvas.parentElement.querySelectorAll(".clearing")) {
-    control.style.setProperty("--edge-x", control.offsetWidth / 2 + 10 + "px");
-    control.style.setProperty("--edge-y", control.offsetHeight / 2 + 10 + "px");
+    control.parentElement.style.setProperty(
+      "--edge-x",
+      control.offsetWidth / 2 + 10 + "px",
+    );
+    control.parentElement.style.setProperty(
+      "--edge-y",
+      control.offsetHeight / 2 + 10 + "px",
+    );
   }
   const boxes = new Map(
     [...canvas.parentElement.querySelectorAll(".clearing[data-node]")].map(
@@ -232,7 +256,16 @@ function clearing(view, node, selected, option, anchored, pick, coords) {
         `${mark(player.seat, player.faction)}W`,
       ),
     );
-  return h(
+  const tokens = Object.entries(tokenIcons).flatMap(
+    ([key, { glyph, name, faction }]) => {
+      const count =
+        key === "adoption" ? Number(Boolean(node.adopted)) : node.licenses;
+      return count ? [{ glyph, name, faction, count }] : [];
+    },
+  );
+  const tokenLabel = ({ count, name }) =>
+    `${count} ${name}${count === 1 ? "" : "s"}`;
+  const control = h(
     "button",
     {
       type: "button",
@@ -240,8 +273,7 @@ function clearing(view, node, selected, option, anchored, pick, coords) {
       "data-node": node.id,
       "data-next-option": option?.value,
       "aria-pressed": selected === node.id ? "true" : "false",
-      "aria-label": `${node.id} ${node.suit}, ${node.ruler ? "ruled by seat " + node.ruler : "unruled"}${legal ? ", legal target" : ""}`,
-      style: coords ? `--x:${coords[0]}%;--y:${coords[1]}%` : null,
+      "aria-label": `${node.id} ${node.suit}, ${node.ruler ? "ruled by seat " + node.ruler : "unruled"}${legal ? ", legal target" : ""}${tokens.map((token) => ", " + tokenLabel(token)).join("")}`,
       onclick: () => pick(node.id),
     },
     h(
@@ -280,7 +312,35 @@ function clearing(view, node, selected, option, anchored, pick, coords) {
         ? h("span", { title: node.landmarks.join(", ") }, " · ✦")
         : null,
     ),
-    h("span", { class: "service-row" }, services),
+    h(
+      "span",
+      { class: "service-row" },
+      services,
+      tokens.map((token) =>
+        h(
+          "span",
+          {
+            class: "token-mark faction-" + token.faction,
+            title: tokenLabel(token),
+          },
+          token.glyph,
+          h("b", {}, token.count),
+        ),
+      ),
+    ),
+  );
+  return h(
+    "div",
+    {
+      class: "clearing-cell",
+      style: coords ? `--x:${coords[0]}%;--y:${coords[1]}%` : null,
+    },
+    control,
+    info(`Clearing ${node.id}`, () => {
+      const inspector = clearingInspector(view, node);
+      decorateMatchText(inspector, view.players);
+      return inspector;
+    }),
   );
 }
 
@@ -293,6 +353,14 @@ export function mapPanel(view, selected, options, mode, callbacks) {
     "aria-label": "Board clearings",
   });
   if (!isList) graph.routeLinks = view.links;
+  graph.addEventListener("click", (event) => {
+    if (
+      !event.target.closest(
+        "button, .term-popover, .clearing-cell, .map-target-prompt",
+      )
+    )
+      callbacks.deselect();
+  });
   const legal = new Map(
     options.filter((item) => item.site).map((item) => [item.site, item]),
   );
@@ -445,103 +513,90 @@ export function mapPanel(view, selected, options, mode, callbacks) {
   );
 }
 
-export function clearingInspector(view, selected) {
+function clearingInspector(view, node) {
   const layout = landscapes[view.map.toLowerCase()];
-  const node = view.nodes.find((site) => site.id === selected);
-  const selectedRegion = view.regions.find((region) => region.id === selected);
-  return node
-    ? panel(
-        `Clearing ${node.id}`,
+  return h(
+    "div",
+    { class: "clearing-inspector" },
+    h(
+      "p",
+      { class: "inspector-selection " + suitClass(node.suit) },
+      `Node suit · ${node.suit}`,
+    ),
+    h(
+      "p",
+      {},
+      node.ruler
+        ? `Ruled by ${view.players[node.ruler - 1].faction}`
+        : "Unruled",
+    ),
+    h(
+      "ul",
+      { class: "compact-list" },
+      node.processes.flatMap((count, index) =>
+        count
+          ? [
+              h(
+                "li",
+                { class: factionClass(view.players[index]) },
+                `${mark(index + 1, view.players[index].faction)} ${view.players[index].faction} · ${count} processes`,
+              ),
+            ]
+          : [],
+      ),
+    ),
+    node.headquarters
+      ? h("p", {}, "Microsoft HQ · anchors the license network.")
+      : null,
+    node.licenses ? h("p", {}, `${node.licenses} license tokens`) : null,
+    node.adopted
+      ? h("p", { class: "faction-gnu" }, "GNU Adoption token")
+      : null,
+    view.players.some((player) => player.pawn === node.id)
+      ? h("p", {}, "Worm pawn · Can travel off-grid, scan, and battle.")
+      : null,
+    h("h3", {}, "Service slots"),
+    h(
+      "ul",
+      { class: "compact-list" },
+      node.slots.map((slot, index) =>
         h(
-          "p",
-          { class: "inspector-selection " + suitClass(node.suit) },
-          `Selected → ${node.id} · ${node.suit}`,
-        ),
-        h(
-          "p",
+          "li",
           {},
-          node.ruler
-            ? `Ruled by ${view.players[node.ruler - 1].faction}`
-            : "Unruled",
-        ),
-        h(
-          "ul",
-          { class: "compact-list" },
-          node.processes.flatMap((count, index) =>
-            count
-              ? [
-                  h(
-                    "li",
-                    { class: factionClass(view.players[index]) },
-                    `${mark(index + 1, view.players[index].faction)} ${view.players[index].faction} · ${count} processes`,
-                  ),
-                ]
-              : [],
-          ),
-        ),
-        node.headquarters
-          ? h("p", {}, "Microsoft HQ · anchors the license network.")
-          : null,
-        node.licenses ? h("p", {}, `${node.licenses} license tokens`) : null,
-        view.players.some((player) => player.pawn === node.id)
-          ? h("p", {}, "Worm pawn · Can travel off-grid, scan, and battle.")
-          : null,
-        h("h3", {}, "Service slots"),
-        h(
-          "ul",
-          { class: "compact-list" },
-          node.slots.map((slot, index) =>
-            h(
-              "li",
-              {},
-              slot
-                ? h(
-                    "details",
-                    {},
-                    h(
-                      "summary",
-                      {},
-                      `${index + 1} · ${slot.name}${slot.owner ? " · " + view.players[slot.owner - 1].faction : ""}${slot.activated ? " · Activated" : ""}`,
-                    ),
-                    h(
-                      "p",
-                      {},
-                      rules[slot.name] ?? "See the faction reference.",
-                    ),
-                  )
-                : `${index + 1} · Open`,
-            ),
-          ),
-        ),
-        ...node.landmarks.map((name) =>
-          h(
-            "details",
-            {},
-            h("summary", {}, name),
-            h("p", {}, rules[name] ?? "See the landmark reference."),
-          ),
-        ),
-        h(
-          "p",
-          { class: "muted" },
-          "Routes · " +
-            view.links
-              .filter((link) => link.from === node.id || link.to === node.id)
-              .map(
-                (link) =>
-                  `${link.from === node.id ? link.to : link.from} (${linkKind(link, layout)})`,
+          slot
+            ? h(
+                "details",
+                {},
+                h(
+                  "summary",
+                  {},
+                  `${index + 1} · ${slot.name}${slot.owner ? " · " + view.players[slot.owner - 1].faction : ""}${slot.activated ? " · Activated" : ""}`,
+                ),
+                h("p", {}, rules[slot.name] ?? "See the faction reference."),
               )
-              .join(", "),
+            : `${index + 1} · Open`,
         ),
-      )
-    : selectedRegion
-      ? panel(
-          `Off-grid region ${selectedRegion.id}`,
-          h(
-            "p",
-            {},
-            "Adjacent clearings · " + selectedRegion.adjacent.join(", "),
-          ),
-        )
-      : null;
+      ),
+    ),
+    ...node.landmarks.map((name) =>
+      h(
+        "details",
+        {},
+        h("summary", {}, name),
+        h("p", {}, rules[name] ?? "See the landmark reference."),
+      ),
+    ),
+    h(
+      "p",
+      { class: "muted" },
+      "Routes · " +
+        view.links
+          .filter((link) => link.from === node.id || link.to === node.id)
+          .map(
+            (link) =>
+              `${link.from === node.id ? link.to : link.from} (${linkKind(link, layout)})`,
+          )
+          .join(", "),
+    ),
+  );
 }

@@ -204,7 +204,12 @@ async function guidedSamples(name, seed, roster, custom = null) {
             "steal",
             "retry-attack",
             "storage-hub",
-          ].includes(command) && !(command === "end" && view.phase === "Run");
+          ].includes(command) &&
+          !(
+            command === "end" &&
+            view.phase === "Run" &&
+            !(faction === "IBM" && view.step === "compile")
+          );
         const response = page.waitForResponse((r) =>
           r.url().endsWith("/action"),
         );
@@ -276,7 +281,26 @@ async function guidedSamples(name, seed, roster, custom = null) {
                 const info = page.getByLabel("Info: " + service, {
                   exact: true,
                 });
+                await info.evaluate((trigger) => {
+                  trigger.addEventListener(
+                    "click",
+                    () => {
+                      const popup =
+                        trigger.parentElement.querySelector(":popover-open");
+                      const rect = popup?.getBoundingClientRect();
+                      window.firstPopupPosition = Boolean(
+                        rect &&
+                          rect.left >= 0 &&
+                          rect.right <= innerWidth &&
+                          rect.top >= 0 &&
+                          rect.bottom <= innerHeight,
+                      );
+                    },
+                    { once: true },
+                  );
+                });
                 await info.click();
+                assert(await page.evaluate(() => window.firstPopupPosition));
                 assert(
                   await info.evaluate((node) =>
                     (() => {
@@ -375,10 +399,32 @@ async function guidedSamples(name, seed, roster, custom = null) {
               ),
           );
         }
-        if (next.results.at(-1)?.frame !== view.results.at(-1)?.frame)
-          await page
-            .getByRole("heading", { name: "Latest result", exact: true })
-            .waitFor();
+        for (const node of next.nodes) {
+          const before = view.nodes.find((site) => site.id === node.id);
+          if (
+            before.licenses === node.licenses &&
+            before.adopted === node.adopted
+          )
+            continue;
+          const clearing = page.locator(`[data-node="${node.id}"]`);
+          assert.equal(
+            await clearing.locator(".token-mark.faction-microsoft").count(),
+            Number(node.licenses > 0),
+          );
+          if (node.licenses)
+            assert.equal(
+              Number(
+                await clearing
+                  .locator(".token-mark.faction-microsoft b")
+                  .innerText(),
+              ),
+              node.licenses,
+            );
+          assert.equal(
+            await clearing.getByTitle("1 Adoption token").count(),
+            Number(node.adopted),
+          );
+        }
         const labels = coverage.get(faction) ?? new Set();
         labels.add((view.phase ?? "Setup") + "/" + (view.step ?? "placement"));
         coverage.set(faction, labels);
@@ -535,17 +581,16 @@ async function reconnectBattle() {
     await open(ibm, "submit");
     await pick(ibm, "152");
     assert.deepEqual(await boardGeometry(), boardBefore);
-    assert(
-      await ibm
-        .getByRole("complementary")
-        .getByText(/you win the game if you rule three Compute nodes/i)
-        .isVisible(),
+    assert(await ibm.locator(".job-card-preview").isVisible());
+    assert.equal(await ibm.locator(".decision-grid .card-tile").count(), 0);
+    assert.deepEqual(
+      await ibm.locator(".job-choices button").allTextContents(),
+      ["Recruit", "Move", "Battle", "Build"],
     );
     await pick(ibm, "battle");
     await confirm(ibm);
     await accept(ibm, () => open(ibm, "end"));
-    await open(ibm, "end");
-    await confirm(ibm);
+    await accept(ibm, () => open(ibm, "end"));
     await open(ibm, "job");
     await pick(ibm, "1");
     await pick(ibm, "D3");
@@ -603,22 +648,15 @@ async function reconnectBattle() {
         (await page.evaluate(() => window.testMotion)).includes("route-trace"),
       );
     }
-    await ibm.getByRole("button", { name: "View event in log" }).press("Enter");
-    await ibm
-      .locator("#result-log")
-      .getByText(/D3.*D2/)
-      .waitFor();
-    assert.match(await ibm.locator("#result-log").innerText(), /IBM moved/);
-    assert(
-      await ibm
-        .locator(".log-list")
-        .getByText(/IBM moved/)
-        .first()
-        .isVisible(),
-    );
+    await ibm.getByRole("tab", { name: "Log" }).press("Enter");
+    const moveLog = ibm
+      .locator(".log-list li")
+      .filter({ hasText: /IBM moved.*D3.*D2/ })
+      .first();
+    await moveLog.waitFor();
     assert.equal(
-      await ibm
-        .locator("#result-log .faction-ibm")
+      await moveLog
+        .locator(".faction-ibm")
         .first()
         .evaluate((node) => getComputedStyle(node).color),
       "rgb(192, 204, 255)",
@@ -645,9 +683,6 @@ async function reconnectBattle() {
       .waitFor();
     assert.deepEqual(await ibm.evaluate(() => window.testMotion), []);
     assert.equal(await ibm.evaluate(() => window.testSounds), 0);
-    await ibm
-      .getByRole("button", { name: "IBM queue", exact: true })
-      .press("Enter");
     assert(await ibm.getByText(/Battle job 1 · IBM responds/).isVisible());
     assert(await ibm.getByText(/Round 1 · Turn 1/).isVisible());
     if (process.env.SUDO_UI_SCREENSHOT)
@@ -666,15 +701,7 @@ async function reconnectBattle() {
       .locator(`[data-revision="${call("view", 4).revision}"]`)
       .waitFor();
     await accept(ibm, () => open(ibm, "pass"));
-    await ibm
-      .getByRole("button", { name: "IBM queue", exact: true })
-      .press("Enter");
-    await ibm.getByText("Next column · Battle", { exact: true }).waitFor();
-    await ibm
-      .getByRole("button", { name: "Latest result", exact: true })
-      .press("Enter");
     for (const page of [ibm, observer]) {
-      await page.locator(".dock-detail .result-dice").waitFor();
       await page.waitForFunction(() =>
         window.testMotion.includes("result-dice"),
       );
@@ -954,9 +981,13 @@ async function denseMaps() {
       if (map === "outage")
         assert.equal(await page.locator(".covered-site").count(), 3);
       if (map === "partition") {
-        await page.locator('[data-node="6"]').click();
+        await page
+          .getByRole("button", { name: "Info: Clearing 6", exact: true })
+          .click();
         assert(await page.getByText(/10 \(barrier\)/).isVisible());
-        await page.locator('[data-node="7"]').click();
+        await page
+          .getByRole("button", { name: "Info: Clearing 7", exact: true })
+          .click();
         assert(await page.getByText(/9 \(bridge\)/).isVisible());
       }
       await page.getByRole("button", { name: "Show node list" }).press("Enter");
@@ -1038,6 +1069,32 @@ async function matchInformation() {
   try {
     const owner = await attach(context, 1);
     const before = call("view", 1);
+    const graph = owner.locator(".network-map");
+    assert.equal(await owner.locator(".dock-detail").count(), 0);
+    await graph.locator('[data-node="A2"]').click();
+    assert.equal(
+      await graph.locator('[data-node="A2"]').getAttribute("aria-pressed"),
+      "true",
+    );
+    await graph.click({ position: { x: 4, y: 4 } });
+    assert.equal(
+      await graph.locator('[data-node="A2"]').getAttribute("aria-pressed"),
+      "false",
+    );
+    assert.equal(
+      await owner.locator(".phase-track .phase-separator").count(),
+      2,
+    );
+    assert.equal(
+      await owner.locator(".phase-track .current-phase").textContent(),
+      "Run",
+    );
+    assert(
+      await graph
+        .locator('[data-node="A2"]')
+        .getByTitle("1 License token")
+        .isVisible(),
+    );
     assert.deepEqual(before.moduleMarket, call("view", 2).moduleMarket);
     assert.deepEqual(before.microsoftTracks, call("view", 2).microsoftTracks);
     assert.equal(
@@ -1074,7 +1131,14 @@ async function matchInformation() {
       await owner.getByText("Compile cost", { exact: true }).count(),
       before.hand.length,
     );
-    for (const tab of ["Turn sheet", "Players", "Log", "Help", "Board"]) {
+    for (const tab of [
+      "Turn sheet",
+      "Players",
+      "Modules",
+      "Log",
+      "Help",
+      "Board",
+    ]) {
       await owner.getByRole("tab", { name: tab, exact: true }).click();
       assert.deepEqual(await owner.locator(".map-dock").boundingBox(), rail);
       assert(await battle.isDisabled());
@@ -1085,6 +1149,16 @@ async function matchInformation() {
     assert.equal(
       await owner.locator(".service-track .service-placed").count(),
       3,
+    );
+    assert.equal(await owner.locator(".module-market").count(), 0);
+    assert.equal(
+      await owner.getByText("No public effects in play.").count(),
+      0,
+    );
+    await owner.getByRole("tab", { name: "Modules" }).click();
+    assert.equal(
+      await owner.locator(".module-icon").count(),
+      before.moduleMarket.length,
     );
     assert.equal(
       await owner.locator(".module-market tbody tr").count(),
@@ -1229,7 +1303,7 @@ async function moduleOwnership() {
   try {
     const page = await attach(context, 1);
     await page.reload();
-    await page.getByRole("tab", { name: "Players" }).click();
+    await page.getByRole("tab", { name: "Modules" }).click();
     assert.deepEqual(
       await page
         .getByRole("row")

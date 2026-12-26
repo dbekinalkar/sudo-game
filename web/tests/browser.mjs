@@ -89,7 +89,14 @@ try {
   await host.keyboard.press("Enter");
   await host.getByRole("button", { name: /A1 Compute/ }).focus();
   await host.keyboard.press("Enter");
-  await host.getByRole("heading", { name: "Clearing A1" }).waitFor();
+  await host
+    .getByRole("button", { name: "Info: Clearing A1", exact: true })
+    .press("Enter");
+  await host
+    .locator(":popover-open")
+    .getByText("Node suit · Compute")
+    .waitFor();
+  await host.keyboard.press("Escape");
   await host.setViewportSize({ width: 1280, height: 800 });
   const rail = host.locator(".map-dock");
   const bounds = await rail.boundingBox();

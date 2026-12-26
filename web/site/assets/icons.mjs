@@ -38,3 +38,19 @@ export function factionIcon(seat, faction) {
 
 export const factionClass = ({ seat, faction }) =>
   factionIcons[faction] ? "faction-" + faction.toLowerCase() : "seat-" + seat;
+
+export const tokenIcons = {
+  licenses: { glyph: "▱", name: "License token", faction: "microsoft" },
+  adoption: { glyph: "⚑", name: "Adoption token", faction: "gnu" },
+};
+
+export const moduleIcons = {
+  "Network Interface": "⌁",
+  RAM: "▤",
+  Debugger: "⌖",
+  Compiler: "⟫",
+  Exploit: "ϟ",
+  CPU: "▣",
+  "Data Cache": "▰",
+  Scanner: "◉",
+};

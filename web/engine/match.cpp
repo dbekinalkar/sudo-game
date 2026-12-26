@@ -179,6 +179,8 @@ void write_board(std::ostream &out, const PlayerView &view) {
     json_text(out << ",\"suit\":", node.suit)
         << ",\"licenses\":"
         << (view.standard ? view.standard->licenses[index] : 0)
+        << ",\"adopted\":"
+        << (view.gnu && view.gnu->adopted[index] ? "true" : "false")
         << ",\"headquarters\":"
         << (view.standard && view.standard->microsoft &&
                     !view.standard->headquarters_destroyed &&

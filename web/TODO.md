@@ -196,21 +196,21 @@ Polish checklist informed by [unslop by Damir Sokolovsky](https://heydamir.desig
 
 ## 5.18. Move clearing information onto the board
 
-- [ ] Show every public clearing token with a named icon and count on the map, including Microsoft licenses and GNU Adoption. Verify additions, removals, crowded nodes, and the node list.
-- [ ] Remove the Clearing and Latest result dock. Open clearing details from a separate map Info button without choosing a game target. Clicking empty map space deselects the clearing without changing the action draft. Keep results in Log and preserve map feedback.
-- [ ] Position every Info popup before its first visible frame. Check Microsoft Build at the right edge, clearing details, keyboard dismissal, and focus return.
+- [x] Show every public clearing token with a named icon and count on the map, including Microsoft licenses and GNU Adoption. Verify additions, removals, crowded nodes, and the node list.
+- [x] Remove the Clearing and Latest result dock. Open clearing details from a separate map Info button without choosing a game target. Clicking empty map space deselects the clearing without changing the action draft. Keep results in Log and preserve map feedback.
+- [x] Position every Info popup before its first visible frame. Check Microsoft Build at the right edge, clearing details, keyboard dismissal, and focus return.
 
 ## 5.19. Make turn and action controls easier to scan
 
-- [ ] Apply consistent color and bold type to Init, Run, and Sync in match text. Give the active phase a colored background and neutral foreground. Keep separators independent of active state.
-- [ ] Restore Microsoft and IBM colors on their confirmation labels. Use a dark surface and faction-colored border with readable hover, focus, and disabled states.
-- [ ] Capitalize IBM job columns. Put column choices above a compact card preview and keep them reachable without scrolling past card details. Advance from Pass compile to Run Jobs in one activation.
-- [ ] Use assigned faction names in waiting messages and use seat numbers during unassigned setup.
+- [x] Apply consistent color and bold type to Init, Run, and Sync in match text. Give the active phase a colored background and neutral foreground. Keep separators independent of active state.
+- [x] Restore Microsoft and IBM colors on their confirmation labels. Use a dark surface and faction-colored border with readable hover, focus, and disabled states.
+- [x] Capitalize IBM job columns. Put column choices above a compact card preview and keep them reachable without scrolling past card details. Advance from Pass compile to Run Jobs in one activation.
+- [x] Use assigned faction names in waiting messages and use seat numbers during unassigned setup.
 
 ## 5.20. Make public information compact
 
-- [ ] Add a separate Modules tab with a shared icon and readable name for each module. Keep public ownership, stock, and Worm inventory in that tab.
-- [ ] Condense public player counts and effects. Put Microsoft service tracks side by side where they fit, retaining square cells and accessible rewards.
+- [x] Add a separate Modules tab with a shared icon and readable name for each module. Keep public ownership, stock, and Worm inventory in that tab.
+- [x] Condense public player counts and effects. Put Microsoft service tracks side by side where they fit, retaining square cells and accessible rewards.
 
 ## 5.21. Repeat the four-player unslop loop
 

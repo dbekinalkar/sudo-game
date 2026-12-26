@@ -1,57 +1,5 @@
-import { button, element as h, panel } from "./ui.mjs";
+import { element as h } from "./ui.mjs";
 import { routeBetween } from "./routes.mjs";
-
-export function resultPanel(result, inspect, openLog, scores) {
-  if (!result) return null;
-  const sites = [
-    ...new Set(
-      result.changes.flatMap((change) =>
-        [change.from, change.site, ...(change.payment ?? [])].filter(Boolean),
-      ),
-    ),
-  ];
-  const lines = result.text.trim().split("\n").filter(Boolean);
-  return panel(
-    "Latest result",
-    abendNotice(result),
-    h(
-      "ul",
-      { class: "result-lines" },
-      lines.map((line) => h("li", {}, line)),
-    ),
-    result.changes
-      .filter((change) => change.dice)
-      .map(({ dice, site }) =>
-        h(
-          "p",
-          { class: "result-dice" },
-          `${site} · Dice ${dice.join(" and ")}`,
-        ),
-      ),
-    result.changes
-      .filter((change) => change.payment?.length)
-      .map((change) =>
-        h(
-          "p",
-          { class: "muted" },
-          (change.kind === "compile"
-            ? "Compilation pieces"
-            : "License payment") +
-            " · " +
-            change.payment.join(", "),
-        ),
-      ),
-    scores?.length
-      ? h("p", { class: "result-score" }, scores.join(" · "))
-      : null,
-    h(
-      "div",
-      { class: "choice-row" },
-      sites.map((site) => button("Inspect " + site, () => inspect(site))),
-      button("View event in log", openLog),
-    ),
-  );
-}
 
 export function feedbackSettings() {
   const key = "sudo.feedback";

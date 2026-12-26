@@ -42,3 +42,18 @@
 .suit-orbital {
   --suit: var(--suit-orbital);
 }
+
+:root {
+  --phase-init: #8dd9c2;
+  --phase-run: #f0c778;
+  --phase-sync: #a9c3f0;
+}
+.phase-init {
+  --phase-color: var(--phase-init);
+}
+.phase-run {
+  --phase-color: var(--phase-run);
+}
+.phase-sync {
+  --phase-color: var(--phase-sync);
+}

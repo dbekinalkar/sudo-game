@@ -103,7 +103,15 @@ const priority = new Map([
   ["worm/Run", ["subroutine", "scan", "battle", "worm-move"]],
 ]);
 const used = new Set();
-const TabNames = ["Hand", "Turn sheet", "Players", "Log", "Help", "Board"];
+const TabNames = [
+  "Hand",
+  "Turn sheet",
+  "Players",
+  "Modules",
+  "Log",
+  "Help",
+  "Board",
+];
 
 function pick(available, view) {
   if (view.response) return available.includes("pass") ? "pass" : available[0];
@@ -263,6 +271,19 @@ try {
           )
         )
           issues.push("Confirmation row clipped");
+        for (const popup of document.querySelectorAll(
+          ".term-popover:popover-open",
+        )) {
+          if (
+            !inBounds(popup.getBoundingClientRect(), {
+              left: 0,
+              top: 0,
+              right: innerWidth,
+              bottom: innerHeight,
+            })
+          )
+            issues.push("Info popup clipped");
+        }
         for (const node of document.querySelectorAll(
           ".action-scroll button, .match-tabs button",
         )) {
@@ -390,6 +411,12 @@ try {
           page.getByRole("tab", { name, exact: true }),
           "Inspect " + name,
         );
+      const info = page
+        .getByRole("button", { name: /^Info: Clearing / })
+        .first();
+      await activate(page, info, "Open clearing information");
+      await page.locator(".term-popover:popover-open").waitFor();
+      await activate(page, info, "Close clearing information");
     }
     const command = pick(available, actor);
     used.add(`${turn}/${actor.phase}/${command}`);

@@ -270,46 +270,56 @@ export function info(title, description) {
     },
     "i",
   );
-  return h(
-    "span",
-    { class: "term-help" },
-    trigger,
-    h(
-      "section",
-      {
-        id,
-        class: "term-popover",
-        popover: "auto",
-        "aria-label": title,
-        ontoggle: (event) => {
-          if (event.newState !== "open") return;
-          const popup = event.currentTarget;
-          const anchor = trigger.getBoundingClientRect();
-          const { width, height } = popup.getBoundingClientRect();
-          const rail = trigger.closest(".map-dock")?.getBoundingClientRect();
-          const left =
-            rail && rail.left >= width + 20
-              ? rail.left - width - 8
-              : anchor.left >= width + 20
-                ? anchor.left - width - 8
-                : anchor.right + 8;
-          popup.style.left =
-            Math.max(12, Math.min(left, innerWidth - width - 12)) + "px";
-          popup.style.top =
-            Math.max(12, Math.min(anchor.top, innerHeight - height - 12)) +
-            "px";
-        },
-        onkeydown: (event) => {
-          if (event.key !== "Escape") return;
-          event.preventDefault();
-          event.currentTarget.hidePopover();
-          trigger.focus({ preventScroll: true });
-        },
+  const popup = h(
+    "section",
+    {
+      id,
+      class: "term-popover",
+      popover: "auto",
+      "aria-label": title,
+      onkeydown: (event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        popup.hidePopover();
+        trigger.focus({ preventScroll: true });
       },
-      h("strong", {}, title),
-      typeof description === "string" ? h("p", {}, description) : description,
-    ),
+    },
+    h("strong", {}, title),
   );
+  trigger.addEventListener("click", (event) => {
+    event.preventDefault();
+    if (popup.matches(":popover-open")) {
+      popup.hidePopover();
+      return;
+    }
+    if (popup.childNodes.length === 1) {
+      popup.append(
+        typeof description === "function"
+          ? description()
+          : typeof description === "string"
+            ? h("p", {}, description)
+            : description,
+      );
+    }
+    popup.style.removeProperty("--popup-top");
+    popup.showPopover({ source: trigger });
+    const anchor = trigger.getBoundingClientRect();
+    const { width, height } = popup.getBoundingClientRect();
+    const rail = trigger.closest(".map-dock")?.getBoundingClientRect();
+    const left =
+      rail && rail.left >= width + 20
+        ? rail.left - width - 8
+        : anchor.left >= width + 20
+          ? anchor.left - width - 8
+          : anchor.right + 8;
+    popup.style.left =
+      Math.max(12, Math.min(left, innerWidth - width - 12)) + "px";
+    popup.style.setProperty(
+      "--popup-top",
+      Math.max(12, Math.min(anchor.top, innerHeight - height - 12)) + "px",
+    );
+  });
+  return h("span", { class: "term-help" }, trigger, popup);
 }
 
 export function operatorCards(view, options, choose) {

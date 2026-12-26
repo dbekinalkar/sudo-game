@@ -122,6 +122,9 @@ async function play(page, command, revision) {
             .querySelector(".action-scroll")
             ?.textContent.includes("No legal choices in the current state.") ||
           !document.querySelector(".decision-grid"),
+        undefined,
+        // Chromium can suspend animation frames for another guest's page.
+        { polling: 50 },
       );
       if (pending) break;
       const confirm = page.locator("[data-submit-choice]:enabled");

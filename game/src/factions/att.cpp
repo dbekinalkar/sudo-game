@@ -69,14 +69,26 @@ void MatchSession::Frame::offer_att_services() {
   carrier.lease = false;
   if (buyer == provider)
     return;
-  const bool worm = state.faction_for(buyer) == Faction::worm;
+  const bool worm = worm_faction(state.faction_for(buyer));
+  bool can_coerce = false;
+  if (worm) {
+    const auto &buyer_worm = *state.worms[seat_index(buyer)];
+    const auto *node = std::get_if<NodeId>(&*buyer_worm.view.pawn);
+    can_coerce =
+        node && buyer_worm.view.setup->profile == WormProfile::jailor &&
+        std::ranges::any_of(state.hands[seat_index(buyer)], [&](CardId card) {
+          const auto suit = card_by_id(card).face.suit;
+          return suit == "Root" || state.map.matches(*node, suit);
+        });
+  }
   const auto funds =
       worm ? std::min(available_processes(provider),
                       static_cast<std::size_t>(std::ranges::count_if(
-                          state.worm->view.modules,
+                          state.worms[seat_index(buyer)]->view.modules,
                           [](const auto &part) {
                             return part.ready && !part.damaged;
-                          })))
+                          })) +
+                          can_coerce)
            : available_processes(buyer);
   if (funds < carrier.prices[1] &&
       (funds < carrier.prices[0] ||
@@ -103,7 +115,7 @@ MatchSession::Frame::buy_att_service(Seat actor,
     return CommandStatus::invalid_att_action;
 
   const auto price = carrier.prices[service];
-  const auto worm = state.faction_for(actor) == Faction::worm;
+  const auto worm = worm_faction(state.faction_for(actor));
   auto &public_hand = state.hands[seat_index(provider)];
   const auto sold_card = purchase.card
                              ? std::ranges::find(public_hand, *purchase.card)
@@ -115,13 +127,9 @@ MatchSession::Frame::buy_att_service(Seat actor,
         purchase.worm_modules.size() != price ||
         available_processes(provider) < price)
       return CommandStatus::invalid_att_action;
-    auto &modules = state.worm->view.modules;
-    for (const auto index : purchase.worm_modules) {
-      if (index >= modules.size() || modules[index].damaged ||
-          !modules[index].ready)
+    for (const auto index : purchase.worm_modules)
+      if (!pay_worm_module(actor, index))
         return CommandStatus::invalid_att_action;
-      modules[index].ready = false;
-    }
   } else if (!purchase.worm_modules.empty() ||
              available_processes(actor) < price) {
     return CommandStatus::invalid_att_action;

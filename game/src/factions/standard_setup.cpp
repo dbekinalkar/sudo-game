@@ -119,16 +119,17 @@ FactionRoster legacy_roster(MatchMode mode) {
 
 std::string_view faction_name(Faction faction) {
   constexpr std::array names{
-      "Microsoft", "IBM",         "GNU",          "Worm",     "Virus",
-      "AWS",       "AT&T",        "Botnet",       "AI Swarm", "Scale AI",
-      "SpaceX",    "CrowdStrike", "Dancing Bears"};
+      "Microsoft", "IBM",         "GNU",           "Worm",     "Virus",
+      "AWS",       "AT&T",        "Botnet",        "AI Swarm", "Scale AI",
+      "SpaceX",    "CrowdStrike", "Dancing Bears", "Worm 2"};
   return names.at(static_cast<std::size_t>(faction));
 }
 
 std::optional<Faction> parse_faction(std::string_view name) {
-  constexpr std::array<std::string_view, 13> names{
-      "microsoft", "ibm",   "gnu",   "worm",   "virus",       "aws",  "att",
-      "botnet",    "swarm", "scale", "spacex", "crowdstrike", "bears"};
+  constexpr std::array<std::string_view, 14> names{
+      "microsoft", "ibm",         "gnu",    "worm",    "virus",
+      "aws",       "att",         "botnet", "swarm",   "scale",
+      "spacex",    "crowdstrike", "bears",  "worm-two"};
   const auto found = std::ranges::find(names, name);
   if (found == names.end())
     return std::nullopt;
@@ -136,8 +137,8 @@ std::optional<Faction> parse_faction(std::string_view name) {
 }
 
 std::size_t faction_reach(Faction faction) {
-  constexpr std::array<std::size_t, 12> reach{10, 7, 3, 5, 2, 8,
-                                              5,  3, 9, 8, 7, 4};
+  constexpr std::array<std::size_t, 14> reach{10, 7, 3, 5, 2, 8, 5,
+                                              3,  9, 8, 7, 4, 4, 2};
   return reach.at(static_cast<std::size_t>(faction));
 }
 
@@ -149,6 +150,10 @@ bool militant_faction(Faction faction) {
   return faction == Faction::microsoft || faction == Faction::ibm ||
          faction == Faction::aws || faction == Faction::swarm ||
          faction == Faction::scale || faction == Faction::spacex;
+}
+
+bool worm_faction(std::optional<Faction> faction) {
+  return faction == Faction::worm || faction == Faction::worm_two;
 }
 
 std::optional<Seat> StandardSetup::seat_for(Faction faction) const {
@@ -235,14 +240,14 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
     set_operator(ibm_choice->system_operator);
     service_tracks[static_cast<std::size_t>(ServiceType::mainframe)] = 6;
   } else if (const auto *choice = std::get_if<WormSetup>(&command)) {
-    if (faction != Faction::worm || worm ||
+    if (!worm_faction(faction) || worm_ready[player] ||
         static_cast<std::size_t>(choice->profile) >
-            static_cast<std::size_t>(WormProfile::ranger) ||
+            static_cast<std::size_t>(WormProfile::jailor) ||
         static_cast<std::size_t>(choice->region) >=
             static_cast<std::size_t>(RegionId::count) ||
         !map.find_region(map.location_name(choice->region)))
       return false;
-    worm = true;
+    worm_ready[player] = true;
   } else if (const auto *choice = std::get_if<VirusSetup>(&command)) {
     if (faction != Faction::virus || virus ||
         !map.opposite_corner(choice->home) ||
@@ -323,7 +328,7 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
     return (assigned == Faction::microsoft && microsoft) ||
            (assigned == Faction::ibm && ibm) ||
            (assigned == Faction::gnu && gnu) ||
-           (assigned == Faction::worm && worm) ||
+           (worm_faction(assigned) && worm_ready[seat_index(seat)]) ||
            (assigned == Faction::virus && virus) ||
            (assigned == Faction::aws && aws_home) ||
            (assigned == Faction::att && att) ||

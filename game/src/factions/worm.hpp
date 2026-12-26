@@ -7,7 +7,25 @@
 
 namespace sudo_game {
 
-enum class WormProfile { thief, recycler, ranger };
+enum class WormProfile {
+  thief,
+  recycler,
+  ranger,
+  vagrant,
+  arbiter,
+  saboteur,
+  adventurer,
+  jumper,
+  ronin,
+  cheat,
+  gladiator,
+  jailor,
+};
+enum class WormPack { base, att, worm, frontiers, all };
+std::optional<WormPack> parse_worm_pack(std::string_view name);
+std::string_view worm_pack_name(WormPack pack);
+std::vector<WormProfile> worm_profiles(WormPack pack);
+bool worm_pack_allows_two(WormPack pack);
 enum class WormTrust { neutral, first, second, allied, hostile };
 
 struct WormSetup {
@@ -20,6 +38,7 @@ struct WormModule {
   Module type;
   bool ready = true;
   bool damaged = false;
+  bool host_module = false;
   bool operator==(const WormModule &) const = default;
 };
 

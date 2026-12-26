@@ -25,7 +25,8 @@ class AdvancedDraft {
 public:
   static std::optional<AdvancedDraft> deal(const SeatOrder &order,
                                            std::span<const Faction> eligible,
-                                           std::mt19937 &random);
+                                           std::mt19937 &random,
+                                           WormPack pack = WormPack::base);
 
   std::span<const DraftCard> pool() const {
     return pool_;

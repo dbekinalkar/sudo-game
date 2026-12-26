@@ -98,6 +98,7 @@ std::string render_view(const PlayerView &view) {
         break;
       }
       case Faction::count:
+      case Faction::worm_two:
       case Faction::worm:
         out << '-';
         break;
@@ -169,12 +170,16 @@ std::string render_view(const PlayerView &view) {
         case Faction::gnu:
           out << "Enter setup-gnu to draw the starting Repo.\n";
           break;
+        case Faction::worm_two:
         case Faction::worm:
           out << "Choose setup-worm "
               << (view.draft ? worm_profile_name(
                                    *view.draft->pending_placement->worm_profile)
-                             : "thief|recycler|ranger")
-              << " REGION.\n";
+                             : "PROFILE")
+              << " REGION. Profiles:";
+          for (const auto profile : worm_profiles(view.worm_pack))
+            out << ' ' << worm_profile_name(profile);
+          out << '\n';
           break;
         case Faction::bears:
           out << "Use setup-bears PROFILE REGION PROFILE REGION PROFILE "
@@ -296,7 +301,7 @@ std::string render_view(const PlayerView &view) {
                  "battle is possible.\n";
           break;
         case Effect::batch_processing:
-          out << (view.standard->faction_for(view.viewer) == Faction::worm &&
+          out << (worm_faction(view.standard->faction_for(view.viewer)) &&
                           view.worm
                       ? "batch worm NODE\n"
                       : "batch FROM TO COUNT\n");
@@ -377,7 +382,7 @@ std::string render_view(const PlayerView &view) {
       write_card(out, source.face);
       out << '\n';
     }
-    if (view.standard->faction_for(view.active) == Faction::worm && view.turn &&
+    if (view.standard->faction_for(view.active) == Faction::gnu && view.turn &&
         view.turn->phase == Phase::sync) {
       if (!view.gnu->sync_drew)
         out << "GNU Sync actions: " << view.turn->actions_spent << " / "
@@ -599,18 +604,34 @@ std::string render_view(const PlayerView &view) {
       out << '\n';
     }
   }
-  if (view.worm && view.worm->setup) {
-    const auto &worm = *view.worm;
-    out << "Worm (" << worm_profile_name(worm.setup->profile) << ") at "
+  if (view.worm_battle && view.worm_battle->rolls) {
+    const auto rolls = *view.worm_battle->rolls;
+    out << "Battle rolls " << rolls[0] << " attack, " << rolls[1]
+        << " defense.\n";
+  }
+  if (view.host_module && !view.host_module->options.empty()) {
+    out << "Host choices at " << view.map.node(view.host_module->node).name
+        << ':';
+    for (const auto type : view.host_module->options)
+      out << "  " << module_index(type) + 1 << ' ' << module_name(type);
+    out << '\n';
+  }
+  for (const auto seat : view.turn_order.participating()) {
+    const auto &instance = view.worms[seat_index(seat)];
+    if (!instance || !instance->setup)
+      continue;
+    const auto &worm = *instance;
+    out << faction_name(*view.standard->faction_for(seat)) << " ("
+        << worm_profile_name(worm.setup->profile) << ") at "
         << view.map.location_name(*worm.pawn) << '\n';
     constexpr std::array trust{"Neutral", "First", "Second", "Allied",
                                "Hostile"};
-    for (const auto seat : view.turn_order.participating()) {
-      const auto faction = view.standard->faction_for(seat);
-      if (faction && faction != Faction::worm)
+    for (const auto rival : view.turn_order.participating()) {
+      const auto faction = view.standard->faction_for(rival);
+      if (faction && rival != seat)
         out << "  " << faction_name(*faction) << " trust "
             << trust.at(static_cast<std::size_t>(
-                   worm.relationships[seat_index(seat)]))
+                   worm.relationships[seat_index(rival)]))
             << '\n';
     }
     for (std::size_t index = 0; index < worm.modules.size(); ++index) {
@@ -839,8 +860,12 @@ std::string render_board(const PlayerView &view) {
     if (view.gnu && view.gnu->adopted[node_index(node.id)])
       out << " | GNU Adoption"
           << (view.gnu->activated[node_index(node.id)] ? " (used)" : "");
-    if (view.worm && view.worm->pawn == CampusLocation{node.id})
-      out << " | Worm";
+    for (const auto seat : view.turn_order.participating())
+      if (const auto &worm = view.worms[seat_index(seat)];
+          worm && worm->pawn == CampusLocation{node.id})
+        out << " | " << faction_name(*view.standard->faction_for(seat));
+    if (view.bricked_nodes[node_index(node.id)])
+      out << " | Bricked";
     for (std::size_t i = 0; i < static_cast<std::size_t>(LandmarkKind::count);
          ++i) {
       const auto kind = static_cast<LandmarkKind>(i);
@@ -980,6 +1005,10 @@ std::optional<BuyAttService> parse_att_purchase(std::string_view input) {
       return std::nullopt;
   }
   while (fields >> number) {
+    if (number == "coerce") {
+      purchase.worm_modules.push_back(coerced_worm_payment);
+      continue;
+    }
     const auto index = parse_card_id(number);
     if (!index || *index < 1)
       return std::nullopt;
@@ -3135,6 +3164,75 @@ static std::string execute_request(MatchSession &match, Seat viewer,
         VirusAction{VirusReplace{*node, static_cast<std::size_t>(*slot - 1)}});
   } else if (input == "scan") {
     status = submit(WormScan{});
+  } else if (input == "brick") {
+    status = submit(WormAction{WormBrick{}});
+  } else if (input == "worm-battle yes" || input == "worm-battle no") {
+    status = submit(WormAction{WormBattleResponse{input.ends_with("yes")}});
+  } else if (input.starts_with("jump ")) {
+    const auto node = map.find_node(input.substr(5));
+    if (!node)
+      return "Usage: jump NODE\n";
+    status = submit(WormAction{WormJump{*node}});
+  } else if (input.starts_with("host ")) {
+    const auto value = input.substr(5);
+    const auto type = parse_card_id(value);
+    if (value != "pass" &&
+        (!type || !*type || *type > module_index(Module::count)))
+      return "Usage: host MODULE_ID|pass\n";
+    status = submit(WormAction{ChooseHostModule{
+        value == "pass" ? Module::count : static_cast<Module>(*type - 1)}});
+  } else if (input.starts_with("instigate ") || input.starts_with("duel ") ||
+             input.starts_with("coerce ")) {
+    const auto split = input.find(' ');
+    const auto name = input.substr(0, split);
+    std::istringstream fields{std::string(input.substr(split + 1))};
+    std::string first, second, extra;
+    if (!(fields >> first >> second) || fields >> extra)
+      return "Usage: instigate ATTACKER DEFENDER, duel SEAT MODULE_INDEX, or "
+             "coerce CARD_ID MODULE_ID\n";
+    const auto player = parse_seat_number(first, match.player_count());
+    const auto number = parse_card_id(second);
+    if (name == "instigate") {
+      const auto defender = parse_seat_number(second, match.player_count());
+      if (!player || !defender)
+        return "Usage: instigate ATTACKER DEFENDER\n";
+      status = submit(WormAction{WormInstigate{*player, *defender}});
+    } else if (name == "duel") {
+      if (!player || !number || !*number)
+        return "Usage: duel SEAT MODULE_INDEX\n";
+      status = submit(
+          WormAction{WormDuel{*player, static_cast<std::size_t>(*number - 1)}});
+    } else {
+      const auto card = parse_card_id(first);
+      if (!card || !number || !*number || *number > module_index(Module::count))
+        return "Usage: coerce CARD_ID MODULE_ID\n";
+      status = submit(
+          WormAction{WormCoerce{*card, static_cast<Module>(*number - 1)}});
+    }
+  } else if (input.starts_with("improvise ") || input.starts_with("con ")) {
+    const auto split = input.find(' ');
+    const bool improvise = input.starts_with("improvise ");
+    std::istringstream fields{std::string(input.substr(split + 1))};
+    std::string id, reward, first, second, extra;
+    const std::string usage =
+        "Usage: improvise SUBROUTINE score|draw MODULE_INDEX COST_SLOT or con "
+        "SUBROUTINE score|draw MODULE_INDEX MODULE_INDEX\n";
+    if (!(fields >> id >> reward >> first >> second) || fields >> extra ||
+        (reward != "score" && reward != "draw"))
+      return usage;
+    const auto index = parse_card_id(id);
+    const auto a = parse_card_id(first);
+    const auto b = parse_card_id(second);
+    if (!index || !*index || !a || !*a || !b || !*b)
+      return usage;
+    const bool draw = reward == "draw";
+    const auto subroutine = static_cast<std::size_t>(*index - 1);
+    const auto left = static_cast<std::size_t>(*a - 1);
+    const auto right = static_cast<std::size_t>(*b - 1);
+    status =
+        improvise
+            ? submit(WormAction{WormImprovise{subroutine, draw, left, right}})
+            : submit(WormAction{WormCon{subroutine, draw, {left, right}}});
   } else if (input.starts_with("hop ") || input.starts_with("worm-move ")) {
     const auto name = input.substr(input.find(' ') + 1);
     const auto hop = input.starts_with("hop ");
@@ -3174,9 +3272,12 @@ static std::string execute_request(MatchSession &match, Seat viewer,
       return "Usage: aid INDEX CARD_ID [MODULE_ID]\n";
     const auto index = parse_card_id(payment);
     const auto card = parse_card_id(id);
-    if (!index || !*index || !card)
-      return "Usage: aid INDEX CARD_ID [MODULE_ID]\n";
-    WormAid aid{static_cast<std::size_t>(*index - 1), *card, {}};
+    if (((!index || !*index) && payment != "coerce") || !card)
+      return "Usage: aid INDEX|coerce CARD_ID [MODULE_ID]\n";
+    WormAid aid{payment == "coerce" ? coerced_worm_payment
+                                    : static_cast<std::size_t>(*index - 1),
+                *card,
+                {}};
     if (fields >> taken) {
       const auto module = parse_card_id(taken);
       if (!module || !*module || *module > module_index(Module::scanner) ||

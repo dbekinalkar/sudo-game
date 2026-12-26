@@ -61,6 +61,8 @@ CommandStatus MatchSession::Frame::play_exception_handler(
 }
 
 void MatchSession::Frame::offer_before_roll(const BattlePrompt &battle) {
+  if (offer_protector(battle))
+    return;
   if (state.swarm && !battle.swarm_fault_offered &&
       state.swarm->objective == SwarmObjective::fault_tolerance &&
       (swarm_at(battle.attacker, battle.node) ||

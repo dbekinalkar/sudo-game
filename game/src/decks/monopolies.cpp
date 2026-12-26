@@ -37,7 +37,7 @@ CommandStatus MatchSession::Frame::activate_monopoly(
       (!claim && state.scores[seat] < 10))
     return CommandStatus::invalid_monopoly;
 
-  if (state.faction_for(actor) == Faction::worm) {
+  if (worm_faction(state.faction_for(actor))) {
     if (claim || !command.partner)
       return CommandStatus::invalid_monopoly;
     const auto partner = *command.partner;
@@ -52,7 +52,8 @@ CommandStatus MatchSession::Frame::activate_monopoly(
     if (!eligible_coalition_partner(state.turn_order, actor, partner,
                                     state.scores, has_marker))
       return CommandStatus::invalid_monopoly;
-    auto &relationship = state.worm->view.relationships[seat_index(partner)];
+    auto &relationship =
+        state.worms[seat_index(actor)]->view.relationships[seat_index(partner)];
     if (relationship == WormTrust::hostile)
       relationship = WormTrust::neutral;
   } else if (command.partner) {

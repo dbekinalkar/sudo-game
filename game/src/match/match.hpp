@@ -5,6 +5,8 @@
 #include "maps/campus.hpp"
 
 #include <array>
+#include <bitset>
+#include <limits>
 #include <optional>
 #include <random>
 #include <variant>
@@ -155,8 +157,46 @@ struct WormTerminate {
 struct WormTrim {
   std::vector<std::size_t> modules;
 };
-using WormAction = std::variant<WormAid, WormRepair, WormSteal, WormSalvage,
-                                WormHideout, WormTerminate, WormTrim>;
+struct WormInstigate {
+  Seat attacker;
+  Seat defender;
+};
+struct WormBrick {};
+struct WormImprovise {
+  std::size_t subroutine;
+  bool draw;
+  std::size_t module;
+  std::size_t cost_slot;
+};
+struct WormJump {
+  NodeId to;
+};
+struct WormCon {
+  std::size_t subroutine;
+  bool draw;
+  std::array<std::size_t, 2> modules;
+};
+struct WormDuel {
+  Seat victim;
+  std::size_t module;
+};
+struct WormCoerce {
+  CardId card;
+  Module type;
+};
+struct WormBattleResponse {
+  bool accept;
+};
+struct ChooseHostModule {
+  Module type;
+};
+inline constexpr auto coerced_worm_payment =
+    std::numeric_limits<std::uint16_t>::max();
+using WormAction =
+    std::variant<WormAid, WormRepair, WormSteal, WormSalvage, WormHideout,
+                 WormTerminate, WormTrim, WormInstigate, WormBrick,
+                 WormImprovise, WormJump, WormCon, WormDuel, WormCoerce,
+                 WormBattleResponse, ChooseHostModule>;
 enum class VirusRunKind { infect, replicate, score, store };
 struct VirusRun {
   VirusRunKind kind;
@@ -527,6 +567,20 @@ enum class CommandStatus {
 
 enum class BattleWindow { defender_interrupt, attacker_counter };
 
+enum class WormBattleAbility { protector, swift_strike };
+struct WormBattlePrompt {
+  WormBattleAbility ability;
+  Seat responder;
+  Seat worm;
+  std::optional<std::array<std::size_t, 2>> rolls;
+  bool operator==(const WormBattlePrompt &) const = default;
+};
+struct HostModulePrompt {
+  NodeId node;
+  Seat responder;
+  std::vector<Module> options;
+  bool operator==(const HostModulePrompt &) const = default;
+};
 struct BattlePrompt {
   NodeId node;
   Seat attacker;
@@ -543,6 +597,11 @@ struct BattlePrompt {
   std::optional<bool> bears_battle_ability;
   bool bears_skirmish_used = false;
   bool bears_skirmish_protected = false;
+  std::optional<Seat> instigator;
+  std::optional<Seat> protector;
+  bool protector_offered = false;
+  SeatArray<bool> swift_offered{};
+  SeatArray<bool> swift_hits{};
 
   Seat responder() const {
     return window == BattleWindow::defender_interrupt ? defender : attacker;
@@ -884,6 +943,12 @@ struct PlayerView {
   std::optional<SpaceXView> spacex;
   std::optional<CrowdStrikeView> crowdstrike;
   std::optional<BearsView> bears;
+  SeatArray<std::optional<WormView>> worms;
+  WormPack worm_pack = WormPack::base;
+  std::optional<Seat> worm_damage_responder;
+  std::optional<WormBattlePrompt> worm_battle;
+  std::optional<HostModulePrompt> host_module;
+  std::bitset<campus_node_count> bricked_nodes;
   std::optional<DefenseSupportPrompt> defense_support;
   std::vector<std::string_view> onboard_suits;
   std::optional<CardId> downlink_card;
@@ -908,6 +973,7 @@ struct MatchRecord {
   std::optional<FactionRoster> factions;
   std::optional<AdvancedSeats> draft;
   bool relocate_preplaced_landmark = false;
+  WormPack worm_pack = WormPack::base;
 };
 
 struct MatchConfiguration {
@@ -920,6 +986,7 @@ struct MatchConfiguration {
   std::optional<FactionRoster> factions;
   std::optional<AdvancedSeats> draft;
   bool relocate_preplaced_landmark = false;
+  WormPack worm_pack = WormPack::base;
 };
 
 class MatchSession {
@@ -987,7 +1054,7 @@ private:
     SeatArray<std::optional<std::vector<Casualty>>> chosen;
     std::optional<InterruptContinuation> continuation;
     std::optional<CasualtyPrompt> prompt;
-    std::optional<std::vector<std::size_t>> worm_modules;
+    SeatArray<std::optional<std::vector<std::size_t>>> worm_modules;
     std::optional<DefenseSupportPrompt> defense_support;
     std::optional<ChooseDefenseSupport> support_losses;
     SeatArray<std::optional<std::vector<std::size_t>>> cell_losses;
@@ -1063,8 +1130,17 @@ private:
 
   struct WormState {
     WormView view;
-    std::vector<Subroutine> deck;
     SeatCounts aids{};
+    bool used_special = false;
+    std::optional<WormCoerce> coercion;
+    bool coercion_used = false;
+  };
+
+  struct PendingWormBattle {
+    WormBattlePrompt choice;
+    BattlePrompt battle;
+    std::array<std::size_t, 2> rolls{};
+    BattleModifiers modifiers{};
   };
 
   struct VirusState {
@@ -1130,9 +1206,17 @@ private:
     std::optional<StandardTurn> turn;
     std::optional<IbmQueue> ibm_queue;
     std::optional<GnuState> gnu;
-    std::optional<WormState> worm;
+    SeatArray<std::optional<WormState>> worms;
+    std::vector<Subroutine> worm_deck;
+    std::vector<Subroutine> worm_market;
+    WormPack worm_pack = WormPack::base;
     std::array<std::vector<Module>, campus_node_count> host_modules;
+    std::bitset<campus_node_count> bricked_nodes;
+    std::vector<NodeId> swarm_host_choices;
+    std::optional<HostModulePrompt> host_choice;
+    std::optional<PendingWormBattle> worm_battle;
     bool hosts_stocked = false;
+    bool hosts_double_stocked = false;
     std::optional<VirusState> virus;
     std::optional<AwsView> aws;
     std::optional<AttState> att;
@@ -1394,23 +1478,44 @@ private:
     std::size_t gnu_distributions_on_board() const;
     std::size_t gnu_reserve() const;
     GnuView view_gnu(Seat viewer) const;
-    void setup_worm(const WormSetup &setup);
-    void stock_abandoned_hosts();
-    std::optional<Module> take_host_module(NodeId node);
+    void setup_worm(Seat actor, const WormSetup &setup);
+    std::optional<Seat> worm_damage_seat() const;
+    std::size_t worm_count() const;
+    void stock_abandoned_hosts(bool doubled = false);
+    void restock_second_worm();
+    std::optional<Module> take_host_module(NodeId node,
+                                           std::optional<Module> choice = {});
     void start_worm_init();
     CommandStatus check_worm_phase(const Command &command) const;
     CommandStatus refresh_worm(const WormRefresh &command);
-    CommandStatus move_worm(const WormMove &command);
-    CommandStatus scan_worm();
-    CommandStatus run_subroutine(const RunSubroutine &command);
-    std::size_t worm_ready_track(Module type) const;
-    bool exhaust_worm(Module type);
-    bool worm_at(NodeId node) const;
-    std::size_t worm_exploits() const;
-    std::vector<std::size_t> undamaged_worm_modules() const;
-    CommandStatus choose_worm_damage(const ChooseWormDamage &command);
-    void damage_worm_modules(const std::vector<std::size_t> &modules);
-    std::size_t worm_notoriety(Seat victim, std::size_t processes,
+    CommandStatus move_worm(Seat actor, const WormMove &command);
+    CommandStatus scan_worm(std::optional<Module> module = {});
+    void offer_swarm_host(Seat actor);
+    CommandStatus choose_host_module(Seat actor,
+                                     const ChooseHostModule &choice);
+    CommandStatus respond_to_worm_battle(const WormBattleResponse &choice);
+    CommandStatus worm_profile_action(const WormAction &command);
+    bool offer_protector(const BattlePrompt &battle);
+    bool offer_swift_strike(const BattlePrompt &battle,
+                            std::array<std::size_t, 2> rolls,
+                            const BattleModifiers &modifiers);
+    bool exhaust_coerced(Seat actor, std::optional<Module> required = {});
+    void settle_worm_coercion(Seat actor);
+    bool pay_worm_module(Seat actor, std::size_t index);
+    bool worm_ready(Seat actor, Module type) const;
+    CommandStatus run_subroutine(const RunSubroutine &command,
+                                 const WormImprovise *improvise = nullptr,
+                                 const WormCon *con = nullptr);
+    std::size_t worm_ready_track(Seat actor, Module type) const;
+    bool exhaust_worm(Seat actor, Module type);
+    bool worm_at(Seat actor, NodeId node) const;
+    std::size_t worm_exploits(Seat actor) const;
+    std::vector<std::size_t> undamaged_worm_modules(Seat actor) const;
+    CommandStatus choose_worm_damage(Seat actor,
+                                     const ChooseWormDamage &command);
+    void damage_worm_modules(Seat actor,
+                             const std::vector<std::size_t> &modules);
+    std::size_t worm_notoriety(Seat actor, Seat victim, std::size_t processes,
                                std::size_t other_pieces, bool in_battle);
     bool microsoft_present(NodeId node) const;
     CommandStatus aid_worm(const WormAid &command, std::optional<Seat> target);
@@ -1423,8 +1528,8 @@ private:
     CommandStatus trim_worm(const WormTrim &command);
     CommandStatus worm_action(const WormAction &command,
                               std::optional<Seat> target);
-    bool worm_module_on_track(std::size_t index) const;
-    std::size_t worm_trim_count() const;
+    bool worm_module_on_track(Seat actor, std::size_t index) const;
+    std::size_t worm_trim_count(Seat actor) const;
     void repair_worm_module(std::size_t index);
     VirusView view_virus() const;
     void start_virus_init();
@@ -1450,7 +1555,8 @@ private:
     CommandStatus keep_starting_hand(Seat actor,
                                      const KeepStartingHand &command);
     CommandStatus start_battle(Seat actor, NodeId node,
-                               std::optional<Seat> defender = {});
+                               std::optional<Seat> defender = {},
+                               std::optional<Seat> instigator = {});
     CommandStatus respond_to_battle(Seat actor, const BattleResponse &response);
     CommandStatus play_exception_handler(Seat actor,
                                          const PlayExceptionHandler &command);

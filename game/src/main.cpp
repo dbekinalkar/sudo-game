@@ -27,11 +27,12 @@ template <typename Number> Number parse_number(std::string_view text) {
 }
 
 void usage() {
-  std::cout << "Usage (optional --record PATH, --deck, --advanced, "
-               "--landmarks, --relocate-landmark and --map "
-               "campus|backbone|switchboard|firewall|partition|outage):\n"
-            << "  sudo_game [local [SEED]]\n"
-            << "  sudo_game standard [SEED]\n";
+  std::cout
+      << "Usage (optional --record PATH, --deck, --worm-pack, --advanced, "
+         "--landmarks, --relocate-landmark and --map "
+         "campus|backbone|switchboard|firewall|partition|outage):\n"
+      << "  sudo_game [local [SEED]]\n"
+      << "  sudo_game standard [SEED]\n";
   std::cout << "  sudo_game gnu [SEED]\n"
             << "  sudo_game worm [SEED]\n"
             << "  sudo_game virus [SEED]\n";
@@ -64,6 +65,7 @@ int main(int argc, char **argv) {
     std::size_t landmarks = 0;
     bool relocate_preplaced_landmark = false;
     auto deck = sudo_game::DeckKind::base;
+    auto worm_pack = sudo_game::WormPack::base;
     std::string_view record_path;
     while (argc > 1) {
       const std::string_view option = argv[1];
@@ -91,6 +93,15 @@ int main(int argc, char **argv) {
           throw std::invalid_argument(
               "Choose --deck base|extensions|automation.");
         deck = *selected;
+        argv += 2;
+        argc -= 2;
+      } else if (option == "--worm-pack") {
+        const auto selected =
+            argc >= 3 ? sudo_game::parse_worm_pack(argv[2]) : std::nullopt;
+        if (!selected)
+          throw std::invalid_argument(
+              "Choose --worm-pack base|att|worm|frontiers|all.");
+        worm_pack = *selected;
         argv += 2;
         argc -= 2;
       } else if (option == "--landmarks") {
@@ -144,7 +155,8 @@ int main(int argc, char **argv) {
     sudo_game::MatchConfiguration configuration{
         scenario, map,  outage,
         advanced, deck, landmarks,
-        {},       {},   relocate_preplaced_landmark};
+        {},       {},   relocate_preplaced_landmark,
+        worm_pack};
     const bool interactive_setup = mode == "setup" || mode == "serve-setup";
     const bool terminal_mode = mode == "setup" || mode == "tui" ||
                                mode == "tui-gnu" || mode == "tui-worm" ||

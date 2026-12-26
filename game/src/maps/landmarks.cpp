@@ -59,7 +59,7 @@ bool MatchSession::Frame::faction_present(Seat actor, NodeId node) const {
   const auto faction = state.faction_for(actor);
   if (faction == Faction::microsoft)
     return microsoft_present(node);
-  if (faction == Faction::worm && worm_at(node))
+  if (worm_faction(faction) && worm_at(actor, node))
     return true;
   if (faction == Faction::bears &&
       (bears_cells_at(actor, node) || state.bears->persistence[index]))
@@ -119,7 +119,7 @@ std::size_t MatchSession::Frame::available_processes(Seat actor) const {
     return gnu_reserve();
   if (faction == Faction::aws)
     return aws_reserve(actor);
-  if (faction == Faction::worm)
+  if (worm_faction(faction))
     return 0;
   if (faction == Faction::virus)
     return virus_reserve();

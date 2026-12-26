@@ -7,7 +7,7 @@
 namespace sudo_game {
 std::optional<AdvancedDraft>
 AdvancedDraft::deal(const SeatOrder &order, std::span<const Faction> eligible,
-                    std::mt19937 &random) {
+                    std::mt19937 &random, WormPack pack) {
   if (order.count < 2 || order.count > max_seats)
     return std::nullopt;
   SeatArray<bool> participating{};
@@ -31,8 +31,12 @@ AdvancedDraft::deal(const SeatOrder &order, std::span<const Faction> eligible,
     else if (order.count != 2)
       remaining.push_back(faction);
   }
-  if (included[static_cast<std::size_t>(Faction::bears)] &&
-      included[static_cast<std::size_t>(Faction::worm)])
+  const auto worms = included[static_cast<std::size_t>(Faction::worm)];
+  const auto second_worm =
+      included[static_cast<std::size_t>(Faction::worm_two)];
+  const auto bears = included[static_cast<std::size_t>(Faction::bears)];
+  if ((second_worm && !worms) ||
+      (!worm_pack_allows_two(pack) && (second_worm || (bears && worms))))
     return std::nullopt;
   if (militants.empty() ||
       militants.size() + remaining.size() < order.count + 1)
@@ -44,12 +48,13 @@ AdvancedDraft::deal(const SeatOrder &order, std::span<const Faction> eligible,
   draft.pool_.push_back({militants.front(), {}});
   remaining.insert(remaining.end(), militants.begin() + 1, militants.end());
   shuffle(remaining, random);
+  auto profiles = worm_profiles(pack);
   for (const auto faction : std::span{remaining}.first(order.count)) {
     DraftCard card{faction, {}};
-    if (faction == Faction::worm) {
-      constexpr std::array profiles{WormProfile::thief, WormProfile::recycler,
-                                    WormProfile::ranger};
-      card.worm_profile = profiles[bounded_draw(random, profiles.size())];
+    if (worm_faction(faction)) {
+      const auto index = bounded_draw(random, profiles.size());
+      card.worm_profile = profiles[index];
+      profiles.erase(profiles.begin() + index);
     }
     if (faction == Faction::bears) {
       std::array<CellProfile, cell_profiles.size()> options{};

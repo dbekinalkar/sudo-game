@@ -114,8 +114,13 @@ std::string board_row(const PlayerView &view, const CampusNode &printed) {
     row << (view.gnu->adopted[index]
                 ? (view.gnu->activated[index] ? "A*" : "A ")
                 : "  ");
-  if (view.worm)
-    row << (view.worm->pawn == CampusLocation{printed.id} ? "X " : "  ");
+  for (const auto seat : view.turn_order.participating()) {
+    const auto &worm = view.worms[seat_index(seat)];
+    if (worm)
+      row << (worm->pawn == CampusLocation{printed.id} ? "X " : "  ");
+  }
+  if (view.bricked_nodes[node_index(printed.id)])
+    row << "BRICK ";
   if (view.map.relay == printed.id)
     row << " R";
   if (view.map.shuttle == printed.id)
@@ -187,8 +192,12 @@ std::string render_terminal(const PlayerView &view, std::string_view log,
             << view.turn->action_limit;
     }
   }
-  if (view.worm && view.worm->pawn)
-    out << "  |  Worm " << view.map.location_name(*view.worm->pawn);
+  for (const auto seat : view.turn_order.participating()) {
+    const auto &worm = view.worms[seat_index(seat)];
+    if (worm && worm->pawn)
+      out << "  |  " << faction_name(*view.standard->faction_for(seat)) << ' '
+          << view.map.location_name(*worm->pawn);
+  }
   if (view.virus && view.standard->virus)
     out << "  |  Virus " << virus_suit_name(view.virus->target)
         << (view.virus->exposed ? "*" : "");
@@ -378,6 +387,7 @@ bool configure_terminal_match(MatchConfiguration &configuration,
            "Factions: microsoft ibm gnu worm virus aws att botnet swarm scale "
            "spacex\n"
            "rules standard|advanced  |  landmarks 0|1|2\n"
+           "worm-pack base|att|worm|frontiers|all\n"
            "relocate-landmark yes|no (optional on Firewall or Switchboard)\n"
            "seed NUMBER|random  |  outage 10|11 6|8 12|13\n"
            "start  help  quit\n";
@@ -414,7 +424,8 @@ bool configure_terminal_match(MatchConfiguration &configuration,
     }
     std::cout << " | " << (configuration.advanced ? "Advanced" : "Standard")
               << " | " << map_name(configuration.map) << " | "
-              << deck_name(configuration.deck) << " deck | "
+              << deck_name(configuration.deck) << " deck | Worm pack "
+              << worm_pack_name(configuration.worm_pack) << " | "
               << configuration.landmarks << " landmarks | Seed "
               << (seed ? std::to_string(*seed) : "random");
     if (configuration.relocate_preplaced_landmark)
@@ -446,8 +457,15 @@ bool configure_terminal_match(MatchConfiguration &configuration,
                      "Switchboard.\n";
         continue;
       }
-      if (!configuration.landmarks || configuration.advanced)
-        return true;
+      if (!configuration.landmarks || configuration.advanced) {
+        try {
+          MatchSession probe{seed.value_or(0), configuration};
+          return true;
+        } catch (const std::invalid_argument &error) {
+          std::cout << error.what() << '\n';
+          continue;
+        }
+      }
       std::cout << "Choose rules advanced or landmarks 0.\n";
       continue;
     }
@@ -472,7 +490,10 @@ bool configure_terminal_match(MatchConfiguration &configuration,
       std::vector<Faction> choices;
       bool legal = true;
       while (fields >> value) {
-        const auto faction = parse_faction(value);
+        auto faction = parse_faction(value);
+        if (faction == Faction::worm &&
+            std::ranges::find(choices, Faction::worm) != choices.end())
+          faction = Faction::worm_two;
         if (!faction || std::ranges::find(choices, *faction) != choices.end()) {
           legal = false;
           break;
@@ -525,7 +546,12 @@ bool configure_terminal_match(MatchConfiguration &configuration,
       std::cout << "Enter help for setup commands.\n";
       continue;
     }
-    if (command == "deck") {
+    if (command == "worm-pack") {
+      if (const auto pack = parse_worm_pack(value)) {
+        configuration.worm_pack = *pack;
+        continue;
+      }
+    } else if (command == "deck") {
       if (const auto deck = parse_deck_kind(value)) {
         configuration.deck = *deck;
         continue;

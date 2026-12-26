@@ -73,6 +73,7 @@ bool MatchSession::Frame::botnet_lockout(Seat actor, NodeId node) const {
 bool MatchSession::Frame::can_place_at(Seat actor, NodeId node) const {
   return !tamper_protected(actor, node) && !botnet_lockout(actor, node) &&
          node_index(node) < state.board.size() &&
+         !state.bricked_nodes[node_index(node)] &&
          (state.faction_for(actor) == Faction::microsoft ||
           can_place_outside_hq(node));
 }

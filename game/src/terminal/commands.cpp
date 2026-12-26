@@ -50,14 +50,23 @@ std::string available_commands(const PlayerView &view) {
       return only(seat, "setup-ibm NODE compiler|provisioning|strike|salvage");
     case Faction::gnu:
       return only(seat, "setup-gnu");
-    case Faction::worm:
-      return only(seat,
-                  "setup-worm " +
-                      (view.draft
-                           ? std::string(worm_profile_name(
-                                 *view.draft->pending_placement->worm_profile))
-                           : "thief|recycler|ranger") +
-                      " REGION");
+    case Faction::worm_two:
+    case Faction::worm: {
+      std::string choices;
+      const auto profiles =
+          view.draft ? std::vector{*view.draft->pending_placement->worm_profile}
+                     : worm_profiles(view.worm_pack);
+      for (const auto profile : profiles) {
+        if (std::ranges::any_of(view.worms, [&](const auto &worm) {
+              return worm && worm->setup && worm->setup->profile == profile;
+            }))
+          continue;
+        if (!choices.empty())
+          choices += '|';
+        choices += worm_profile_name(profile);
+      }
+      return only(seat, "setup-worm " + choices + " REGION");
+    }
     case Faction::virus:
       return only(seat, "setup-virus NODE Compute|Storage|Network");
     case Faction::bears:
@@ -156,8 +165,17 @@ std::string available_commands(const PlayerView &view) {
                       std::string(view.map.node(*view.gnu->copyleft).name) +
                       "  |  copyleft CARD_ID  |  copyleft reveal");
   }
-  if (view.worm && view.worm->damage_required)
-    return only(view.standard->seat_for(Faction::worm).value(),
+  if (view.worm_battle) {
+    const auto &choice = *view.worm_battle;
+    return only(choice.responder, choice.ability == WormBattleAbility::protector
+                                      ? "Protector | worm-battle yes|no"
+                                      : "Swift Strike | worm-battle yes|no");
+  }
+  if (view.host_module)
+    return only(view.host_module->responder,
+                "Abandoned host | host MODULE_ID|pass");
+  if (view.worm_damage_responder)
+    return only(*view.worm_damage_responder,
                 "worm-damage INDEX ... (module indices in view)");
   if (view.before_roll) {
     const auto &prompt = *view.before_roll;
@@ -218,9 +236,9 @@ std::string available_commands(const PlayerView &view) {
       if (card_by_id(card).effect->effect == Effect::follow_up_execution)
         commands += "follow-up " + std::to_string(card) + "  |  ";
       else
-        commands += "pipeline " + std::to_string(card) +
-                    (faction == Faction::worm ? " worm NODE  |  "
-                                              : " FROM TO COUNT  |  ");
+        commands +=
+            "pipeline " + std::to_string(card) +
+            (worm_faction(faction) ? " worm NODE  |  " : " FROM TO COUNT  |  ");
     }
     return only(prompt.actor, commands + "pass");
   }
@@ -245,9 +263,8 @@ std::string available_commands(const PlayerView &view) {
              "ATTACKER_SEAT\n"
              "end if no battle is possible";
     case Effect::batch_processing:
-      return faction == Faction::worm
-                 ? "Batch Processing | batch worm NODE"
-                 : "Batch Processing | batch FROM TO COUNT";
+      return worm_faction(faction) ? "Batch Processing | batch worm NODE"
+                                   : "Batch Processing | batch FROM TO COUNT";
     case Effect::data_synchronization:
     case Effect::free_trial:
       return "use CARD_ID  |  end to pass";
@@ -269,9 +286,13 @@ std::string available_commands(const PlayerView &view) {
     prompt += "buy-att data CARD_ID (" + std::to_string(carrier.prices[0]) +
               ")  |  buy-att transit (" + std::to_string(carrier.prices[1]) +
               ")";
-    if (faction == Faction::worm)
+    if (worm_faction(faction)) {
       prompt += "  |  include WORM_MODULE_INDEX ... for payment";
-    else
+      if (view.worm && view.worm->setup &&
+          view.worm->setup->profile == WormProfile::jailor)
+        prompt +=
+            "\ncoerce CARD_ID MODULE_ID  |  use coerce as one payment index";
+    } else
       prompt +=
           "  |  buy-att lease (" + std::to_string(carrier.prices[2]) + ")";
     return prompt + "  |  end to continue Init";
@@ -574,7 +595,7 @@ std::string available_commands(const PlayerView &view) {
         std::ranges::any_of(view.hand, [](const Card &card) {
           return card.monopoly.has_value();
         })) {
-      if (faction != Faction::worm)
+      if (!worm_faction(faction))
         run_effects += "activate-monopoly CARD_ID\n";
       else if (view.turn_order.count == 4)
         run_effects += "activate-monopoly CARD_ID COALITION_SEAT\n";
@@ -587,7 +608,7 @@ std::string available_commands(const PlayerView &view) {
         run_effects += "worker " + std::to_string(card.id) +
                        " PAYMENT_ID move FROM TO COUNT | battle NODE\n";
       if (card.effect->effect == Effect::dynamic_linking &&
-          faction != Faction::worm)
+          !worm_faction(faction))
         run_effects += "link-module " + std::to_string(card.id) +
                        " MODULE_INDEX move FROM TO COUNT | battle NODE\n";
     }
@@ -611,18 +632,28 @@ std::string available_commands(const PlayerView &view) {
       break;
     }
   }
-  if (faction == Faction::worm) {
+  if (worm_faction(faction)) {
     if (view.turn->phase == Phase::init) {
       if (view.worm->refresh_pending)
         return "refresh INDEX ... (module indices in view)";
       return view.worm->hopped ? "end" : "hop NODE|REGION  |  end";
     }
     if (view.turn->phase == Phase::run) {
-      const auto special = view.worm->setup->profile == WormProfile::thief
-                               ? "steal"
-                           : view.worm->setup->profile == WormProfile::recycler
-                               ? "salvage CARD_ID"
-                               : "hideout [INDEX ...]";
+      constexpr std::array specials{
+          "steal",
+          "salvage CARD_ID",
+          "hideout [INDEX ...]",
+          "instigate ATTACKER DEFENDER",
+          "Protector during battle",
+          "brick",
+          "improvise SUBROUTINE score|draw MODULE_INDEX COST_SLOT",
+          "jump NODE",
+          "Swift Strike during battle",
+          "con SUBROUTINE score|draw MODULE_INDEX MODULE_INDEX",
+          "duel SEAT MODULE_INDEX",
+          "coerce CARD_ID MODULE_ID"};
+      const auto special =
+          specials.at(static_cast<std::size_t>(view.worm->setup->profile));
       return run_effects +
              "worm-move NODE  |  scan  |  battle NODE [DEFENDER_SEAT]  |  "
              "terminate [PIECE]\n"

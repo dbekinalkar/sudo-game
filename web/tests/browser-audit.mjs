@@ -15,6 +15,7 @@ const sizes = [
 const issues = new Map();
 let turn = 0;
 let checks = 0;
+let recoveryChecks = 0;
 let presses = 0;
 let url;
 let checkpoint;
@@ -28,12 +29,32 @@ function record(kind, seat, action, revision) {
 async function check(action, selected = pages) {
   for (const page of selected) {
     const seat = pages.indexOf(page) + 1;
-    for (const frame of await page.evaluate(
-      () => window.auditDrain?.() ?? [],
-    )) {
+    const frames = await page.evaluate(() => window.auditDrain?.() ?? []);
+    for (const frame of frames) {
       checks++;
       for (const issue of frame.issues)
         record(issue, seat, action, frame.revision);
+    }
+    const interrupted = frames.find((frame) => frame.interrupted);
+    if (interrupted) {
+      recoveryChecks++;
+      try {
+        await page
+          .locator("#app[inert]")
+          .waitFor({ state: "detached", timeout: 6000 });
+        const revision = await page
+          .locator(".match-shell")
+          .getAttribute("data-revision");
+        if (!revision || Number(revision) < Number(interrupted.revision))
+          record("Recovered a stale game revision", seat, action, revision);
+      } catch {
+        record(
+          "Connection did not recover",
+          seat,
+          action,
+          interrupted.revision,
+        );
+      }
     }
   }
 }
@@ -242,8 +263,6 @@ try {
           )
         )
           issues.push("Confirmation row clipped");
-        if (status?.includes("Connection interrupted"))
-          issues.push("Connection interrupted");
         for (const node of document.querySelectorAll(
           ".action-scroll button, .match-tabs button",
         )) {
@@ -258,7 +277,13 @@ try {
         }
         // Store structural observations only. Names, card text, and room IDs
         // never enter evidence, including for nonacting players.
-        frames.push({ revision: shell?.dataset.revision ?? "lobby", issues });
+        frames.push({
+          revision: shell?.dataset.revision ?? "lobby",
+          interrupted: Boolean(
+            shell && status?.includes("Connection interrupted"),
+          ),
+          issues,
+        });
       }
       window.auditDrain = () => {
         inspect();
@@ -380,6 +405,7 @@ try {
       {
         stop: winner ? { winner, turn } : { turn: 20 },
         checks,
+        recoveryChecks,
         presses,
         issues: [...issues.values()],
       },
@@ -394,6 +420,7 @@ try {
       {
         turn,
         checks,
+        recoveryChecks,
         presses,
         issues: [...issues.values()],
         checkpoint,

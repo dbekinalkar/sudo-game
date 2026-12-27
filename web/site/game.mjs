@@ -39,7 +39,14 @@ function message(text = "") {
   status.textContent = text;
 }
 
-const account = createAccountControls(room, message);
+const staging =
+  location.hostname === "sudo-web-staging.dbekinalkar.workers.dev";
+const hasStageSession = document.cookie.split(/;\s*/).includes("sudo_stage=1");
+const account = createAccountControls(
+  room,
+  message,
+  !staging || hasStageSession,
+);
 const path = location.pathname.replace(/\/$/, "") || "/";
 
 function showNavigation(current, signedIn) {
@@ -49,6 +56,40 @@ function showNavigation(current, signedIn) {
     link.hidden = signedIn && destination === "/";
     if (destination === current) link.setAttribute("aria-current", "page");
   }
+}
+
+function showStagingGate() {
+  accessEnded = true;
+  match = null;
+  lobby = null;
+  document.querySelector(".site-nav").hidden = true;
+  const tools = document.querySelector(".site-tools");
+  tools.querySelector(".account-menu").hidden = true;
+  identity.textContent = "";
+  app.inert = false;
+  app.className = "desk";
+  app.replaceChildren(
+    h(
+      "section",
+      { class: "directory-page" },
+      h("h1", {}, "SUDO staging"),
+      h(
+        "p",
+        { class: "desk-muted" },
+        "Sign in with Discord to play on staging.",
+      ),
+      account.signIn(),
+      h(
+        "p",
+        {},
+        h(
+          "a",
+          { href: "https://sudo-web.dbekinalkar.workers.dev/" },
+          "Play on the public server",
+        ),
+      ),
+    ),
+  );
 }
 
 async function request(path, body) {
@@ -351,6 +392,9 @@ function renderLobby() {
         "li",
         {},
         `Seat ${index + 1}${config.setup === "draft" ? "" : " · " + factionById.get(config.factions[index])?.[1]} · ${entry.ready ? "Ready" : entry.claimed ? "Claimed" : "Open"} `,
+        entry.name
+          ? h("bdi", { class: "seat-name" }, ` · ${entry.name}`)
+          : null,
         !seat && !entry.claimed && !lobby.started
           ? button(`Claim seat ${index + 1}`, () =>
               update("join", { seat: index + 1 }),
@@ -360,7 +404,7 @@ function renderLobby() {
     ),
   );
   const lobbyPanel = panel(
-    "Guest room",
+    "Room lobby",
     h(
       "p",
       {},
@@ -462,7 +506,12 @@ async function refresh() {
       match.update(data, online);
     } else {
       const { data } = await request(lobby ? "/lobby" : "/lobby?remember=1");
-      const changed = !lobby || lobby.revision !== data.revision;
+      const changed =
+        !lobby ||
+        lobby.revision !== data.revision ||
+        lobby.seats.some(
+          (entry, index) => entry.name !== data.seats[index]?.name,
+        );
       lobby = data;
       if (lobby.started && lobby.seat) {
         const { data: view } = await request("/view");
@@ -479,7 +528,9 @@ async function refresh() {
     app.inert = false;
   } catch (error) {
     online = false;
-    if ([403, 404].includes(error.status)) {
+    if (staging && error.status === 401) {
+      showStagingGate();
+    } else if ([403, 404].includes(error.status)) {
       accessEnded = true;
       match = null;
       lobby = null;
@@ -501,8 +552,12 @@ async function refresh() {
   }
 }
 
-if (room) {
-  void account.ready.then((session) => showNavigation(path, Boolean(session?.signedIn)));
+if (staging && !(await account.ready)?.signedIn) {
+  showStagingGate();
+} else if (room) {
+  void account.ready.then((session) =>
+    showNavigation(path, Boolean(session?.signedIn)),
+  );
   let timer;
   let closed = false;
   const schedule = () => {

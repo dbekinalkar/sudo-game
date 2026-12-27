@@ -46,7 +46,7 @@ async function playerRooms(env, player, after) {
     : [];
   const rooms = await Promise.all(
     ids.slice(0, 12).map(async (id) => {
-      const result = await roomRequest(env, id, "lobby", player);
+      const result = await roomRequest(env, id, "summary", player);
       if (result.status === 404) return null;
       if (!result.ok) throw new Error("Could not load room");
       const { seat, host, config, seats, started, expiresAt } =
@@ -124,6 +124,10 @@ export default {
         "Retry-After": "60",
       });
 
+    const identity = auth ? null : await resolvePlayer(request, env);
+    if (env.STAGING_DISCORD_ONLY === "true" && !auth && !identity.subject)
+      return failure("Sign in with Discord to use staging.", 401);
+
     let body = {};
     if (method === "POST") {
       if (!request.headers.get("Content-Type")?.startsWith("application/json"))
@@ -154,7 +158,7 @@ export default {
 
     if (auth) return accountRequest(request, env, url, body);
 
-    const { player } = await resolvePlayer(request, env);
+    const { player } = identity;
     if (list) {
       const after = url.searchParams.get("after") ?? "";
       if (after && !/^[a-f0-9]{32}$/.test(after))

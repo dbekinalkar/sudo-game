@@ -28,9 +28,8 @@ For local development put those values in the ignored `web/.dev.vars` file. Use 
 - A Discord account that has signed in before opens its existing profile. If you were using a different guest profile in that browser, sign out to return to it.
 - On another device, open the same invite and choose **Account → Sign in with Discord**. Active rooms retain the seven-day expiry. Invite discovery across devices is outside this flow.
 - **Sign out** revokes only the current account session. The browser can still use its existing guest cookie if present. Account sessions expire 30 days after issuance.
-- **Unlink Discord** revokes all account sessions and returns the current browser to the linked guest identity. If that browser already has a different guest identity, unlink from the original guest browser or a fresh browser. Existing guest cookies remain valid until their normal expiry.
 
-The account store retains the Discord user ID, the username returned at sign-in, the corresponding internal player ID, and expiring hashed session tokens. Discord access and refresh tokens are discarded after identity verification. Room storage continues to use internal player IDs and never receives Discord credentials or profile details. Unlinking removes the provider association. Production and staging use separate account stores.
+The account store retains the Discord user ID, the username and avatar identifier returned at sign-in, the corresponding internal player ID, and expiring hashed session tokens. Discord access and refresh tokens are discarded after identity verification. Room storage continues to use internal player IDs and never receives Discord credentials or profile details. Signing out keeps the provider association. Invite holders can see seat names. Production and staging use separate account stores.
 
 ## Discord Activities foundation
 
@@ -40,4 +39,4 @@ An Activity integration will load the Embedded App SDK in the iframe, obtain an 
 
 ## Verify on staging
 
-Run `node web/tests/discord.mjs` after installing the CI versions of Wrangler and Playwright and building the web assets. The test exercises the Worker, Durable Object persistence, and Chromium against a simulated Discord provider. Before enabling production, run a real staging sign-in from a guest match, open the invite in a fresh browser, compare the restored seat, then verify cancellation, sign-out, and unlinking.
+Run `node web/tests/discord.mjs` after installing the CI versions of Wrangler and Playwright and building the web assets. The test exercises the Worker, Durable Object persistence, and Chromium against a simulated Discord provider. Before enabling production, sign in on staging, claim a seat, and sign back in from a fresh browser using the same account. Verify that the profile picture appears, the seat recovers, and sign-out blocks access until the next sign-in.

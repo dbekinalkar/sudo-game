@@ -14,7 +14,7 @@ const outcomes = new Map([
   ["failed", "Discord authorization failed. Please try again."],
 ]);
 
-export function createAccountControls(room, message) {
+export function createAccountControls(room, message, checkSession = true) {
   const page = location.pathname.replace(/\/$/, "");
   const returnTo = room
     ? `/rooms/${room}`
@@ -78,38 +78,26 @@ export function createAccountControls(room, message) {
   }
 
   async function authorize() {
-    const { authorize: url } = await request("/discord/start", {
+    const { authorize: url, resume } = await request("/discord/start", {
       mode: "signin",
       returnTo,
     });
-    location.assign(url);
+    if (resume) location.replace(returnTo);
+    else location.assign(url);
   }
 
-  function endSession(path, ask) {
-    return async () => {
-      if (
-        ask &&
-        !window.confirm(
-          "Unlink Discord and sign out on all devices? This browser will keep guest access to your active rooms.",
-        )
-      )
-        return;
-      await request(path, {});
-      location.replace(returnTo);
-    };
+  async function signOut() {
+    await request("/signout", {});
+    location.replace(returnTo);
   }
 
   function render(
     container,
-    { discord, signedIn, guest, linked, canUnlink, discordUsername },
+    { discord, signedIn, guest, linked, discordUsername, discordAvatar },
   ) {
     container.hidden = false;
     const description = signedIn
-      ? canUnlink
-        ? discordUsername
-          ? ""
-          : "Sign out and back in to show your Discord username."
-        : "To unlink, use your original guest browser or sign in from a fresh browser."
+      ? ""
       : !discord
         ? "You’re playing as a guest."
         : linked
@@ -126,6 +114,16 @@ export function createAccountControls(room, message) {
           ? h(
               "p",
               { class: "discord-profile" },
+              discordAvatar
+                ? h("img", {
+                    class: "discord-avatar",
+                    src: discordAvatar,
+                    alt: "",
+                    width: 32,
+                    height: 32,
+                    referrerpolicy: "no-referrer",
+                  })
+                : null,
               h("img", {
                 src: "/assets/icons/ui/discord.svg",
                 alt: "",
@@ -136,10 +134,7 @@ export function createAccountControls(room, message) {
             )
           : null,
         description ? h("p", {}, description) : null,
-        signedIn ? control("Sign out", endSession("/signout", false)) : null,
-        signedIn && canUnlink
-          ? control("Unlink Discord", endSession("/discord/unlink", true))
-          : null,
+        signedIn ? control("Sign out", signOut) : null,
         discord && !signedIn
           ? control("Sign in with Discord", authorize)
           : null,
@@ -147,8 +142,9 @@ export function createAccountControls(room, message) {
     );
   }
 
-  const ready = request()
+  const ready = (checkSession ? request() : Promise.resolve(null))
     .then((data) => {
+      if (!data) return null;
       render(menu, data);
       render(matchMenu, data);
       return data;
@@ -156,5 +152,9 @@ export function createAccountControls(room, message) {
     .catch(() => {
       // Account availability is independent of room play.
     });
-  return { matchMenu, ready };
+  return {
+    matchMenu,
+    ready,
+    signIn: () => control("Sign in with Discord", authorize),
+  };
 }

@@ -16,6 +16,7 @@ const callback = "/api/v1/auth/discord/callback";
 const clientId = "123456789012345678";
 const accountId = "234567890123456789";
 const unknownId = "345678901234567890";
+const avatar = "a_1234567890abcdef1234567890abcdef";
 const usernames = new Map([
   [accountId, "campus.host"],
   [unknownId, "network.guest"],
@@ -24,7 +25,7 @@ const codes = new Map();
 let worker, browser, origin, room, privateView;
 let exchanges = 0;
 
-async function start(port) {
+async function start(port, discordOnly = false) {
   const wasm = (await readdir(directory)).find((file) =>
     file.endsWith(".wasm"),
   );
@@ -63,6 +64,7 @@ async function start(port) {
         DISCORD_CLIENT_ID: clientId,
         DISCORD_CLIENT_SECRET: "test-credential",
         DISCORD_REDIRECT_URI: origin + callback,
+        STAGING_DISCORD_ONLY: String(discordOnly),
       },
       async outboundService(request) {
         const url = new URL(request.url);
@@ -87,7 +89,7 @@ async function start(port) {
         }
         assert.equal(url.pathname, "/api/v10/users/@me");
         const id = request.headers.get("Authorization").replace("Bearer ", "");
-        return Response.json({ id, username: usernames.get(id) });
+        return Response.json({ id, username: usernames.get(id), avatar });
       },
     }),
   );
@@ -190,6 +192,10 @@ try {
     200,
   );
   assert.equal((await api(guest, `${roomApi}/start`, {})).status(), 200);
+  const guestSeats = (await (await api(guest, `${roomApi}/lobby`)).json())
+    .seats;
+  assert.match(guestSeats[0].name, /^Guest [A-F0-9]{6}$/);
+  assert.notEqual(guestSeats[0].name, guestSeats[1].name);
   const view = async (context) => {
     const response = await api(context, `${roomApi}/view`);
     assert.equal(response.status(), 200);
@@ -258,6 +264,10 @@ try {
   assert.equal(firstStatus.guest, false);
   assert.equal(firstStatus.discordId, unknownId);
   assert.equal(firstStatus.discordUsername, "network.guest");
+  assert.equal(
+    firstStatus.discordAvatar,
+    `https://cdn.discordapp.com/avatars/${unknownId}/${avatar}.webp?size=64`,
+  );
   assert.equal((await api(firstTime, `${roomApi}/view`)).status(), 403);
   const firstRoom = await api(firstTime, "/api/v1/rooms", {});
   assert.equal(firstRoom.status(), 201);
@@ -279,7 +289,16 @@ try {
   );
   await firstDesk.locator(".site-tools .account-menu summary").click();
   await firstDesk.getByText("network.guest", { exact: true }).waitFor();
-  await firstDesk.locator(".account-menu .discord-profile img").waitFor();
+  assert.equal(
+    await firstDesk
+      .locator(".account-menu .discord-avatar")
+      .getAttribute("src"),
+    firstStatus.discordAvatar,
+  );
+  assert.equal(
+    await firstDesk.getByRole("button", { name: "Unlink Discord" }).count(),
+    0,
+  );
   assert.equal(
     await firstDesk.getByText(unknownId, { exact: true }).count(),
     0,
@@ -312,6 +331,10 @@ try {
   await page.getByRole("button", { name: "Dismiss" }).click();
   assert.equal(await page.locator(".account-notice").count(), 0);
   assert.deepEqual(await view(guest), privateView);
+  const namedSeats = (await (await api(guest, `${roomApi}/lobby`)).json())
+    .seats;
+  assert.equal(namedSeats[0].name, "campus.host");
+  assert.equal(namedSeats[1].name, guestSeats[1].name);
   assert.equal(
     (await guest.cookies()).find(({ name }) => name === "sudo_account")
       .httpOnly,
@@ -370,23 +393,40 @@ try {
     accountId,
     "signed-in",
   );
-  assert.equal(
-    (await api(recovery, "/api/v1/auth/discord/unlink", {})).status(),
-    204,
-  );
   assert.deepEqual(await view(recovery), privateView);
-  const status = await api(guest, "/api/v1/auth");
-  assert.equal((await status.json()).signedIn, false);
-  assert.deepEqual(await view(guest), privateView);
+  await worker.dispose();
+  worker = await start(port, true);
+  await worker.ready;
+  assert.equal((await api(rival, `${roomApi}/lobby`)).status(), 401);
+  assert.equal(
+    (await api(rival, `${roomApi}/join`, { seat: 2 })).status(),
+    401,
+  );
+  assert.equal((await api(unrelated, "/api/v1/rooms", {})).status(), 401);
+  assert.equal((await api(unrelated, "/api/v1/rooms")).status(), 401);
+  assert.deepEqual(await view(recovery), privateView);
+  const resume = await api(recovery, "/api/v1/auth/discord/start", {
+    mode: "signin",
+    returnTo: room,
+  });
+  assert.deepEqual(await resume.json(), { resume: true });
+  assert(
+    (await recovery.cookies()).some(
+      ({ name, value }) => name === "sudo_stage" && value === "1",
+    ),
+  );
+  assert.equal((await api(recovery, "/api/v1/auth/signout", {})).status(), 204);
+  assert(!(await recovery.cookies()).some(({ name }) => name === "sudo_stage"));
+  assert.equal((await api(recovery, `${roomApi}/view`)).status(), 401);
   await finish(
-    unrelated,
-    await begin(unrelated, "signin"),
+    recovery,
+    await begin(recovery, "signin"),
     accountId,
     "signed-in",
   );
-  assert.equal((await api(unrelated, `${roomApi}/view`)).status(), 403);
+  assert.deepEqual(await view(recovery), privateView);
   console.log(
-    "Direct Discord sign-in, automatic guest linking, recovery, restart, cancellation, replay, conflict, sign-out, and unlink checks passed.",
+    "Discord profiles, seat labels, session recovery, sign-out, and the staging guard passed.",
   );
 } finally {
   await browser?.close();

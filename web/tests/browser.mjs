@@ -164,16 +164,20 @@ try {
   await host.locator(":popover-open").waitFor({ state: "hidden" });
   if (!mobile) await host.setViewportSize({ width: 1280, height: 800 });
   const rail = host.locator(".map-dock");
-  const bounds = await rail.boundingBox();
+  const railBounds = () =>
+    rail.evaluate((node) => node.getBoundingClientRect().toJSON());
+  await rail.waitFor();
+  const bounds = await railBounds();
+  assert(bounds.width > 0 && bounds.height > 0);
   await host.context().setOffline(true);
   await host
     .locator("#status")
     .getByText("Connection interrupted. Reconnecting…")
     .waitFor();
-  assert.deepEqual(await rail.boundingBox(), bounds);
+  assert.deepEqual(await railBounds(), bounds);
   await host.context().setOffline(false);
   await host.locator("#status").getByText("Reconnected.").waitFor();
-  assert.deepEqual(await rail.boundingBox(), bounds);
+  assert.deepEqual(await railBounds(), bounds);
   if (!mobile) await host.setViewportSize({ width: 1440, height: 850 });
   const before = await current(host);
   await host.reload();

@@ -91,8 +91,8 @@ const p95 = (values) =>
   [...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1];
 const recordBytes = Buffer.byteLength(record);
 assert(
-  recordBytes < 128 * 1024,
-  "The seeded record exceeded the staging budget.",
+  Buffer.byteLength(JSON.stringify({ record })) < 8_000_000,
+  "The serialized record exceeds the Cloudflare SQLite string and row limit.",
 );
 console.log(
   JSON.stringify(

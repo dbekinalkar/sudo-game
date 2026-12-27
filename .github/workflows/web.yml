@@ -81,6 +81,8 @@ jobs:
           SUDO_WEB_URL: ${{ vars.SUDO_WEB_URL }}
         run: |
           set -euo pipefail
+          curl --fail --silent --show-error --retry 12 --retry-all-errors \
+            --retry-delay 2 --output /dev/null "${SUDO_WEB_URL%/}/engine/sudo_core.wasm"
           node web/tests/smoke.mjs "$SUDO_WEB_URL"
           node web/tests/rooms.mjs "$SUDO_WEB_URL"
           node web/tests/browser.mjs "$SUDO_WEB_URL"

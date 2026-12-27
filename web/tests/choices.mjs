@@ -784,3 +784,43 @@ for (const seats of [2, 3, 4]) {
     fixtureActions = undefined;
   }
 }
+
+// Use the pre-queue IBM rules from the native HQ casualty fixture.
+assert.deepEqual(
+  call("restore", "SUDO-MATCH-3\n9 42 0 0 1 0 10 6 12 0 0 0 0\n"),
+  {},
+);
+const hqClearing = () => call("view", 2).nodes.find(({ id }) => id === "A1");
+const emptySlots = hqClearing().slots;
+apply(1, "setup-microsoft", ["A1", "A2", "A1", "B1"]);
+assert.deepEqual(hqClearing().tokens, [
+  { name: "Microsoft HQ token", faction: "Microsoft" },
+]);
+assert.equal(hqClearing().slots.length, emptySlots.length);
+assert.deepEqual(
+  hqClearing().slots.map((slot) => slot?.name),
+  ["Build Server"],
+);
+apply(2, "setup-ibm", ["D3", "compiler"]);
+for (let i = 0; i < 3; i++) apply(1, "end");
+apply(2, "end");
+for (const [from, to] of [
+  ["D3", "C2"],
+  ["C2", "B3"],
+  ["B3", "B2"],
+  ["B2", "A1"],
+])
+  assert.deepEqual(
+    call("action", 2, call("view", 2).revision, `move ${from} ${to} 6`),
+    {},
+  );
+assert.deepEqual(call("action", 2, call("view", 2).revision, "battle A1"), {});
+apply(1, "pass");
+const occupiedSlots = hqClearing().slots;
+apply(1, "casualties", ["hq"]);
+assert.equal(hqClearing().headquarters, false);
+assert.deepEqual(hqClearing().tokens, []);
+assert.deepEqual(hqClearing().slots, occupiedSlots);
+console.log(
+  "Microsoft HQ is projected as a token and its removal preserves expansion slots.",
+);

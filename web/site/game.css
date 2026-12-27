@@ -533,17 +533,34 @@ body:has(.match-app) .status {
     height: 25rem;
   }
 }
-.service-row {
-  display: flex;
+.expansion-slots,
+.token-row {
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 0.12rem;
+  align-items: center;
+  gap: 3px;
 }
-.service-mark {
+.expansion-slot {
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border: 1px solid #869289;
+  font:
+    600 0.62rem/1 ui-monospace,
+    monospace;
+}
+.occupied-slot {
   background: #343b35;
-  padding: 0.02rem 0.15rem;
-  border-radius: 0.2rem;
-  font-size: 0.65rem;
-  line-height: 1.1;
+}
+.map-piece-key {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.map-piece-key > span {
+  flex-shrink: 0;
 }
 @media (min-width: 761px) {
   .match-nav {
@@ -841,9 +858,6 @@ body:has(.match-app) .status {
     gap: 0.18rem;
     font-size: 0.92rem;
   }
-  .board-surface .service-mark {
-    font-size: 0.74rem;
-  }
   .board-surface .clearing-list .clearing {
     width: auto;
   }
@@ -979,13 +993,6 @@ body:has(.match-app) .masthead a {
   color: var(--suit);
   margin-left: auto;
 }
-.hq-mark,
-.slot-count {
-  color: var(--quiet);
-  font:
-    500 0.75rem/1 ui-monospace,
-    monospace;
-}
 .clearing small {
   display: inline-flex;
   align-items: center;
@@ -1005,11 +1012,6 @@ body:has(.match-app) .masthead a {
 .piece-mark b {
   font-family: ui-monospace, monospace;
   text-align: right;
-}
-.service-mark {
-  padding: 2px 4px;
-  font-family: ui-monospace, monospace;
-  letter-spacing: 0;
 }
 .job-status {
   color: var(--quiet);
@@ -1405,8 +1407,9 @@ body:has(.match-app) .masthead {
   gap: 2px;
   font-size: 0.76rem;
   background: #343b35;
-  border-radius: 3px;
-  padding: 0 3px;
+  border: 1px solid currentColor;
+  border-radius: 1rem;
+  padding: 0 4px;
 }
 .clearing-inspector .inspector-selection {
   color: var(--suit, currentColor);

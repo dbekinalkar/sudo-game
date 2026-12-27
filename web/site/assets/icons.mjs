@@ -55,6 +55,7 @@ export const factionClass = ({ seat, faction }) =>
   factionIcons[faction] ? "faction-" + factionTone(faction) : "seat-" + seat;
 
 export const extraTokenIcons = {
+  "Microsoft HQ token": "HQ",
   Gateway: "GW",
   Exchange: "EX",
   "Face-down Payload": "?",

@@ -504,6 +504,9 @@ void write_board(std::ostream &out, const PlayerView &view) {
   for (const auto &node : map.nodes) {
     const auto index = node_index(node.id);
     const auto &state = view.board[index];
+    const bool headquarters = view.standard && view.standard->microsoft &&
+                              !view.standard->headquarters_destroyed &&
+                              view.standard->microsoft->headquarters == node.id;
     if (index)
       out << ',';
     json_text(out << "{\"id\":", node.name);
@@ -513,12 +516,7 @@ void write_board(std::ostream &out, const PlayerView &view) {
         << ",\"adopted\":"
         << (view.gnu && view.gnu->adopted[index] ? "true" : "false")
         << ",\"bricked\":" << (view.bricked_nodes[index] ? "true" : "false")
-        << ",\"headquarters\":"
-        << (view.standard && view.standard->microsoft &&
-                    !view.standard->headquarters_destroyed &&
-                    view.standard->microsoft->headquarters == node.id
-                ? "true"
-                : "false")
+        << ",\"headquarters\":" << (headquarters ? "true" : "false")
         << ",\"ruler\":"
         << (view.rulers[index] ? number(*view.rulers[index]) : 0)
         << ",\"processes\":[";
@@ -547,6 +545,8 @@ void write_board(std::ostream &out, const PlayerView &view) {
       json_text(out << ",\"faction\":", faction_name(faction)) << '}';
       first_token = false;
     };
+    if (headquarters)
+      token("Microsoft HQ token", Faction::microsoft);
     if (view.aws && view.aws->gateways[index])
       token("Gateway", Faction::aws);
     if (view.att && view.att->exchanges[index])

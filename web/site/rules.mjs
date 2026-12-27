@@ -115,7 +115,7 @@ export const rules = {
   "Deployment Server":
     "Roll Out places one process here. Building more Deployment Servers also increases Microsoft’s Sync draw.",
   "Microsoft HQ":
-    "Microsoft’s starting corner and the destination for System Restore. Other factions can move into HQ but cannot place pieces there.",
+    "This token anchors the license network and receives processes from System Restore. Other factions can move into its clearing. Microsoft alone can place pieces there.",
   Mainframe:
     "Lets IBM recruit and provides a compilation piece. Its system operator determines its queue abilities.",
   Distribution: "Provides GNU a recruitment site and a compilation piece.",

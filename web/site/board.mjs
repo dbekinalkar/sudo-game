@@ -225,52 +225,7 @@ function linkKind(edge, layout) {
     : (layout.special[[edge.from, edge.to].sort().join("-")] ?? edge.kind);
 }
 
-function clearing(view, node, selected, option, state, pending, pick, coords) {
-  const capture = view.response?.node === node.id;
-  const legal = Boolean(option);
-  const slots = node.slots.filter(Boolean).length;
-  const pieces = node.processes.flatMap((count, index) =>
-    count
-      ? [
-          h(
-            "span",
-            {
-              class: "piece-mark " + factionClass(view.players[index]),
-              title: `${view.players[index].faction} · ${count} processes`,
-            },
-            h(
-              "span",
-              { "aria-hidden": "true" },
-              mark(index + 1, view.players[index].faction),
-            ),
-            h("b", {}, count),
-          ),
-        ]
-      : [],
-  );
-  const services = node.slots.filter(Boolean).map((slot) =>
-    h(
-      "span",
-      {
-        class:
-          "service-mark " +
-          (slot.owner ? factionClass(view.players[slot.owner - 1]) : ""),
-        title: slot.name,
-      },
-      serviceIcons[slot.name] ?? "▣",
-    ),
-  );
-  for (const player of view.players.filter((player) => player.pawn === node.id))
-    pieces.push(
-      h(
-        "span",
-        {
-          class: "piece-mark " + factionClass(player),
-          title: player.faction + " · " + player.profile,
-        },
-        `${mark(player.seat, player.faction)}W`,
-      ),
-    );
+function clearingTokens(node) {
   const tokens = Object.entries(tokenIcons).flatMap(
     ([key, { glyph, name, faction }]) => {
       const count =
@@ -299,8 +254,85 @@ function clearing(view, node, selected, option, state, pending, pick, coords) {
         glyph: extraTokenIcons[name] ?? factionIcon(1, faction).glyph,
       });
   }
-  const tokenLabel = ({ count, name }) =>
-    `${count} ${name}${count === 1 ? "" : "s"}`;
+  return tokens;
+}
+
+const tokenLabel = ({ count, name }) =>
+  count === 1 ? "1 " + name : count + " " + name + "s";
+
+function tokenMark(token) {
+  return h(
+    "span",
+    { class: "token-mark faction-" + token.faction, title: tokenLabel(token) },
+    token.glyph,
+    token.count > 1 ? h("b", {}, token.count) : null,
+  );
+}
+
+function clearing(view, node, selected, option, state, pending, pick, coords) {
+  const capture = view.response?.node === node.id;
+  const legal = Boolean(option);
+  const tokens = clearingTokens(node);
+  const occupiedSlots = node.slots.filter(Boolean);
+  const description = [
+    node.id + " " + node.suit,
+    node.ruler ? "ruled by seat " + node.ruler : "unruled",
+    legal
+      ? "legal target"
+      : state === "unavailable"
+        ? "unavailable as a target"
+        : null,
+    `${occupiedSlots.length} of ${node.slots.length} expansion slots occupied`,
+    ...occupiedSlots.map(({ name }) => name),
+    tokens.length
+      ? "Tokens include " + tokens.map(tokenLabel).join(", ")
+      : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const pieces = node.processes.flatMap((count, index) =>
+    count
+      ? [
+          h(
+            "span",
+            {
+              class: "piece-mark " + factionClass(view.players[index]),
+              title: `${view.players[index].faction} · ${count} processes`,
+            },
+            h(
+              "span",
+              { "aria-hidden": "true" },
+              mark(index + 1, view.players[index].faction),
+            ),
+            h("b", {}, count),
+          ),
+        ]
+      : [],
+  );
+  const expansionSlots = node.slots.map((slot, index) =>
+    h(
+      "span",
+      {
+        class: slot
+          ? "expansion-slot occupied-slot " +
+            (slot.owner ? factionClass(view.players[slot.owner - 1]) : "")
+          : "expansion-slot",
+        title: `Expansion slot ${index + 1} · ${slot?.name ?? "Open"}`,
+      },
+      slot ? (serviceIcons[slot.name] ?? "▣") : null,
+    ),
+  );
+  for (const player of view.players.filter((player) => player.pawn === node.id))
+    pieces.push(
+      h(
+        "span",
+        {
+          class: "piece-mark " + factionClass(player),
+          title: player.faction + " · " + player.profile,
+        },
+        `${mark(player.seat, player.faction)}W`,
+      ),
+    );
   const control = h(
     "button",
     {
@@ -311,7 +343,7 @@ function clearing(view, node, selected, option, state, pending, pick, coords) {
       "data-choice-state": state,
       "data-choice-available": state === "selected" && legal,
       "aria-pressed": String(selected === node.id || state === "selected"),
-      "aria-label": `${node.id} ${node.suit}, ${node.ruler ? "ruled by seat " + node.ruler : "unruled"}${legal ? ", legal target" : state === "unavailable" ? ", unavailable as a target" : ""}${tokens.map((token) => ", " + tokenLabel(token)).join("")}`,
+      "aria-label": description,
       onclick: () => pick(node.id),
     },
     h(
@@ -323,9 +355,6 @@ function clearing(view, node, selected, option, state, pending, pick, coords) {
         { class: "clearing-suit", title: node.suit },
         suitIcons[node.suit] ?? "◇",
       ),
-      node.headquarters
-        ? h("span", { class: "hq-mark", title: "Microsoft HQ" }, "HQ")
-        : null,
     ),
     h("span", { class: "piece-row" }, pieces),
     h(
@@ -341,31 +370,14 @@ function clearing(view, node, selected, option, state, pending, pick, coords) {
             mark(node.ruler, view.players[node.ruler - 1].faction),
           )
         : null,
-      h(
-        "span",
-        { class: "slot-count", title: "Service slots" },
-        `${slots}/${node.slots.length}`,
-      ),
+      h("span", { class: "expansion-slots" }, expansionSlots),
       node.landmarks.length
         ? h("span", { title: node.landmarks.join(", ") }, " · ✦")
         : null,
     ),
-    h(
-      "span",
-      { class: "service-row" },
-      services,
-      tokens.map((token) =>
-        h(
-          "span",
-          {
-            class: "token-mark faction-" + token.faction,
-            title: tokenLabel(token),
-          },
-          token.glyph,
-          h("b", {}, token.count),
-        ),
-      ),
-    ),
+    tokens.length
+      ? h("span", { class: "token-row" }, tokens.map(tokenMark))
+      : null,
   );
   return h(
     "div",
@@ -572,6 +584,18 @@ export function mapPanel(view, selected, options, mode, callbacks) {
               {},
               "Solid route · dashed closed · dotted backbone · teal bridge · banded barrier",
             ),
+            h(
+              "p",
+              { class: "map-piece-key" },
+              h("span", { class: "expansion-slot", "aria-hidden": "true" }),
+              " Squares show expansion slots for buildings and hosts.",
+            ),
+            h(
+              "p",
+              { class: "map-piece-key" },
+              h("span", { class: "token-mark", "aria-hidden": "true" }, "HQ"),
+              " Rounded markers show tokens beside the expansion slots.",
+            ),
             view.regions.length
               ? h(
                   "ul",
@@ -590,6 +614,7 @@ export function mapPanel(view, selected, options, mode, callbacks) {
 }
 
 function clearingInspector(view, node) {
+  const tokens = clearingTokens(node);
   const layout = landscapes[view.map.toLowerCase()];
   return h(
     "div",
@@ -621,13 +646,6 @@ function clearingInspector(view, node) {
           : [],
       ),
     ),
-    node.headquarters
-      ? h("p", {}, "Microsoft HQ · anchors the license network.")
-      : null,
-    node.licenses ? h("p", {}, `${node.licenses} license tokens`) : null,
-    node.adopted
-      ? h("p", { class: "faction-gnu" }, "GNU Adoption token")
-      : null,
     ...view.players
       .filter((player) => player.pawn === node.id)
       .map((player) =>
@@ -637,14 +655,24 @@ function clearingInspector(view, node) {
           player.faction + " · " + player.profile,
         ),
       ),
-    ...(node.tokens ?? []).map(({ name, faction }) =>
-      h(
-        "p",
-        { class: "faction-" + factionTone(faction) },
-        (extraTokenIcons[name] ?? "◇") + " " + name,
-      ),
-    ),
-    h("h3", {}, "Service slots"),
+    tokens.length ? h("h3", {}, "Tokens and markers") : null,
+    tokens.length
+      ? h(
+          "ul",
+          { class: "compact-list" },
+          tokens.map((token) =>
+            h(
+              "li",
+              { class: "faction-" + token.faction },
+              tokenLabel(token),
+              token.name === "Microsoft HQ token"
+                ? " · " + rules["Microsoft HQ"]
+                : null,
+            ),
+          ),
+        )
+      : null,
+    h("h3", {}, "Expansion slots"),
     h(
       "ul",
       { class: "compact-list" },

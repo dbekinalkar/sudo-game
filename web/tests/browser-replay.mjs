@@ -436,18 +436,13 @@ async function guidedSamples(name, seed, roster, custom = null) {
           )
             continue;
           const clearing = page.locator(`[data-node="${node.id}"]`);
-          assert.equal(
-            await clearing.locator(".token-mark.faction-microsoft").count(),
-            Number(node.licenses > 0),
-          );
+          const licenses = clearing.getByTitle(/^[0-9]+ License tokens?$/);
+          assert.equal(await licenses.count(), Number(node.licenses > 0));
           if (node.licenses)
             assert.equal(
-              Number(
-                await clearing
-                  .locator(".token-mark.faction-microsoft b")
-                  .innerText(),
-              ),
-              node.licenses,
+              await licenses.getAttribute("title"),
+              node.licenses +
+                (node.licenses === 1 ? " License token" : " License tokens"),
             );
           assert.equal(
             await clearing.getByTitle("1 Adoption token").count(),
@@ -995,6 +990,7 @@ async function denseMaps() {
             processes: [31, 19, 12, 23],
             ruler: 3,
             headquarters: true,
+            tokens: [{ name: "Microsoft HQ token", faction: "Microsoft" }],
             slots: [
               { name: "Mainframe", owner: 2 },
               { name: "Deployment Server", owner: 1 },
@@ -1085,7 +1081,13 @@ async function denseMaps() {
       if (map === "campus" && count === 4) {
         const crowded = page.locator('[data-node="B4"]');
         assert.equal(await crowded.locator(".piece-mark").count(), 4);
-        assert.equal(await crowded.locator(".service-mark").count(), 3);
+        assert.equal(await crowded.locator(".occupied-slot").count(), 3);
+        assert(
+          await crowded
+            .locator(".token-row")
+            .getByTitle("1 Microsoft HQ token")
+            .isVisible(),
+        );
         assert(await crowded.getByTitle("Compute Hub").isVisible());
       }
       if (map === "outage")
@@ -1180,6 +1182,65 @@ async function matchInformation() {
     const owner = await attach(context, 1);
     const before = call("view", 1);
     const graph = owner.locator(".network-map");
+    const hq = before.nodes.find(({ headquarters }) => headquarters);
+    assert.deepEqual(hq.tokens, [
+      { name: "Microsoft HQ token", faction: "Microsoft" },
+    ]);
+    const hqNode = graph.locator(`[data-node="${hq.id}"]`);
+    assert.equal(
+      await hqNode.locator(".occupied-slot").count(),
+      hq.slots.filter(Boolean).length,
+    );
+    assert.equal(
+      await hqNode.locator(".expansion-slot").count(),
+      hq.slots.length,
+    );
+    assert(
+      await hqNode
+        .locator(".token-row")
+        .getByTitle("1 Microsoft HQ token")
+        .isVisible(),
+    );
+    const slot = hqNode.locator(".occupied-slot");
+    const marker = hqNode.getByTitle("1 Microsoft HQ token");
+    assert.equal(
+      await slot.evaluate((node) => getComputedStyle(node).borderRadius),
+      "0px",
+    );
+    assert.notEqual(
+      await marker.evaluate((node) => getComputedStyle(node).borderRadius),
+      "0px",
+    );
+    const openSlot = graph
+      .locator(".expansion-slot:not(.occupied-slot)")
+      .first();
+    assert(await openSlot.isVisible());
+    assert.equal(await openSlot.textContent(), "");
+    assert.match(
+      await hqNode.getAttribute("aria-label"),
+      /1 of 1 expansion slots occupied.*Tokens include 1 Microsoft HQ token/,
+    );
+    await owner
+      .getByRole("button", { name: "Info: Clearing " + hq.id })
+      .press("Enter");
+    const info = owner.locator(":popover-open");
+    assert(
+      await info.getByRole("heading", { name: "Expansion slots" }).isVisible(),
+    );
+    assert(
+      await info
+        .getByRole("heading", { name: "Tokens and markers" })
+        .isVisible(),
+    );
+    await owner.keyboard.press("Escape");
+    await owner.getByRole("button", { name: "Show node list" }).click();
+    assert(
+      await owner
+        .locator(".clearing-list .token-row")
+        .getByTitle("1 Microsoft HQ token")
+        .isVisible(),
+    );
+    await owner.getByRole("button", { name: "Show map", exact: true }).click();
     assert.equal(await owner.locator(".dock-detail").count(), 0);
     await graph.locator('[data-node="A2"]').click();
     assert.equal(

@@ -24,7 +24,8 @@ For local development put those values in the ignored `web/.dev.vars` file. Use 
 
 ## Link and recover seats
 
-- Create or join a room as a guest, then choose **Account → Link Discord**. During a match, **Account** is in **Help**. Linking attaches Discord to the guest's existing room membership identity, including seats claimed before the upgrade.
+- Choose **Account → Sign in with Discord** from the home page or a room. On first use, Discord links to the current guest profile if it has no Discord account, or creates a new profile if needed. During a match, **Account** is in **Help**.
+- A Discord account that has signed in before opens its existing profile. If you were using a different guest profile in that browser, sign out to return to it.
 - On another device, open the same invite and choose **Account → Sign in with Discord**. Active rooms retain the seven-day expiry. Invite discovery across devices is outside this flow.
 - **Sign out** revokes only the current account session. The browser can still use its existing guest cookie if present. Account sessions expire 30 days after issuance.
 - **Unlink Discord** revokes all account sessions and returns the current browser to the linked guest identity. If that browser already has a different guest identity, unlink from the original guest browser or a fresh browser. Existing guest cookies remain valid until their normal expiry.

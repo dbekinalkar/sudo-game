@@ -126,7 +126,7 @@ async function begin(context, mode, returnTo = room) {
   return (await response.json()).authorize;
 }
 
-async function finish(context, authorization, id, outcome) {
+async function finish(context, authorization, id, outcome, returnTo = room) {
   const redirect = authorize(authorization, id);
   const response = await api(
     context,
@@ -135,7 +135,7 @@ async function finish(context, authorization, id, outcome) {
     { headers: { "Sec-Fetch-Site": "cross-site" } },
   );
   assert.equal(response.status(), 303);
-  assert.equal(response.headers().location, `${room}?discord=${outcome}`);
+  assert.equal(response.headers().location, `${returnTo}?discord=${outcome}`);
   return response;
 }
 
@@ -159,13 +159,14 @@ try {
   const rival = await browser.newContext();
   const recovery = await browser.newContext();
   const unrelated = await browser.newContext();
+  const firstTime = await browser.newContext();
   const page = await guest.newPage();
   page.on("pageerror", (error) => console.error(error.message));
   page.on("response", async (response) => {
     if (response.status() >= 500) console.error(await response.text());
   });
   await page.goto(origin);
-  await page.getByRole("button", { name: "Create guest room" }).click();
+  await page.getByRole("button", { name: "Create room" }).click();
   await page
     .waitForURL("**/rooms/*", { timeout: 5000 })
     .catch(async (error) => {
@@ -243,11 +244,19 @@ try {
   );
   assert.equal(exchanges, 0);
   await finish(
-    recovery,
-    await begin(recovery, "signin"),
+    firstTime,
+    await begin(firstTime, "signin", "/"),
     unknownId,
-    "unlinked",
+    "signed-in",
+    "/",
   );
+  const firstStatus = await (await api(firstTime, "/api/v1/auth")).json();
+  assert.equal(firstStatus.signedIn, true);
+  assert.equal(firstStatus.guest, false);
+  assert.equal((await api(firstTime, `${roomApi}/view`)).status(), 403);
+  const firstRoom = await api(firstTime, "/api/v1/rooms", {});
+  assert.equal(firstRoom.status(), 201);
+  assert.equal((await firstRoom.json()).host, true);
 
   await page.reload();
   await page.getByRole("tab", { name: "Help" }).click();
@@ -261,7 +270,7 @@ try {
       headers: { location: authorize(route.request().url(), accountId).href },
     }),
   );
-  await page.getByRole("button", { name: "Link Discord" }).click();
+  await page.getByRole("button", { name: "Sign in with Discord" }).click();
   await page
     .getByRole("status")
     .filter({ hasText: "Discord linked. Your seat stays yours." })
@@ -275,6 +284,10 @@ try {
 
   const duplicate = await begin(rival, "link");
   await finish(rival, duplicate, accountId, "conflict");
+  assert.equal((await view(rival)).seat, 2);
+  await finish(rival, await begin(rival, "signin"), accountId, "signed-in");
+  assert.deepEqual(await view(rival), privateView);
+  assert.equal((await api(rival, "/api/v1/auth/signout", {})).status(), 204);
   assert.equal((await view(rival)).seat, 2);
   const state = await begin(recovery, "signin");
   const redirect = authorize(state, accountId);
@@ -315,11 +328,11 @@ try {
     unrelated,
     await begin(unrelated, "signin"),
     accountId,
-    "unlinked",
+    "signed-in",
   );
   assert.equal((await api(unrelated, `${roomApi}/view`)).status(), 403);
   console.log(
-    "Discord link, recovery, restart, cancellation, replay, conflict, sign-out, and unlink checks passed.",
+    "Direct Discord sign-in, automatic guest linking, recovery, restart, cancellation, replay, conflict, sign-out, and unlink checks passed.",
   );
 } finally {
   await browser?.close();

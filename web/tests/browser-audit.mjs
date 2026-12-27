@@ -480,8 +480,8 @@ try {
   await host.goto(base);
   await activate(
     host,
-    host.getByRole("button", { name: "Create guest room" }),
-    "Create guest room",
+    host.getByRole("button", { name: "Create room" }),
+    "Create room",
   );
   await host.waitForURL("**/rooms/*");
   url = host.url();

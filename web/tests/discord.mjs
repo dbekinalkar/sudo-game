@@ -25,7 +25,10 @@ const codes = new Map();
 let worker, browser, origin, room, privateView;
 let exchanges = 0;
 
-async function start(port, discordOnly = false) {
+async function start(
+  port,
+  { discordOnly = false, allowlist = "", localGuestHosts = false } = {},
+) {
   const wasm = (await readdir(directory)).find((file) =>
     file.endsWith(".wasm"),
   );
@@ -65,6 +68,8 @@ async function start(port, discordOnly = false) {
         DISCORD_CLIENT_SECRET: "test-credential",
         DISCORD_REDIRECT_URI: origin + callback,
         STAGING_DISCORD_ONLY: String(discordOnly),
+        STAGING_DISCORD_IDS: allowlist,
+        LOCAL_GUEST_HOSTS: String(localGuestHosts),
       },
       async outboundService(request) {
         const url = new URL(request.url);
@@ -155,7 +160,7 @@ try {
   const { port } = server.address();
   await new Promise((done) => server.close(done));
   origin = `http://127.0.0.1:${port}`;
-  worker = await start(port);
+  worker = await start(port, { localGuestHosts: true });
   await worker.ready;
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH,
@@ -384,6 +389,18 @@ try {
   await worker.dispose();
   worker = await start(port);
   await worker.ready;
+  assert.equal((await api(rival, "/api/v1/rooms", {})).status(), 401);
+  assert.equal((await api(unrelated, "/api/v1/rooms", {})).status(), 401);
+  const guestHome = await unrelated.newPage();
+  await guestHome.goto(origin);
+  await guestHome
+    .getByRole("heading", { name: "Take control of the network" })
+    .waitFor();
+  assert.equal(
+    await guestHome.getByRole("button", { name: "Create room" }).count(),
+    0,
+  );
+  await guestHome.close();
   assert.deepEqual(await view(recovery), privateView);
   assert.equal((await api(recovery, "/api/v1/auth/signout", {})).status(), 204);
   assert.equal((await api(recovery, `${roomApi}/view`)).status(), 403);
@@ -395,8 +412,23 @@ try {
   );
   assert.deepEqual(await view(recovery), privateView);
   await worker.dispose();
-  worker = await start(port, true);
+  worker = await start(port, { discordOnly: true });
   await worker.ready;
+  assert.equal((await api(recovery, `${roomApi}/view`)).status(), 403);
+  await worker.dispose();
+  worker = await start(port, { discordOnly: true, allowlist: accountId });
+  await worker.ready;
+  assert.equal((await api(firstTime, "/api/v1/rooms", {})).status(), 403);
+  assert.equal((await api(firstTime, "/api/v1/rooms")).status(), 403);
+  await finish(
+    unrelated,
+    await begin(unrelated, "signin"),
+    unknownId,
+    "not-allowed",
+  );
+  assert(
+    !(await unrelated.cookies()).some(({ name }) => name === "sudo_account"),
+  );
   assert.equal((await api(rival, `${roomApi}/lobby`)).status(), 401);
   assert.equal(
     (await api(rival, `${roomApi}/join`, { seat: 2 })).status(),
@@ -425,8 +457,9 @@ try {
     "signed-in",
   );
   assert.deepEqual(await view(recovery), privateView);
+  assert.equal((await api(recovery, "/api/v1/rooms", {})).status(), 201);
   console.log(
-    "Discord profiles, seat labels, session recovery, sign-out, and the staging guard passed.",
+    "Discord profiles, seat labels, guest invite-only access, and staging allowlist checks passed.",
   );
 } finally {
   await browser?.close();

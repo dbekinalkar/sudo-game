@@ -130,7 +130,7 @@ function roomIndex() {
   );
 }
 
-export function renderDesk(app, path, account, message) {
+export function renderDesk(app, path, account, message, signIn) {
   app.className = "desk";
   if (path === "/lobbies") {
     app.append(
@@ -162,10 +162,14 @@ export function renderDesk(app, path, account, message) {
             { class: "desk-muted" },
             account?.signedIn
               ? "Resume a match or set up your next one"
-              : "Active rooms for this browser",
+              : "Active rooms for this browser. Guests can join by invite.",
           ),
         ),
-        createRoom(message),
+        account?.canCreateRoom
+          ? createRoom(message)
+          : account?.discord
+            ? signIn()
+            : null,
       ),
       h(
         "div",
@@ -200,7 +204,11 @@ export function renderDesk(app, path, account, message) {
         h(
           "div",
           { class: "desk-actions" },
-          createRoom(message),
+          account?.canCreateRoom
+            ? createRoom(message)
+            : account?.discord
+              ? signIn()
+              : null,
           h("a", { href: "#join-invite" }, "Join by invite"),
         ),
       ),

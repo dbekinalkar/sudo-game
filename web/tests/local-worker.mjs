@@ -28,6 +28,8 @@ async function startWorker(persist, variables = []) {
       "staging",
       "--var",
       "STAGING_DISCORD_ONLY:false",
+      "--var",
+      "LOCAL_GUEST_HOSTS:true",
       "--ip",
       "127.0.0.1",
       "--port",

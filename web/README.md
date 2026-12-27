@@ -33,7 +33,7 @@ Open a separate shell with your current Node.js on the path. From `web/`, run th
 npx --yes wrangler@4.177.0 dev --ip 127.0.0.1 --port 8787
 ```
 
-Open [SUDO](http://127.0.0.1:8787) and create a guest room. Set the player count, map, deck, setup mode, and factions before sharing the invite. Each player should open it in a separate browser profile or browser context, claim a seat, and mark ready. The host starts once all seats are ready.
+Open [SUDO](http://127.0.0.1:8787), sign in with a configured Discord app, and create a room. Guests can join with an invite. Set the player count, map, deck, setup mode, and factions before sharing the invite. Each player should open it in a separate browser profile or browser context, claim a seat, and mark ready. The host starts once all seats are ready.
 
 Refresh or reopen the invite in the same browser profile to resume your seat. Seats stay claimed for the life of the room. Tabs in the same profile share a seat and a stale tab must resync before acting. Room membership expires seven days after creation. Keep the host browser's guest session to start an existing lobby.
 

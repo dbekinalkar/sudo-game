@@ -28,6 +28,26 @@ export function randomId() {
   return crypto.randomUUID().replaceAll("-", "");
 }
 
+export function stagingAllows(env, discordId) {
+  if (env.STAGING_DISCORD_ONLY !== "true") return true;
+  return Boolean(
+    discordId &&
+    typeof env.STAGING_DISCORD_IDS === "string" &&
+    env.STAGING_DISCORD_IDS.split(/[\s,]+/).includes(discordId),
+  );
+}
+
+export function canCreateRoom(env, url, subject) {
+  // Local integration fixtures exercise guest play without live Discord credentials.
+  return Boolean(
+    subject ||
+    (env.LOCAL_GUEST_HOSTS === "true" &&
+      env.STAGING_DISCORD_ONLY !== "true" &&
+      url.protocol === "http:" &&
+      ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)),
+  );
+}
+
 function secretToken() {
   return randomId() + randomId();
 }
@@ -127,10 +147,13 @@ export async function accountRequest(request, env, url, body) {
       profile ||
       (config && guest && (await accounts.linked(discordProvider, guest))),
     );
+    const stagingAllowed = stagingAllows(env, profile?.id);
     return Response.json(
       {
         discord: Boolean(config),
         signedIn: Boolean(subject),
+        canCreateRoom: stagingAllowed && canCreateRoom(env, url, subject),
+        stagingAllowed,
         discordId: profile?.id ?? null,
         discordUsername: profile?.username ?? null,
         discordAvatar: profile?.avatar
@@ -169,6 +192,8 @@ export async function accountRequest(request, env, url, body) {
     } catch {
       return result(url, "failed", attempt.returnTo);
     }
+    if (!stagingAllows(env, profile.id))
+      return result(url, "not-allowed", attempt.returnTo);
     const token = secretToken();
     const outcome = await accounts.complete(
       discordProvider,
@@ -203,6 +228,11 @@ export async function accountRequest(request, env, url, body) {
     return failure("Invalid Discord sign-in request.", 400);
   if (subject) {
     if (!staging) return failure("Sign out of Discord before continuing.", 409);
+    if (!stagingAllows(env, await accounts.linked(discordProvider, subject)))
+      return failure(
+        "This Discord account is not on the staging allowlist.",
+        403,
+      );
     headers.append("Set-Cookie", browserStageHint(url, accountLifetime / 1000));
     return Response.json({ resume: true }, { headers });
   }

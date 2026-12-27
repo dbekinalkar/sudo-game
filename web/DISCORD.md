@@ -20,7 +20,20 @@ npx --no-install wrangler secret put DISCORD_CLIENT_SECRET --env staging
 npx --no-install wrangler secret put DISCORD_REDIRECT_URI --env staging
 ```
 
-For local development put those values in the ignored `web/.dev.vars` file. Use the same local origin for the callback, the browser, and Wrangler. The `Accounts` Durable Object is added by migration `v2` in each environment. The public environment supports guests even while Discord is unconfigured. Staging requires a Discord sign-in to open a room. The browser flow requests the `identify` scope and uses a server-side code exchange with PKCE and one-time state. [Discord OAuth2](https://docs.discord.com/developers/topics/oauth2)
+For local development put those values in the ignored `web/.dev.vars` file. Use the same local origin for the callback, the browser, and Wrangler. The `Accounts` Durable Object is added by migration `v2` in each environment. The public environment accepts guest invites. Creating public rooms requires Discord OAuth configuration. Staging requires a Discord sign-in to open a room. The browser flow requests the `identify` scope and uses a server-side code exchange with PKCE and one-time state. [Discord OAuth2](https://docs.discord.com/developers/topics/oauth2)
+
+## Approve staging testers
+
+1. In Discord, turn on **User Settings → Advanced → Developer Mode**. Right-click each tester's profile and choose **Copy User ID**. Include your own ID. Use user IDs, which are numeric, rather than names or the OAuth Application ID.
+2. From `web/`, run the command below and enter the complete comma-separated list at the prompt.
+
+```sh
+npx --no-install wrangler secret put STAGING_DISCORD_IDS --env staging
+```
+
+3. Deploy staging if the allowlist build is still pending. Sign in on staging as an approved tester and verify that an account outside the list cannot open a room. Rerun the same command with the full updated list to add or remove testers. Removal takes effect for active sessions on the next room request.
+
+Staging requires this secret. An empty list blocks room access. The public environment ignores the staging allowlist. [Discord OAuth setup](#enable-sign-in)
 
 ## Link and recover seats
 

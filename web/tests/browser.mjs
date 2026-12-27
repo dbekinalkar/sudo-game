@@ -102,26 +102,38 @@ try {
   assert((await host.locator(".match-app [aria-live]").textContent()).trim());
   await host.locator('.match-shell[data-revision="4"]').waitFor();
   const start = await current(host);
-  const actor = clients[start.active - 1];
+  const actor = clients[(start.response?.responder ?? start.active) - 1];
   await actor.bringToFront();
-  const end = actor.locator('[data-open-action="end"]:enabled');
   await actor
     .locator(`.match-shell[data-revision="${start.revision}"]`)
     .waitFor();
-  await end.waitFor();
-  const endResponse = actor.waitForResponse((response) =>
+  const legal = actor.locator("[data-open-action]:enabled");
+  await legal.first().waitFor();
+  const end = actor.locator('[data-open-action="end"]:enabled');
+  const control = (await end.count()) ? end : legal.first();
+  const action = await control.getAttribute("data-open-action");
+  const submitted = actor.waitForResponse((response) =>
     response.url().endsWith("/action"),
   );
-  const confirmEnd = actor.locator("[data-submit-choice]:enabled");
-  const next = Promise.race([
-    endResponse.then(() => "sent"),
-    confirmEnd.waitFor().then(() => "confirm"),
-  ]);
+  const confirmAction = actor.locator("[data-submit-choice]:enabled");
+  const nextOption = actor.locator("[data-next-option]:enabled").first();
+  const followup = confirmAction.or(nextOption).first();
   try {
-    await submitChoice(end);
-    if ((await next) === "confirm") await submitChoice(confirmEnd);
-    const ended = await endResponse;
-    assert(ended.ok(), await ended.text());
+    await submitChoice(control);
+    for (let step = 0; step < 16; step++) {
+      const next = await Promise.race([
+        submitted.then(() => "sent"),
+        followup.waitFor().then(() => "pick"),
+      ]);
+      if (next === "sent") break;
+      if (await confirmAction.count()) {
+        await submitChoice(confirmAction);
+        break;
+      }
+      await submitChoice(nextOption);
+    }
+    const response = await submitted;
+    assert(response.ok(), await response.text());
   } catch (error) {
     const screen = await actor.evaluate(() => ({
       status: document.querySelector("#status").textContent,
@@ -130,7 +142,7 @@ try {
       draft: Boolean(document.querySelector(".decision-grid")),
     }));
     throw new Error(
-      "Could not finish the first phase. " + JSON.stringify(screen),
+      "Could not play " + action + ". " + JSON.stringify(screen),
       { cause: error },
     );
   }

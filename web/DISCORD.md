@@ -10,7 +10,9 @@ Create a Discord application in the [Discord Developer Portal](https://discord.c
 | Production | `https://sudo-web.dbekinalkar.workers.dev/api/v1/auth/discord/callback` |
 | Local development | `http://127.0.0.1:8787/api/v1/auth/discord/callback` |
 
-To configure an already deployed staging Worker, run these commands from `web/`. Paste the Application ID, OAuth2 Client Secret, and registered URL into their respective prompts. Repeat for production with the production values and omit `--env staging`.
+Deploy the tested Discord build to staging before adding secrets. If a staging rollback left an older version active, publish the intended build from the [release runbook](RELEASE.md). Wrangler's `secret put` deploys a new version and requires the latest version to be active. [Cloudflare secret commands](https://developers.cloudflare.com/workers/configuration/secrets/#adding-secrets-to-your-project)
+
+From `web/`, paste the Application ID, OAuth2 Client Secret, and registered URL into their respective prompts. Repeat for production after the staging verification, using the production values and omitting `--env staging`.
 
 ```sh
 npx --no-install wrangler secret put DISCORD_CLIENT_ID --env staging

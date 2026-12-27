@@ -3,12 +3,84 @@
   "main": "./worker/index.mjs",
   "compatibility_date": "2026-12-24",
   "durable_objects": {
-    "bindings": [{ "name": "ROOMS", "class_name": "Room" }],
+    "bindings": [
+      {
+        "name": "ROOMS",
+        "class_name": "Room",
+      },
+    ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["Room"],
+    },
+  ],
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api", "/api/*"],
+  },
+  "ratelimits": [
+    {
+      "name": "ROOM_CREATION_LIMIT",
+      "namespace_id": "73620",
+      "simple": {
+        "limit": 12,
+        "period": 60,
+      },
+    },
+    {
+      "name": "GUEST_REQUEST_LIMIT",
+      "namespace_id": "73621",
+      "simple": {
+        "limit": 300,
+        "period": 60,
+      },
+    },
+  ],
+  "preview_urls": false,
+  "env": {
+    "staging": {
+      "name": "sudo-web-staging",
+      "preview_urls": false,
+      "assets": {
+        "directory": "./dist",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api", "/api/*"],
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "ROOMS",
+            "class_name": "Room",
+          },
+        ],
+      },
+      "migrations": [
+        {
+          "tag": "v1",
+          "new_sqlite_classes": ["Room"],
+        },
+      ],
+      "ratelimits": [
+        {
+          "name": "ROOM_CREATION_LIMIT",
+          "namespace_id": "73630",
+          "simple": {
+            "limit": 12,
+            "period": 60,
+          },
+        },
+        {
+          "name": "GUEST_REQUEST_LIMIT",
+          "namespace_id": "73631",
+          "simple": {
+            "limit": 300,
+            "period": 60,
+          },
+        },
+      ],
+    },
   },
 }

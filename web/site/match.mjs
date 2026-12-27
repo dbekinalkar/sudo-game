@@ -791,7 +791,7 @@ export function createMatchScreen(root, submit, requestChoices) {
       ),
     );
   let tab = "Board",
-    mode = "graph",
+    mode = matchMedia("(max-width: 760px)").matches ? "list" : "graph",
     actions = [];
   let loadingActions = true;
   let sending = false,

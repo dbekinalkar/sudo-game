@@ -1,0 +1,87 @@
+name: Web build and guest checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy_staging:
+        description: Deploy this build to staging after the guest checks
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.73
+          no-cache: true
+      - run: emcmake cmake -S web -B web/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build web/build --parallel 2
+      - run: npm install --no-save --no-package-lock playwright-core@1.57.0 wrangler@4.177.0
+        working-directory: web
+      - run: npx playwright-core install --with-deps chromium
+        working-directory: web
+      - run: node web/tests/choices.mjs
+      - run: node web/tests/feedback.mjs
+      - run: node web/tests/capacity.mjs
+      - run: node web/tests/local-worker.mjs
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy_staging
+        with:
+          name: web-dist
+          path: web/dist/
+          retention-days: 7
+
+  staging:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_staging && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: staging
+    concurrency:
+      group: sudo-web-staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      - run: npm install --no-save --no-package-lock playwright-core@1.57.0 wrangler@4.177.0
+        working-directory: web
+      - run: npx playwright-core install --with-deps chromium
+        working-directory: web
+      - name: Deploy staging
+        working-directory: web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          SUDO_WEB_URL: ${{ vars.SUDO_WEB_URL }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$SUDO_WEB_URL"
+          npx --no-install wrangler deploy --env staging
+      - name: Verify staging guest play
+        env:
+          SUDO_WEB_URL: ${{ vars.SUDO_WEB_URL }}
+        run: |
+          set -euo pipefail
+          node web/tests/smoke.mjs "$SUDO_WEB_URL"
+          node web/tests/rooms.mjs "$SUDO_WEB_URL"
+          node web/tests/browser.mjs "$SUDO_WEB_URL"
+          SUDO_MOBILE=1 node web/tests/browser.mjs "$SUDO_WEB_URL"

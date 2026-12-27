@@ -109,6 +109,11 @@ function createMatch(engine, seed, config) {
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
+    const ttl = Number(env.ROOM_TTL_SECONDS);
+    this.lifetime =
+      Number.isSafeInteger(ttl) && ttl > 0
+        ? Math.min(ttl * 1000, roomLifetime)
+        : roomLifetime;
     this.sql = ctx.storage.sql;
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY, data TEXT NOT NULL)",
@@ -150,8 +155,10 @@ export class Room extends DurableObject {
   lobby(room, session) {
     return {
       revision: room.revision,
-      host: room.members[0]?.session === session,
-      seat: room.members.findIndex((member) => member?.session === session) + 1,
+      host: Boolean(session && room.members[0]?.session === session),
+      seat: session
+        ? room.members.findIndex((member) => member?.session === session) + 1
+        : 0,
       config: room.config,
       seats: Array.from({ length: room.config.players }, (_, index) => ({
         claimed: Boolean(room.members[index]),
@@ -181,7 +188,7 @@ export class Room extends DurableObject {
       room = {
         config: defaultConfig,
         members: [{ session, ready: false }],
-        expires: Date.now() + roomLifetime,
+        expires: Date.now() + this.lifetime,
         revision: 0,
         record: null,
         receipts: {},
@@ -192,9 +199,9 @@ export class Room extends DurableObject {
     }
     if (!room || Date.now() >= room.expires)
       return failure("This invite is missing or expired.", 404);
-    const index = room.members.findIndex(
-      (member) => member?.session === session,
-    );
+    const index = session
+      ? room.members.findIndex((member) => member?.session === session)
+      : -1;
     if (operation === "lobby") return response(this.lobby(room, session));
     if (operation === "join") {
       if (index >= 0) return response(this.lobby(room, session));

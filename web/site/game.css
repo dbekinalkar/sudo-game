@@ -201,7 +201,23 @@ dialog::backdrop {
 .action-form label {
   display: grid;
 }
+[data-settings] [hidden] {
+  display: none;
+}
 @media (max-width: 760px) {
+  [data-settings] :is(label, fieldset) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  [data-settings] select {
+    box-sizing: border-box;
+    max-inline-size: calc(100% - 0.4rem);
+  }
+  .match-app
+    :is(.match-tabs button, .action-footer button, .clearing, .region-target) {
+    min-block-size: 44px;
+  }
+
   .workspace {
     grid-template-columns: 1fr;
   }

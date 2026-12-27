@@ -17,7 +17,10 @@ const operations = {
 };
 
 function failure(error, status, headers = {}) {
-  return Response.json({ error }, { status, headers });
+  return Response.json(
+    { error },
+    { status, headers: { "Cache-Control": "no-store", ...headers } },
+  );
 }
 
 export default {
@@ -35,15 +38,30 @@ export default {
       /^\/api\/v1\/rooms\/([a-f0-9]{32})\/([a-z]+)$/,
     );
     const operation = create ? "create" : route?.[2];
-    const method = create ? "POST" : operations[operation];
+    const method = create
+      ? "POST"
+      : Object.hasOwn(operations, operation)
+        ? operations[operation]
+        : null;
     if (!method) return failure("Unknown API route", 404);
     if (request.method !== method)
       return failure(`Use ${method}`, 405, { Allow: method });
 
+    const origin = request.headers.get("Origin");
+    if ((method === "POST" || origin) && origin !== url.origin)
+      return failure("Origin mismatch.", 403);
+    if (request.headers.get("Sec-Fetch-Site") === "cross-site")
+      return failure("Cross-site API requests are blocked.", 403);
+
+    const client = request.headers.get("CF-Connecting-IP") ?? "local";
+    const limiter = create ? env.ROOM_CREATION_LIMIT : env.GUEST_REQUEST_LIMIT;
+    if (!(await limiter.limit({ key: client })).success)
+      return failure("Too many guest requests. Try again in a minute.", 429, {
+        "Retry-After": "60",
+      });
+
     let body = {};
     if (method === "POST") {
-      if (request.headers.get("Origin") !== url.origin)
-        return failure("Origin mismatch.", 403);
       if (!request.headers.get("Content-Type")?.startsWith("application/json"))
         return failure("Use application/json.", 415);
       const reader = request.body?.getReader();

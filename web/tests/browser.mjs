@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 
 const base = process.argv[2] ?? "http://127.0.0.1:8787";
+const mobile = process.env.SUDO_MOBILE === "1";
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
   args: ["--no-sandbox"],
@@ -10,33 +11,40 @@ try {
   const contexts = await Promise.all(
     Array.from({ length: 4 }, () =>
       browser.newContext({
-        viewport: { width: 1440, height: 850 },
+        viewport: mobile
+          ? { width: 390, height: 844 }
+          : { width: 1440, height: 850 },
+        isMobile: mobile,
+        hasTouch: mobile,
       }),
     ),
   );
+  const activate = (control) => (mobile ? control.tap() : control.click());
+  const submitChoice = (control) =>
+    mobile ? control.tap() : control.press("Enter");
   const [host, ...guests] = await Promise.all(
     contexts.map((context) => context.newPage()),
   );
   await host.goto(base);
-  await host.getByRole("button", { name: "Create guest room" }).click();
+  await activate(host.getByRole("button", { name: "Create guest room" }));
   await host.waitForURL("**/rooms/*");
   await host.locator("select[name=players]").selectOption("4");
-  await host.getByRole("button", { name: "Save settings" }).click();
+  await activate(host.getByRole("button", { name: "Save settings" }));
   await host.getByText("Seat 4 · Virus · Open").waitFor();
   const url = host.url();
   for (const [index, guest] of guests.entries()) {
     await guest.goto(url);
-    await guest
-      .getByRole("button", { name: `Claim seat ${index + 2}` })
-      .click();
+    await activate(
+      guest.getByRole("button", { name: `Claim seat ${index + 2}` }),
+    );
     await guest
       .locator("#identity")
       .getByText(`Seat ${index + 2}`)
       .waitFor();
   }
   for (const page of [host, ...guests])
-    await page.getByRole("button", { name: "Ready", exact: true }).click();
-  await host.getByRole("button", { name: "Start match" }).click();
+    await activate(page.getByRole("button", { name: "Ready", exact: true }));
+  await activate(host.getByRole("button", { name: "Start match" }));
   const clients = [host, ...guests];
   for (const page of clients)
     await page.getByRole("tab", { name: "Board", exact: true }).waitFor();
@@ -49,17 +57,22 @@ try {
     const index = views.findIndex((view) => view.commands.startsWith("setup-"));
     assert(index >= 0);
     const page = clients[index];
+    await page.bringToFront();
     const command = views[index].commands.split(" ")[0];
-    const action = page.locator(`[data-open-action="${command}"]`);
+    const action = page.locator(`[data-open-action="${command}"]:enabled`);
     await action.waitFor();
-    await action.focus();
+    if (!mobile) {
+      await page.keyboard.press("Tab");
+      await action.focus();
+      assert(await action.evaluate((node) => node.matches(":focus-visible")));
+    }
     const accepted =
       command === "setup-gnu"
         ? page.waitForResponse(
             (response) => response.url().endsWith("/action") && response.ok(),
           )
         : null;
-    await page.keyboard.press("Enter");
+    await submitChoice(action);
     if (command !== "setup-gnu") {
       const sizes = {
         "setup-microsoft": 4,
@@ -70,12 +83,12 @@ try {
       for (let step = 0; step < sizes[command]; step++) {
         const option = page.locator("[data-next-option]").first();
         await option.waitFor();
-        await option.press("Enter");
+        await submitChoice(option);
       }
       const response = page.waitForResponse((result) =>
         result.url().endsWith("/action"),
       );
-      await page.locator("[data-submit-choice]").press("Enter");
+      await submitChoice(page.locator("[data-submit-choice]"));
       const submitted = await response;
       assert(submitted.ok(), `${command} · ${await submitted.text()}`);
       await page
@@ -85,19 +98,43 @@ try {
       await accepted;
     }
   }
-  await host.getByRole("button", { name: "Show node list" }).focus();
-  await host.keyboard.press("Enter");
-  await host.getByRole("button", { name: /A1 Compute/ }).focus();
-  await host.keyboard.press("Enter");
-  await host
-    .getByRole("button", { name: "Info: Clearing A1", exact: true })
-    .press("Enter");
+  await host.bringToFront();
+  assert((await host.locator(".match-app [aria-live]").textContent()).trim());
+  await host.locator('.match-shell[data-revision="4"]').waitFor();
+  const start = await current(host);
+  const actor = clients[start.active - 1];
+  await actor.bringToFront();
+  const endResponse = actor.waitForResponse((response) =>
+    response.url().endsWith("/action"),
+  );
+  await submitChoice(actor.locator('[data-open-action="end"]:enabled'));
+  const confirmEnd = actor.locator("[data-submit-choice]:enabled");
+  if (
+    await Promise.race([
+      endResponse.then(() => false),
+      confirmEnd.waitFor().then(() => true),
+    ])
+  )
+    await submitChoice(confirmEnd);
+  const ended = await endResponse;
+  assert(ended.ok(), await ended.text());
+  await host.bringToFront();
+  await host.locator(`[data-revision="${start.revision + 1}"]`).waitFor();
+
+  if (mobile) await host.locator(".clearing-list").waitFor();
+  else await submitChoice(host.getByRole("button", { name: "Show node list" }));
+  await submitChoice(host.getByRole("button", { name: /A1 Compute/ }));
+  await submitChoice(
+    host.getByRole("button", { name: "Info: Clearing A1", exact: true }),
+  );
   await host
     .locator(":popover-open")
     .getByText("Node suit · Compute")
     .waitFor();
-  await host.keyboard.press("Escape");
-  await host.setViewportSize({ width: 1280, height: 800 });
+  if (mobile) await host.locator("body").tap({ position: { x: 2, y: 2 } });
+  else await host.keyboard.press("Escape");
+  await host.locator(":popover-open").waitFor({ state: "hidden" });
+  if (!mobile) await host.setViewportSize({ width: 1280, height: 800 });
   const rail = host.locator(".map-dock");
   const bounds = await rail.boundingBox();
   await host.context().setOffline(true);
@@ -109,17 +146,46 @@ try {
   await host.context().setOffline(false);
   await host.locator("#status").getByText("Reconnected.").waitFor();
   assert.deepEqual(await rail.boundingBox(), bounds);
-  await host.setViewportSize({ width: 1440, height: 850 });
+  if (!mobile) await host.setViewportSize({ width: 1440, height: 850 });
   const before = await current(host);
   await host.reload();
   await host.getByRole("tab", { name: "Board", exact: true }).waitFor();
   assert.deepEqual(await current(host), before);
+  await submitChoice(host.getByRole("tab", { name: "Hand", exact: true }));
+  const foreign = (await Promise.all(guests.map(current))).flatMap(
+    ({ hand }) => hand,
+  );
+  const hostHand = new Set(before.hand.map(({ id }) => id));
+  const onlyForeign = foreign.filter(({ id }) => !hostHand.has(id));
+  assert(onlyForeign.length);
+  for (const { id } of onlyForeign)
+    assert.equal(
+      await host.locator(`.card-tile[data-card="${id}"]`).count(),
+      0,
+    );
+  const handSection = host.getByRole("tabpanel");
+  const accessibility = await handSection.ariaSnapshot();
+  for (const { name } of onlyForeign.filter(
+    ({ name }) => !before.hand.some((card) => card.name === name),
+  ))
+    assert(
+      !accessibility.includes(name),
+      "A private opponent card appears in the accessibility tree",
+    );
+
   assert.equal(
     await host.evaluate(() => document.documentElement.scrollWidth),
-    1440,
+    mobile ? 390 : 1440,
   );
+  await host.context().clearCookies();
+  await host
+    .locator("#status")
+    .getByText("Claim a seat to access the match.")
+    .waitFor();
+  assert.equal(await host.locator(".match-shell").count(), 0);
+  assert.equal(await host.locator(".card-tile").count(), 0);
   console.log(
-    "Four browser guests completed setup using keyboard submissions and recovered a desktop seat after refresh.",
+    `Four independent guests joined, played, and reconnected using ${mobile ? "touch" : "keyboard"}.`,
   );
 } finally {
   await browser.close();

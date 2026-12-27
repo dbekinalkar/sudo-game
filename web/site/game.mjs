@@ -27,6 +27,10 @@ let match;
 let busy = false;
 let online = true;
 let refreshing = false;
+let accessEnded = false;
+let retryAt = 0;
+let lastUpdate = Date.now();
+let revision;
 
 function message(text = "") {
   status.textContent = text;
@@ -46,8 +50,13 @@ async function request(path, body) {
   };
   const response = await fetch(base + path, options);
   const data = await response.json();
-  if (!response.ok)
+  if (!response.ok) {
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get("Retry-After")) || 60;
+      retryAt = Date.now() + seconds * 1000;
+    }
     throw Object.assign(new Error(data.error), { status: response.status });
+  }
   return { data, response };
 }
 
@@ -480,12 +489,18 @@ async function matchChoices(selection) {
   return (await request("/choices", selection)).data;
 }
 
+function noteRevision(next) {
+  if (revision !== next) lastUpdate = Date.now();
+  revision = next;
+}
+
 async function refresh() {
-  if (refreshing) return;
+  if (refreshing || accessEnded || Date.now() < retryAt) return;
   refreshing = true;
   try {
     if (match || (lobby?.started && lobby?.seat)) {
       const { data } = await request("/view");
+      noteRevision(data.revision);
       if (!match) {
         match = createMatchScreen(app, submit, matchChoices);
         identity.textContent = `Seat ${data.seat}`;
@@ -498,8 +513,10 @@ async function refresh() {
       if (lobby.started && lobby.seat) {
         const { data: view } = await request("/view");
         match = createMatchScreen(app, submit, matchChoices);
+        noteRevision(view.revision);
         match.update(view);
       } else if (changed) {
+        noteRevision(data.revision);
         renderLobby();
       }
     }
@@ -508,27 +525,58 @@ async function refresh() {
     app.inert = false;
   } catch (error) {
     online = false;
-    if (match) app.inert = true;
-    message(
-      error.status === 404
-        ? error.message
-        : "Connection interrupted. Reconnecting…",
-    );
+    if ([403, 404].includes(error.status)) {
+      accessEnded = true;
+      match = null;
+      lobby = null;
+      app.classList.remove("match-app");
+      app.inert = false;
+      app.replaceChildren(h("a", { href: "/" }, "Return home"));
+      identity.textContent = "";
+      message(error.message);
+    } else {
+      if (match) app.inert = true;
+      message(
+        error.status === 429
+          ? error.message
+          : "Connection interrupted. Reconnecting…",
+      );
+    }
   } finally {
     refreshing = false;
   }
 }
 
 if (room) {
-  await refresh();
   let timer;
-  const poll = async () => {
-    if (!busy) await refresh();
-    timer = setTimeout(poll, 1500);
+  let closed = false;
+  const schedule = () => {
+    clearTimeout(timer);
+    if (accessEnded || closed) return;
+    const idle = Date.now() - lastUpdate > 60000;
+    const delay = document.hidden ? 30000 : idle && online ? 15000 : 2000;
+    timer = setTimeout(poll, Math.max(delay, retryAt - Date.now()));
   };
-  timer = setTimeout(poll, 1500);
-  window.addEventListener("pagehide", () => clearTimeout(timer), {
-    once: true,
+  async function poll() {
+    if (!busy) await refresh();
+    schedule();
+  }
+  await poll();
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) schedule();
+    else {
+      clearTimeout(timer);
+      void poll();
+    }
+  });
+  window.addEventListener("pagehide", () => {
+    closed = true;
+    clearTimeout(timer);
+  });
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    closed = false;
+    void poll();
   });
 } else {
   home();

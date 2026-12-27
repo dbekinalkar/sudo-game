@@ -4,7 +4,7 @@ SUDO runs guest matches for two to four players. The browser renders a seat-spec
 
 See the [web interface specification](../design/web/DESIGN.html) for the browser layouts, guest lobby, and multiplayer action flows.
 
-See the [web development TODO](TODO.md) for milestones and release checks.
+See the [web development TODO](TODO.md) for milestones and the [release runbook](RELEASE.md) for staging, rollback, and capacity checks.
 
 ## Run locally
 
@@ -37,7 +37,7 @@ Open [SUDO](http://127.0.0.1:8787) and create a guest room. Set the player count
 
 Refresh or reopen the invite in the same browser profile to resume your seat. Seats stay claimed for the life of the room. Tabs in the same profile share a seat and a stale tab must resync before acting. Room membership expires seven days after creation. Keep the host browser's guest session to start an existing lobby.
 
-Three- and four-seat web matches currently use Campus. Two-seat matches offer all six maps. Advanced draft supports three and four seats. The game exposes only the combinations tracked by the [core roadmap](../game/TODO.md).
+All six maps support two to four players. Advanced draft is available at each seat count when the eligible faction pool meets the setup rules. The lobby shows placement options and any required roster changes. [Core roadmap](../game/TODO.md)
 
 Choose clearings, off-grid regions, and defenders directly on the board or in its keyboard-accessible node list. A yellow border marks legal targets. The action panel explains each step and offers card, quantity, and confirmation controls. During Microsoft’s March, the first move plays on the board before you choose a second move or confirm. The preview is visible only to you and Back or Cancel can undo it before submission.
 

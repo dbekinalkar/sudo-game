@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8787");
 const phase = process.argv[3];
@@ -11,18 +12,25 @@ function guest(initialCookie = "") {
     get cookie() {
       return cookie;
     },
-    async call(path, body) {
+    async call(path, body, extraHeaders = {}) {
       const response = await fetch(new URL(path, base), {
         headers: {
           Cookie: cookie,
           Origin: base.origin,
           "Content-Type": "application/json",
+          ...extraHeaders,
         },
         ...(body === undefined
           ? {}
           : { method: "POST", body: JSON.stringify(body) }),
       });
-      cookie = response.headers.get("Set-Cookie")?.split(";")[0] ?? cookie;
+      assert.match(response.headers.get("Cache-Control") ?? "", /no-store/);
+      const issued = response.headers.get("Set-Cookie");
+      if (issued) {
+        assert.match(issued, /; HttpOnly; SameSite=Lax;/);
+        assert.equal(issued.includes("; Secure"), base.protocol === "https:");
+        cookie = issued.split(";")[0];
+      }
       return [response, await response.json()];
     },
   };
@@ -30,6 +38,7 @@ function guest(initialCookie = "") {
 
 if (phase === "restore") {
   const saved = JSON.parse(await readFile(statePath, "utf8"));
+  const restoredAt = performance.now();
   for (const [index, cookie] of saved.cookies.entries()) {
     const client = guest(cookie);
     const [response, view] = await client.call(saved.endpoint + "/view");
@@ -37,13 +46,45 @@ if (phase === "restore") {
     assert.deepEqual(view, saved.views[index]);
   }
   console.log(
-    "Four seats retained their views, hands, and logs after restart.",
+    `Four seats retained their views, hands, and logs after restart (${(performance.now() - restoredAt).toFixed(1)} ms total).`,
   );
+} else if (phase === "expiry") {
+  const host = guest();
+  const [created] = await host.call("/api/v1/rooms", {});
+  assert.equal(created.status, 201);
+  const room = "/api/v1" + created.headers.get("Location");
+  await delay(2200);
+  for (const [operation, body] of [
+    ["lobby", undefined],
+    ["view", undefined],
+    ["join", { seat: 2 }],
+  ]) {
+    const [expired, error] = await host.call(room + "/" + operation, body);
+    assert.equal(expired.status, 404);
+    assert.match(error.error, /expired/);
+  }
+  console.log("Expired invitations cannot resume rooms or claim seats.");
+} else if (phase === "rate") {
+  const guestClient = guest();
+  let limited;
+  for (let index = 0; index < 15; index++) {
+    const [response] = await guestClient.call("/api/v1/rooms", {});
+    if (response.status === 429) {
+      limited = response;
+      break;
+    }
+    assert.equal(response.status, 201);
+  }
+  assert(limited, "Room creation should be throttled");
+  assert.equal(limited.headers.get("Retry-After"), "60");
+  console.log("The local Worker rejected excess room creation.");
 } else {
   const clients = Array.from({ length: 4 }, () => guest());
   const [host, ...others] = clients;
   const outsider = guest();
+  const creatingAt = performance.now();
   const [create] = await host.call("/api/v1/rooms", {});
+  const createMs = performance.now() - creatingAt;
   assert.equal(create.status, 201);
   const endpoint = "/api/v1" + create.headers.get("Location");
   const call = async (client, operation, body, expected = 200) => {
@@ -66,8 +107,30 @@ if (phase === "restore") {
     landmarks: 0,
   };
   await call(host, "configure", config);
-  for (const [index, client] of others.entries())
-    await call(client, "join", { seat: index + 2 });
+  await call(others[2], "join", { seat: 4 });
+  const unclaimed = await call(outsider, "lobby");
+  assert.equal(unclaimed.seat, 0);
+  await call(outsider, "ready", { ready: true }, 403);
+  await call(others[0], "join", { seat: 2 });
+  await call(others[1], "join", { seat: 3 });
+  for (const headers of [
+    { Origin: "https://cross-site.example" },
+    { Origin: "null" },
+    { "Sec-Fetch-Site": "cross-site" },
+  ]) {
+    const [blocked] = await host.call(
+      endpoint + "/ready",
+      { ready: true },
+      headers,
+    );
+    assert.equal(blocked.status, 403);
+    const [blockedView] = await host.call(
+      endpoint + "/lobby",
+      undefined,
+      headers,
+    );
+    assert.equal(blockedView.status, 403);
+  }
   await call(outsider, "join", { seat: 4 }, 409);
   await call(others[0], "configure", config, 403);
   await call(host, "start", {}, 409);
@@ -136,10 +199,12 @@ if (phase === "restore") {
   await call(outsider, "action", { ...payload, seat: placement.seat }, 403);
   // Simulates an accepted request whose acknowledgment was lost. Both
   // deliveries must return the same acknowledgment and commit one frame.
+  const actingAt = performance.now();
   const results = await Promise.all([
     call(actor, "action", payload),
     call(actor, "action", payload),
   ]);
+  const actionMs = performance.now() - actingAt;
   assert.deepEqual(results, [{ revision: 1 }, { revision: 1 }]);
   await call(actor, "action", { ...payload, id: "stale" }, 409);
   await call(
@@ -165,6 +230,6 @@ if (phase === "restore") {
     );
   }
   console.log(
-    "Four guest seats, scoped views, host controls, concurrent retry, and stale rejection passed.",
+    `Four guest seats, scoped views, host controls, concurrent retry, and stale rejection passed. Create ${createMs.toFixed(1)} ms. Action and duplicate ${actionMs.toFixed(1)} ms.`,
   );
 }

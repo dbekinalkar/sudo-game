@@ -31,9 +31,10 @@ import {
   suitClass,
   suitBadge,
 } from "./rules.mjs";
-import { decorateMatchText, mapPanel, mark } from "./board.mjs";
+import { decorateMatchText, mapPanel } from "./board.mjs";
 import {
   factionClass,
+  factionIcon,
   factionTone,
   moduleIcons,
   serviceIcons,
@@ -364,7 +365,7 @@ function scores(view) {
       h(
         "li",
         { class: factionClass(player) },
-        h("span", { "aria-hidden": "true" }, mark(player.seat, player.faction)),
+        factionIcon(player.seat, player.faction),
         " " +
           (player.faction === "Unassigned"
             ? "Seat " + player.seat
@@ -585,7 +586,7 @@ function opponent(view, rival, choose) {
         { class: "choice-row" },
         view.players.map((p) =>
           button(
-            `${mark(p.seat, p.faction)} ${p.faction}`,
+            [factionIcon(p.seat, p.faction), " " + p.faction],
             () => choose(p.seat),
             {
               class: factionClass(p),

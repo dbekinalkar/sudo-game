@@ -431,6 +431,18 @@ body:has(.match-app) .status {
   line-height: 1;
   min-height: 0.85rem;
 }
+.game-icon {
+  inline-size: 1em;
+  block-size: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -0.16em;
+  flex-shrink: 0;
+  pointer-events: none;
+}
 .piece-mark {
   background: #303632;
   border-radius: 0.18rem;
@@ -1410,6 +1422,9 @@ body:has(.match-app) .masthead {
   border: 1px solid currentColor;
   border-radius: 1rem;
   padding: 0 4px;
+}
+.token-mark .game-icon {
+  font-size: 0.95rem;
 }
 .clearing-inspector .inspector-selection {
   color: var(--suit, currentColor);

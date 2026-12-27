@@ -5,15 +5,12 @@ import { landscapes } from "./positions.mjs";
 import { rules, suitBadge, suitClass, suitIcons } from "./rules.mjs";
 
 import {
-  extraTokenIcons,
   factionClass,
   factionTone,
   factionIcon,
   serviceIcons,
-  tokenIcons,
+  tokenIcon,
 } from "./assets/icons.mjs";
-
-export const mark = (seat, faction) => factionIcon(seat, faction).glyph;
 
 const factionTerms = {
   Microsoft: [
@@ -226,33 +223,17 @@ function linkKind(edge, layout) {
 }
 
 function clearingTokens(node) {
-  const tokens = Object.entries(tokenIcons).flatMap(
-    ([key, { glyph, name, faction }]) => {
-      const count =
-        key === "adoption" ? Number(Boolean(node.adopted)) : node.licenses;
-      return count ? [{ glyph, name, faction, count }] : [];
-    },
-  );
-  if (node.bricked)
-    tokens.push({
-      name: "Bricked clearing",
-      faction: "worm",
-      count: 1,
-      glyph: "×",
-    });
+  const tokens = [
+    { name: "License token", faction: "Microsoft", count: node.licenses },
+    { name: "Adoption token", faction: "GNU", count: Number(node.adopted) },
+    { name: "Bricked clearing", faction: "Worm", count: Number(node.bricked) },
+  ].filter(({ count }) => count);
   for (const { name, faction } of node.tokens ?? []) {
-    const color = factionTone(faction);
     const existing = tokens.find(
-      (token) => token.name === name && token.faction === color,
+      (token) => token.name === name && token.faction === faction,
     );
     if (existing) ++existing.count;
-    else
-      tokens.push({
-        name,
-        faction: color,
-        count: 1,
-        glyph: extraTokenIcons[name] ?? factionIcon(1, faction).glyph,
-      });
+    else tokens.push({ name, faction, count: 1 });
   }
   return tokens;
 }
@@ -263,8 +244,11 @@ const tokenLabel = ({ count, name }) =>
 function tokenMark(token) {
   return h(
     "span",
-    { class: "token-mark faction-" + token.faction, title: tokenLabel(token) },
-    token.glyph,
+    {
+      class: "token-mark faction-" + factionTone(token.faction),
+      title: tokenLabel(token),
+    },
+    tokenIcon(token.name, token.faction),
     token.count > 1 ? h("b", {}, token.count) : null,
   );
 }
@@ -299,11 +283,7 @@ function clearing(view, node, selected, option, state, pending, pick, coords) {
               class: "piece-mark " + factionClass(view.players[index]),
               title: `${view.players[index].faction} · ${count} processes`,
             },
-            h(
-              "span",
-              { "aria-hidden": "true" },
-              mark(index + 1, view.players[index].faction),
-            ),
+            factionIcon(index + 1, view.players[index].faction),
             h("b", {}, count),
           ),
         ]
@@ -330,7 +310,7 @@ function clearing(view, node, selected, option, state, pending, pick, coords) {
           class: "piece-mark " + factionClass(player),
           title: player.faction + " · " + player.profile,
         },
-        `${mark(player.seat, player.faction)}W`,
+        factionIcon(player.seat, player.faction),
       ),
     );
   const control = h(
@@ -367,7 +347,7 @@ function clearing(view, node, selected, option, state, pending, pick, coords) {
               class: factionClass(view.players[node.ruler - 1]),
               title: "Ruler",
             },
-            mark(node.ruler, view.players[node.ruler - 1].faction),
+            factionIcon(node.ruler, view.players[node.ruler - 1].faction),
           )
         : null,
       h("span", { class: "expansion-slots" }, expansionSlots),
@@ -486,7 +466,7 @@ export function mapPanel(view, selected, options, mode, callbacks) {
                 class: factionClass(player),
                 title: player.faction + " · " + player.profile,
               },
-              mark(player.seat, player.faction),
+              factionIcon(player.seat, player.faction),
             ),
           ),
         ],
@@ -593,7 +573,11 @@ export function mapPanel(view, selected, options, mode, callbacks) {
             h(
               "p",
               { class: "map-piece-key" },
-              h("span", { class: "token-mark", "aria-hidden": "true" }, "HQ"),
+              h(
+                "span",
+                { class: "token-mark" },
+                tokenIcon("Microsoft HQ token", "Microsoft"),
+              ),
               " Rounded markers show tokens beside the expansion slots.",
             ),
             view.regions.length
@@ -640,7 +624,8 @@ function clearingInspector(view, node) {
               h(
                 "li",
                 { class: factionClass(view.players[index]) },
-                `${mark(index + 1, view.players[index].faction)} ${view.players[index].faction} · ${count} processes`,
+                factionIcon(index + 1, view.players[index].faction),
+                ` ${view.players[index].faction} · ${count} processes`,
               ),
             ]
           : [],
@@ -663,8 +648,9 @@ function clearingInspector(view, node) {
           tokens.map((token) =>
             h(
               "li",
-              { class: "faction-" + token.faction },
-              tokenLabel(token),
+              { class: "faction-" + factionTone(token.faction) },
+              tokenIcon(token.name, token.faction),
+              " " + tokenLabel(token),
               token.name === "Microsoft HQ token"
                 ? " · " + rules["Microsoft HQ"]
                 : null,

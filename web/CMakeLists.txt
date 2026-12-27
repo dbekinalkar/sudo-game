@@ -26,6 +26,12 @@ foreach(asset IN ITEMS index.html preview.html browser.mjs preview.mjs game.mjs 
   configure_file("site/${asset}" "${site_dir}/${asset}" COPYONLY)
 endforeach()
 
+file(GLOB_RECURSE icon_assets CONFIGURE_DEPENDS
+  RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/site" "site/assets/icons/*.svg")
+foreach(asset IN LISTS icon_assets)
+  configure_file("site/${asset}" "${site_dir}/${asset}" COPYONLY)
+endforeach()
+
 add_executable(sudo_web_core engine/preview.cpp engine/match.cpp
   ../game/src/terminal/cli.cpp ../game/src/terminal/commands.cpp)
 target_link_libraries(sudo_web_core PRIVATE sudo_game_core)

@@ -432,16 +432,20 @@ body:has(.match-app) .status {
   min-height: 0.85rem;
 }
 .game-icon {
+  display: inline-block;
   inline-size: 1em;
   block-size: 1em;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.9;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  background-color: currentColor;
+  mask: var(--icon-image) center / contain no-repeat;
   vertical-align: -0.16em;
   flex-shrink: 0;
   pointer-events: none;
+}
+@media (forced-colors: active) {
+  .game-icon {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
 }
 .piece-mark {
   background: #303632;

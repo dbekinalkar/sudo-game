@@ -1216,18 +1216,25 @@ async function matchInformation() {
       .first();
     assert(await openSlot.isVisible());
     assert.equal(await openSlot.textContent(), "");
-    const hqIcon = marker.locator("svg.game-icon");
+    const hqIcon = marker.locator(".game-icon");
     assert.equal(await hqIcon.getAttribute("aria-hidden"), "true");
     const licenseIcon = graph
       .getByTitle("1 License token")
-      .locator("svg.game-icon");
-    assert.notEqual(
-      await hqIcon.locator("path").getAttribute("d"),
-      await licenseIcon.locator("path").getAttribute("d"),
+      .locator(".game-icon");
+    const iconSource = (node) => getComputedStyle(node).maskImage;
+    assert.match(
+      await hqIcon.evaluate(iconSource),
+      /icons\/tokens\/microsoft-hq-token\.svg/,
+    );
+    assert.match(
+      await licenseIcon.evaluate(iconSource),
+      /icons\/tokens\/license-token\.svg/,
     );
     const scoreIcons = await owner
-      .locator(".match-scores .game-icon path")
-      .evaluateAll((paths) => paths.map((path) => path.getAttribute("d")));
+      .locator(".match-scores .game-icon")
+      .evaluateAll((icons) =>
+        icons.map((icon) => getComputedStyle(icon).maskImage),
+      );
     assert.equal(new Set(scoreIcons).size, before.players.length);
     assert.match(
       await hqNode.getAttribute("aria-label"),

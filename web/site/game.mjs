@@ -41,8 +41,14 @@ function message(text = "") {
 
 const account = createAccountControls(room, message);
 const path = location.pathname.replace(/\/$/, "") || "/";
-for (const link of document.querySelectorAll(".site-nav a")) {
-  if (link.getAttribute("href") === path) link.setAttribute("aria-current", "page");
+
+function showNavigation(current, signedIn) {
+  document.querySelector(".wordmark").href = signedIn ? "/my-rooms" : "/";
+  for (const link of document.querySelectorAll(".site-nav a")) {
+    const destination = link.getAttribute("href");
+    link.hidden = signedIn && destination === "/";
+    if (destination === current) link.setAttribute("aria-current", "page");
+  }
 }
 
 async function request(path, body) {
@@ -496,6 +502,7 @@ async function refresh() {
 }
 
 if (room) {
+  void account.ready.then((session) => showNavigation(path, Boolean(session?.signedIn)));
   let timer;
   let closed = false;
   const schedule = () => {
@@ -527,5 +534,10 @@ if (room) {
     void poll();
   });
 } else {
-  renderDesk(app, path, await account.ready, message);
+  const session = await account.ready;
+  const signedIn = Boolean(session?.signedIn);
+  const current = path === "/" && signedIn ? "/my-rooms" : path;
+  if (current !== path) history.replaceState(history.state, "", current);
+  showNavigation(current, signedIn);
+  renderDesk(app, current, session, message);
 }

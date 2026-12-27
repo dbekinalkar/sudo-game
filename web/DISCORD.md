@@ -30,7 +30,7 @@ For local development put those values in the ignored `web/.dev.vars` file. Use 
 - **Sign out** revokes only the current account session. The browser can still use its existing guest cookie if present. Account sessions expire 30 days after issuance.
 - **Unlink Discord** revokes all account sessions and returns the current browser to the linked guest identity. If that browser already has a different guest identity, unlink from the original guest browser or a fresh browser. Existing guest cookies remain valid until their normal expiry.
 
-The account store retains the Discord user ID, the corresponding internal player ID, and expiring hashed session tokens. Discord access and refresh tokens are discarded after identity verification. Room storage continues to use internal player IDs and never receives Discord credentials or profile details. Unlinking removes the provider association. Production and staging use separate account stores.
+The account store retains the Discord user ID, the username returned at sign-in, the corresponding internal player ID, and expiring hashed session tokens. Discord access and refresh tokens are discarded after identity verification. Room storage continues to use internal player IDs and never receives Discord credentials or profile details. Unlinking removes the provider association. Production and staging use separate account stores.
 
 ## Discord Activities foundation
 

@@ -16,6 +16,10 @@ const callback = "/api/v1/auth/discord/callback";
 const clientId = "123456789012345678";
 const accountId = "234567890123456789";
 const unknownId = "345678901234567890";
+const usernames = new Map([
+  [accountId, "campus.host"],
+  [unknownId, "network.guest"],
+]);
 const codes = new Map();
 let worker, browser, origin, room, privateView;
 let exchanges = 0;
@@ -82,9 +86,8 @@ async function start(port) {
           return Response.json({ access_token: grant.id });
         }
         assert.equal(url.pathname, "/api/v10/users/@me");
-        return Response.json({
-          id: request.headers.get("Authorization").replace("Bearer ", ""),
-        });
+        const id = request.headers.get("Authorization").replace("Bearer ", "");
+        return Response.json({ id, username: usernames.get(id) });
       },
     }),
   );
@@ -254,13 +257,19 @@ try {
   assert.equal(firstStatus.signedIn, true);
   assert.equal(firstStatus.guest, false);
   assert.equal(firstStatus.discordId, unknownId);
+  assert.equal(firstStatus.discordUsername, "network.guest");
   assert.equal((await api(firstTime, `${roomApi}/view`)).status(), 403);
   const firstRoom = await api(firstTime, "/api/v1/rooms", {});
   assert.equal(firstRoom.status(), 201);
   assert.equal((await firstRoom.json()).host, true);
   const firstDesk = await firstTime.newPage();
-  await firstDesk.goto(origin);
-  await firstDesk.getByRole("heading", { name: "Match desk" }).waitFor();
+  await firstDesk.goto(origin + "/?discord=signed-in");
+  await firstDesk.getByRole("heading", { name: "My rooms" }).waitFor();
+  assert.equal(new URL(firstDesk.url()).pathname, "/my-rooms");
+  await firstDesk
+    .getByRole("status")
+    .filter({ hasText: "Signed in with Discord." })
+    .waitFor();
   await firstDesk
     .locator(`a.room-row[href="${firstRoom.headers().location}"]`)
     .waitFor();
@@ -269,9 +278,16 @@ try {
     0,
   );
   await firstDesk.locator(".site-tools .account-menu summary").click();
-  await firstDesk.getByText(unknownId, { exact: true }).waitFor();
-  await firstDesk.getByRole("link", { name: "View all rooms" }).click();
-  await firstDesk.getByRole("heading", { name: "My rooms" }).waitFor();
+  await firstDesk.getByText("network.guest", { exact: true }).waitFor();
+  await firstDesk.locator(".account-menu .discord-profile img").waitFor();
+  assert.equal(
+    await firstDesk.getByText(unknownId, { exact: true }).count(),
+    0,
+  );
+  assert.equal(
+    await firstDesk.getByRole("link", { name: "Home", exact: true }).count(),
+    0,
+  );
   await firstDesk.getByRole("link", { name: "Public lobbies" }).click();
   await firstDesk.getByRole("heading", { name: "Public lobbies" }).waitFor();
   await firstDesk.close();
@@ -309,12 +325,17 @@ try {
   assert.deepEqual(await view(rival), privateView);
   assert.equal((await api(rival, "/api/v1/auth/signout", {})).status(), 204);
   assert.equal((await view(rival)).seat, 2);
+  usernames.set(accountId, "campus.admin");
   const state = await begin(recovery, "signin");
   const redirect = authorize(state, accountId);
   const pending = await recovery.cookies();
   const recovered = await api(recovery, redirect.pathname + redirect.search);
   assert.equal(recovered.headers().location, `${room}?discord=signed-in`);
   assert.deepEqual(await view(recovery), privateView);
+  assert.equal(
+    (await (await api(recovery, "/api/v1/auth")).json()).discordUsername,
+    "campus.admin",
+  );
   const tracked = await (await api(recovery, "/api/v1/rooms")).json();
   assert.deepEqual(
     tracked.rooms.map(({ id, seat, started }) => [

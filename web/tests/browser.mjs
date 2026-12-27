@@ -25,6 +25,16 @@ try {
   const [host, ...guests] = await Promise.all(
     contexts.map((context) => context.newPage()),
   );
+  const rejected = [];
+  for (const page of [host, ...guests]) {
+    page.on("response", (response) => {
+      const path = new URL(response.url()).pathname;
+      if (path.startsWith("/api/") && response.status() >= 400)
+        rejected.push(
+          `${response.request().method()} ${path.split("/").at(-1)} ${response.status()}`,
+        );
+    });
+  }
   await host.goto(base);
   await activate(host.getByRole("button", { name: "Create guest room" }));
   await host.waitForURL("**/rooms/*");
@@ -82,7 +92,13 @@ try {
       };
       for (let step = 0; step < sizes[command]; step++) {
         const option = page.locator("[data-next-option]").first();
-        await option.waitFor();
+        await option.waitFor().catch(async (cause) => {
+          const notices = await page.getByRole("status").allTextContents();
+          const details = [...notices, ...rejected].filter(Boolean).join(" | ");
+          throw new Error(`${command} choice ${step + 1} timed out. ${details}`, {
+            cause,
+          });
+        });
         await submitChoice(option);
       }
       const response = page.waitForResponse((result) =>

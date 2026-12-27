@@ -8,12 +8,20 @@
         "name": "ROOMS",
         "class_name": "Room",
       },
+      {
+        "name": "ACCOUNTS",
+        "class_name": "Accounts",
+      },
     ],
   },
   "migrations": [
     {
       "tag": "v1",
       "new_sqlite_classes": ["Room"],
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["Accounts"],
     },
   ],
   "assets": {
@@ -55,12 +63,20 @@
             "name": "ROOMS",
             "class_name": "Room",
           },
+          {
+            "name": "ACCOUNTS",
+            "class_name": "Accounts",
+          },
         ],
       },
       "migrations": [
         {
           "tag": "v1",
           "new_sqlite_classes": ["Room"],
+        },
+        {
+          "tag": "v2",
+          "new_sqlite_classes": ["Accounts"],
         },
       ],
       "ratelimits": [

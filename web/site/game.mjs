@@ -7,6 +7,8 @@ import {
   titleCase,
 } from "./ui.mjs";
 import { createMatchScreen } from "./match.mjs";
+import { createAccountControls } from "./account.mjs";
+import { requestApi } from "./api.mjs";
 import {
   factionById,
   factions as roster,
@@ -36,28 +38,15 @@ function message(text = "") {
   status.textContent = text;
 }
 
+const accountMenu = createAccountControls(room, message);
+
 async function request(path, body) {
-  const options = {
-    cache: "no-store",
-    signal: AbortSignal.timeout(8000),
-    ...(body === undefined
-      ? {}
-      : {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }),
-  };
-  const response = await fetch(base + path, options);
-  const data = await response.json();
-  if (!response.ok) {
-    if (response.status === 429) {
-      const seconds = Number(response.headers.get("Retry-After")) || 60;
-      retryAt = Date.now() + seconds * 1000;
-    }
-    throw Object.assign(new Error(data.error), { status: response.status });
+  try {
+    return await requestApi(base + path, body);
+  } catch (error) {
+    if (error.status === 429) retryAt = Date.now() + error.retryAfter * 1000;
+    throw error;
   }
-  return { data, response };
 }
 
 function home() {
@@ -420,7 +409,7 @@ function renderLobby() {
       ? h(
           "p",
           {},
-          "This match has started. Reopen the invite in the browser that claimed your seat.",
+          "This match has started. Reopen the invite in your guest browser or sign in to a linked account.",
         )
       : null,
     seat
@@ -502,7 +491,7 @@ async function refresh() {
       const { data } = await request("/view");
       noteRevision(data.revision);
       if (!match) {
-        match = createMatchScreen(app, submit, matchChoices);
+        match = createMatchScreen(app, submit, matchChoices, accountMenu);
         identity.textContent = `Seat ${data.seat}`;
       }
       match.update(data, online);
@@ -512,7 +501,7 @@ async function refresh() {
       lobby = data;
       if (lobby.started && lobby.seat) {
         const { data: view } = await request("/view");
-        match = createMatchScreen(app, submit, matchChoices);
+        match = createMatchScreen(app, submit, matchChoices, accountMenu);
         noteRevision(view.revision);
         match.update(view);
       } else if (changed) {

@@ -45,7 +45,9 @@ Choose clearings, off-grid regions, and defenders directly on the board or in it
 
 **Turn sheet** previews Init, Run, and Sync. **IBM queue** identifies the current job. A job marked **Triggers SYSTEM ABEND** resolves the penalty and opens operator replacement when selected.
 
-The map shows clearing tokens and recent action highlights. Open a clearing’s **Info** button for details, or use **Log** for the full action history. Open a card from the board hand strip for its compile cost and effect. Use **Players** for public counts and faction tracks, and **Modules** for market stock and ownership. Click **Sound muted** to enable cues. **Feedback settings** lets you change motion, adjust volume, and preview each cue. The [WASM setup check](http://127.0.0.1:8787/preview.html) compares the public four-seat preview in the browser and Worker.
+The map shows clearing tokens and recent action highlights. Open a clearing’s **Info** button for details, or use **Log** for the full action history. Open a card from the board hand strip for its compile cost and effect. Use **Players** for public counts and faction tracks, and **Modules** for market stock and ownership. Click **Sound muted** to enable cues. **Feedback settings** lets you change motion, adjust volume, and preview each cue. The [local WASM setup check](http://127.0.0.1:8787/preview.html) compares the four-seat preview in the browser and Worker.
+
+**My rooms** lists your active rooms and matches. Room creation and seat claims add the room automatically. For a seat claimed before this feature, reopen the original invite once to add it to the list. The signed-in home shows a short room list and a link to the full directory. **Public lobbies** currently accepts invite links.
 
 ## Verify
 

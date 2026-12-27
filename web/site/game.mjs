@@ -9,6 +9,7 @@ import {
 import { createMatchScreen } from "./match.mjs";
 import { createAccountControls } from "./account.mjs";
 import { requestApi } from "./api.mjs";
+import { renderDesk } from "./home.mjs";
 import {
   factionById,
   factions as roster,
@@ -38,7 +39,11 @@ function message(text = "") {
   status.textContent = text;
 }
 
-const accountMenu = createAccountControls(room, message);
+const account = createAccountControls(room, message);
+const path = location.pathname.replace(/\/$/, "") || "/";
+for (const link of document.querySelectorAll(".site-nav a")) {
+  if (link.getAttribute("href") === path) link.setAttribute("aria-current", "page");
+}
 
 async function request(path, body) {
   try {
@@ -47,52 +52,6 @@ async function request(path, body) {
     if (error.status === 429) retryAt = Date.now() + error.retryAfter * 1000;
     throw error;
   }
-}
-
-function home() {
-  const input = h("input", {
-    required: true,
-    name: "invite",
-    placeholder: "Paste an invite link",
-  });
-  const open = h(
-    "form",
-    {
-      onsubmit(event) {
-        event.preventDefault();
-        const id = input.value
-          .trim()
-          .match(/(?:^|\/rooms\/)([a-f0-9]{32})\/?$/)?.[1];
-        if (id) location.assign(`/rooms/${id}`);
-        else message("Enter a valid SUDO room link.");
-      },
-    },
-    field("Room link", input),
-    h("button", {}, "Join room"),
-  );
-  const resume = localStorage.getItem("sudo.lastRoom");
-  app.replaceChildren(
-    panel(
-      "Play SUDO",
-      button(
-        "Create room",
-        async () => {
-          try {
-            const { response } = await request("", {});
-            location.assign(response.headers.get("Location"));
-          } catch (error) {
-            message(error.message);
-          }
-        },
-        { class: "primary" },
-      ),
-      open,
-      resume
-        ? h("a", { href: `/rooms/${resume}` }, "Resume your previous room")
-        : null,
-      h("p", {}, h("a", { href: "/preview.html" }, "WASM setup check")),
-    ),
-  );
 }
 
 async function update(operation, body) {
@@ -491,17 +450,17 @@ async function refresh() {
       const { data } = await request("/view");
       noteRevision(data.revision);
       if (!match) {
-        match = createMatchScreen(app, submit, matchChoices, accountMenu);
+        match = createMatchScreen(app, submit, matchChoices, account.matchMenu);
         identity.textContent = `Seat ${data.seat}`;
       }
       match.update(data, online);
     } else {
-      const { data } = await request("/lobby");
+      const { data } = await request(lobby ? "/lobby" : "/lobby?remember=1");
       const changed = !lobby || lobby.revision !== data.revision;
       lobby = data;
       if (lobby.started && lobby.seat) {
         const { data: view } = await request("/view");
-        match = createMatchScreen(app, submit, matchChoices, accountMenu);
+        match = createMatchScreen(app, submit, matchChoices, account.matchMenu);
         noteRevision(view.revision);
         match.update(view);
       } else if (changed) {
@@ -568,5 +527,5 @@ if (room) {
     void poll();
   });
 } else {
-  home();
+  renderDesk(app, path, await account.ready, message);
 }

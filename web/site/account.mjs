@@ -15,15 +15,44 @@ const outcomes = new Map([
 ]);
 
 export function createAccountControls(room, message) {
-  const returnTo = room ? `/rooms/${room}` : "/";
+  const page = location.pathname.replace(/\/$/, "");
+  const returnTo = room
+    ? `/rooms/${room}`
+    : ["/my-rooms", "/lobbies"].includes(page)
+      ? page
+      : "/";
   const menu = h("details", { class: "account-menu", hidden: true });
   const matchMenu = h("details", { class: "account-menu", hidden: true });
-  document.querySelector(".masthead").append(menu);
+  const tools = document.querySelector(".site-tools");
+  tools.append(menu);
   const url = new URL(location.href);
   if (url.searchParams.has("discord")) {
-    message(outcomes.get(url.searchParams.get("discord")) ?? "");
+    const text = outcomes.get(url.searchParams.get("discord"));
     url.searchParams.delete("discord");
     history.replaceState(history.state, "", url);
+    if (text) {
+      const notice = h("details", { class: "account-notice", open: true });
+      notice.append(
+        h("summary", {}, "Notification"),
+        h(
+          "div",
+          { class: "notice-options" },
+          h("p", { role: "status" }, text),
+          button(
+            "Dismiss",
+            () => {
+              notice.remove();
+              (
+                document.querySelector(".match-app [aria-selected=true]") ??
+                menu.querySelector("summary")
+              )?.focus();
+            },
+            { class: "quiet-button" },
+          ),
+        ),
+      );
+      tools.prepend(notice);
+    }
   }
 
   async function request(path = "", data) {
@@ -70,7 +99,10 @@ export function createAccountControls(room, message) {
     };
   }
 
-  function render(container, { discord, signedIn, guest, linked, canUnlink }) {
+  function render(
+    container,
+    { discord, signedIn, guest, linked, canUnlink, discordId },
+  ) {
     container.hidden = !discord && !signedIn;
     if (container.hidden) return;
     const description = signedIn
@@ -83,11 +115,31 @@ export function createAccountControls(room, message) {
           ? "Your first Discord sign-in keeps this guest profile and its seats."
           : "Sign in with Discord or play as a guest.";
     container.replaceChildren(
-      h("summary", {}, "Account"),
+      h(
+        "summary",
+        {},
+        discordId
+          ? h("img", {
+              src: "/assets/icons/ui/discord.svg",
+              alt: "",
+              width: 16,
+              height: 16,
+            })
+          : null,
+        discordId ? "Discord" : "Account",
+      ),
       h(
         "div",
         { class: "account-options" },
         h("p", {}, description),
+        discordId
+          ? h(
+              "p",
+              { class: "discord-id" },
+              "Discord ID ",
+              h("bdi", {}, discordId),
+            )
+          : null,
         signedIn ? control("Sign out", endSession("/signout", false)) : null,
         signedIn && canUnlink
           ? control("Unlink Discord", endSession("/discord/unlink", true))
@@ -97,13 +149,14 @@ export function createAccountControls(room, message) {
     );
   }
 
-  void request()
+  const ready = request()
     .then((data) => {
       render(menu, data);
       render(matchMenu, data);
+      return data;
     })
     .catch(() => {
       // Account availability is independent of room play.
     });
-  return matchMenu;
+  return { matchMenu, ready };
 }

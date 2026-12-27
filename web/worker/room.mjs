@@ -165,6 +165,7 @@ export class Room extends DurableObject {
         ready: room.members[index]?.ready ?? false,
       })),
       started: Boolean(room.record),
+      expiresAt: room.expires,
     };
   }
 

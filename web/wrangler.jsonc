@@ -26,8 +26,9 @@
   ],
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api", "/api/*"],
+    "run_worker_first": ["/api", "/api/*", "/preview", "/preview.html", "/preview.mjs", "/browser.mjs"],
   },
   "ratelimits": [
     {
@@ -54,8 +55,9 @@
       "preview_urls": false,
       "assets": {
         "directory": "./dist",
+        "binding": "ASSETS",
         "not_found_handling": "single-page-application",
-        "run_worker_first": ["/api", "/api/*"],
+        "run_worker_first": ["/api", "/api/*", "/preview", "/preview.html", "/preview.mjs", "/browser.mjs"],
       },
       "durable_objects": {
         "bindings": [

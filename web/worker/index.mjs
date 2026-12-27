@@ -25,27 +25,85 @@ const operations = {
   choices: "POST",
 };
 
+const localHosts = ["localhost", "127.0.0.1", "[::1]"];
+const previewAssets = new Set([
+  "/preview",
+  "/preview.html",
+  "/preview.mjs",
+  "/browser.mjs",
+]);
+
+function roomRequest(env, id, operation, session, body) {
+  return env.ROOMS.getByName(id).fetch("https://room.internal/request", {
+    method: "POST",
+    body: JSON.stringify({ operation, session, body }),
+  });
+}
+
+async function playerRooms(env, player, after) {
+  const ids = player
+    ? await env.ACCOUNTS.getByName("accounts").rooms(player, after)
+    : [];
+  const rooms = await Promise.all(
+    ids.slice(0, 12).map(async (id) => {
+      const result = await roomRequest(env, id, "lobby", player);
+      if (result.status === 404) return null;
+      if (!result.ok) throw new Error("Could not load room");
+      const { seat, host, config, seats, started, expiresAt } =
+        await result.json();
+      if (!seat) return null;
+      return {
+        id,
+        seat,
+        host,
+        map: config.map,
+        deck: config.deck,
+        capacity: config.players,
+        claimed: seats.filter((entry) => entry.claimed).length,
+        started,
+        expiresAt,
+      };
+    }),
+  );
+  return Response.json(
+    { rooms: rooms.filter(Boolean), next: ids.length > 12 ? ids[11] : null },
+    {
+      headers: { "Cache-Control": "no-store" },
+    },
+  );
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const local = localHosts.includes(url.hostname);
+    if (previewAssets.has(url.pathname))
+      return local
+        ? env.ASSETS.fetch(request)
+        : new Response("Not found", { status: 404 });
     if (url.pathname === "/api/preview") {
+      if (!local) return failure("Unknown API route", 404);
       if (request.method !== "GET")
         return failure("Use GET", 405, { Allow: "GET" });
       preview ??= loadEngine();
       return Response.json(readPreview(await preview));
     }
 
-    const create = url.pathname === "/api/v1/rooms";
+    const collection = url.pathname === "/api/v1/rooms";
+    const list = collection && request.method === "GET";
+    const create = collection && !list;
     const route = url.pathname.match(
       /^\/api\/v1\/rooms\/([a-f0-9]{32})\/([a-z]+)$/,
     );
     const operation = create ? "create" : route?.[2];
     const auth = authRoute(url.pathname);
-    const roomMethod = create
-      ? "POST"
-      : Object.hasOwn(operations, operation)
-        ? operations[operation]
-        : null;
+    const roomMethod = list
+      ? "GET"
+      : create
+        ? "POST"
+        : Object.hasOwn(operations, operation)
+          ? operations[operation]
+          : null;
     const method = auth ?? roomMethod;
     if (!method) return failure("Unknown API route", 404);
     if (request.method !== method)
@@ -97,14 +155,31 @@ export default {
     if (auth) return accountRequest(request, env, url, body);
 
     const { player } = await resolvePlayer(request, env);
+    if (list) {
+      const after = url.searchParams.get("after") ?? "";
+      if (after && !/^[a-f0-9]{32}$/.test(after))
+        return failure("Invalid room cursor.", 400);
+      return playerRooms(env, player, after);
+    }
     const issueSession = !player && (create || operation === "join");
     const session = issueSession ? randomId() : player;
     const room = create ? randomId() : route[1];
-    const stub = env.ROOMS.get(env.ROOMS.idFromName(room));
-    const result = await stub.fetch("https://room.internal/request", {
-      method: "POST",
-      body: JSON.stringify({ operation, session, body }),
-    });
+    const result = await roomRequest(env, room, operation, session, body);
+    if (
+      session &&
+      result.ok &&
+      (create ||
+        operation === "join" ||
+        (operation === "lobby" && url.searchParams.has("remember")))
+    ) {
+      const { seat, expiresAt } = await result.clone().json();
+      if (seat)
+        await env.ACCOUNTS.getByName("accounts")
+          .rememberRoom(session, room, expiresAt)
+          .catch(() => {
+            console.warn("Could not index the player's room.");
+          });
+    }
     if (!result.ok || (!create && !issueSession)) return result;
     const headers = new Headers(result.headers);
     if (issueSession) headers.set("Set-Cookie", issueGuest(url, session));

@@ -22,9 +22,10 @@ execute_process(COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/engine
   OUTPUT_VARIABLE card_text COMMAND_ERROR_IS_FATAL ANY)
 configure_file(site/cards.mjs.in "${site_dir}/cards.mjs" @ONLY)
 foreach(asset IN ITEMS index.html preview.html browser.mjs preview.mjs game.mjs match.mjs game.css ui.mjs board.mjs rules.mjs turn.mjs routes.mjs cues.mjs results.mjs
-    action-names.mjs setup.mjs expansions.mjs worms.mjs account.mjs api.mjs assets/colors.css assets/icons.mjs assets/sound.mjs)
+    action-names.mjs setup.mjs expansions.mjs worms.mjs account.mjs api.mjs home.mjs site.css assets/colors.css assets/icons.mjs assets/sound.mjs)
   configure_file("site/${asset}" "${site_dir}/${asset}" COPYONLY)
 endforeach()
+configure_file("../design/game/map-diagrams/campus.svg" "${site_dir}/assets/campus.svg" COPYONLY)
 
 file(GLOB_RECURSE icon_assets CONFIGURE_DEPENDS
   RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/site" "site/assets/icons/*.svg")

@@ -111,14 +111,18 @@ export async function accountRequest(request, env, url, body) {
   const accounts = env.ACCOUNTS.getByName("accounts");
   const headers = new Headers({ "Cache-Control": "no-store" });
   if (url.pathname === prefix) {
+    const discordId = subject
+      ? await accounts.linked(discordProvider, subject)
+      : null;
     const linked = Boolean(
-      subject ||
+      discordId ||
       (config && guest && (await accounts.linked(discordProvider, guest))),
     );
     return Response.json(
       {
         discord: Boolean(config),
         signedIn: Boolean(subject),
+        discordId,
         guest: Boolean(guest),
         linked,
         canUnlink: Boolean(subject && (!guest || guest === subject)),
@@ -187,7 +191,7 @@ export async function accountRequest(request, env, url, body) {
   if (
     !["link", "signin"].includes(mode) ||
     typeof returnTo !== "string" ||
-    !/^(?:\/|\/rooms\/[a-f0-9]{32})$/.test(returnTo)
+    !/^(?:\/|\/my-rooms|\/lobbies|\/rooms\/[a-f0-9]{32})$/.test(returnTo)
   )
     return failure("Invalid Discord sign-in request.", 400);
   if (subject) return failure("Sign out of Discord before continuing.", 409);

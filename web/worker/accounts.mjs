@@ -20,6 +20,13 @@ export class Accounts extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS auth_attempt (
       state TEXT PRIMARY KEY, data TEXT NOT NULL, expires INTEGER NOT NULL
     )`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS room_membership (
+      subject TEXT NOT NULL, room TEXT NOT NULL, expires INTEGER NOT NULL,
+      PRIMARY KEY (subject, room)
+    )`);
+    this.sql.exec(
+      "CREATE INDEX IF NOT EXISTS membership_expiry ON room_membership (expires)",
+    );
     this.sql.exec(
       "CREATE INDEX IF NOT EXISTS session_subject ON account_session (subject)",
     );
@@ -42,11 +49,13 @@ export class Accounts extends DurableObject {
       const now = Date.now();
       this.sql.exec("DELETE FROM auth_attempt WHERE expires <= ?", now);
       this.sql.exec("DELETE FROM account_session WHERE expires <= ?", now);
+      this.sql.exec("DELETE FROM room_membership WHERE expires <= ?", now);
       const { next } = this.sql
         .exec(
           `SELECT MIN(expires) AS next FROM (
         SELECT MIN(expires) AS expires FROM auth_attempt UNION ALL
-        SELECT MIN(expires) AS expires FROM account_session
+        SELECT MIN(expires) AS expires FROM account_session UNION ALL
+        SELECT MIN(expires) AS expires FROM room_membership
       )`,
         )
         .one();
@@ -98,12 +107,47 @@ export class Accounts extends DurableObject {
     return (
       this.sql
         .exec(
-          "SELECT 1 FROM account_link WHERE provider = ? AND subject = ?",
+          "SELECT external_id FROM account_link WHERE provider = ? AND subject = ?",
           provider,
           subject,
         )
-        .toArray().length > 0
+        .toArray()[0]?.external_id ?? null
     );
+  }
+
+  rememberRoom(subject, room, expires) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      if (expires <= Date.now()) return;
+      if (
+        this.sql
+          .exec(
+            "SELECT 1 FROM room_membership WHERE subject = ? AND room = ?",
+            subject,
+            room,
+          )
+          .toArray().length
+      )
+        return;
+      await this.scheduleCleanup(expires);
+      this.sql.exec(
+        "INSERT OR IGNORE INTO room_membership VALUES (?, ?, ?)",
+        subject,
+        room,
+        expires,
+      );
+    });
+  }
+
+  rooms(subject, after) {
+    return this.sql
+      .exec(
+        "SELECT room FROM room_membership WHERE subject = ? AND room > ? AND expires > ? ORDER BY room LIMIT 13",
+        subject,
+        after,
+        Date.now(),
+      )
+      .toArray()
+      .map(({ room }) => room);
   }
 
   complete(provider, externalId, mode, guest, tokenHash) {

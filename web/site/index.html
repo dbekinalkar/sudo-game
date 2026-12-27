@@ -5,11 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>SUDO</title>
     <link rel="stylesheet" href="/game.css" />
+    <link rel="stylesheet" href="/site.css" />
     <script type="module" src="/game.mjs"></script>
   </head>
   <body>
     <header class="masthead">
-      <a href="/">SUDO</a><span id="identity"></span>
+      <a class="wordmark" href="/">SUDO</a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="/">Home</a>
+        <a href="/my-rooms">My rooms</a>
+        <a href="/lobbies">Public lobbies</a>
+      </nav>
+      <div class="site-tools"><span id="identity"></span></div>
     </header>
     <div id="status" class="status" role="status" aria-live="polite"></div>
     <main id="app"></main>

@@ -53,6 +53,8 @@ if (phase === "restore") {
   const [created] = await host.call("/api/v1/rooms", {});
   assert.equal(created.status, 201);
   const room = "/api/v1" + created.headers.get("Location");
+  const [, active] = await host.call("/api/v1/rooms");
+  assert.equal(active.rooms.length, 1);
   await delay(2200);
   for (const [operation, body] of [
     ["lobby", undefined],
@@ -63,7 +65,9 @@ if (phase === "restore") {
     assert.equal(expired.status, 404);
     assert.match(error.error, /expired/);
   }
-  console.log("Expired invitations cannot resume rooms or claim seats.");
+  const [, index] = await host.call("/api/v1/rooms");
+  assert.deepEqual(index, { rooms: [], next: null });
+  console.log("Expired rooms disappear from My rooms and reject invitations.");
 } else if (phase === "rate") {
   const guestClient = guest();
   let limited;

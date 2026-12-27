@@ -39,18 +39,6 @@ body {
   flex-basis: 100%;
   margin: 0;
 }
-.masthead .account-options {
-  position: absolute;
-  z-index: 5;
-  inset: calc(100% + 0.5rem) 0 auto auto;
-  width: min(17rem, calc(100vw - 4rem));
-  background: #fff;
-  color: #16263a;
-  border: 1px solid #b6c2d2;
-  border-radius: 0.5rem;
-  padding: 0.75rem;
-  box-shadow: 0 4px 12px #172c4530;
-}
 main,
 .status {
   max-width: 78rem;

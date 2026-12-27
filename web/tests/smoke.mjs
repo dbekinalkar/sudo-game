@@ -10,8 +10,15 @@ const wasmBinary = new Uint8Array(await asset.arrayBuffer());
 const browserFixture = readPreview(await createEngine({ wasmBinary }));
 
 const server = await fetch(new URL("/api/preview", base));
-assert.equal(server.status, 200);
-assert.deepEqual(await server.json(), browserFixture);
+const local = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname);
+if (local) {
+  assert.equal(server.status, 200);
+  assert.deepEqual(await server.json(), browserFixture);
+} else {
+  assert.equal(server.status, 404);
+  const previewPage = await fetch(new URL("/preview.html", base));
+  assert.equal(previewPage.status, 404);
+}
 assert.equal(browserFixture.players, 4);
 assert.ok(browserFixture.firstSeat >= 1 && browserFixture.firstSeat <= 4);
 assert.equal(browserFixture.deckRemaining, 42);
@@ -27,9 +34,9 @@ assert.equal(missing.status, 404);
 assert.deepEqual(await missing.json(), { error: "Unknown API route" });
 
 const post = await fetch(new URL("/api/preview", base), { method: "POST" });
-assert.equal(post.status, 405);
-assert.equal(post.headers.get("allow"), "GET");
+assert.equal(post.status, local ? 405 : 404);
+if (local) assert.equal(post.headers.get("allow"), "GET");
 
 console.log(
-  "The static and Worker WASM builds agree. SPA and API routing passed.",
+  "WASM fixture, preview visibility, SPA routing, and API routing passed.",
 );

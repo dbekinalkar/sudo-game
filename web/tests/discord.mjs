@@ -253,10 +253,28 @@ try {
   const firstStatus = await (await api(firstTime, "/api/v1/auth")).json();
   assert.equal(firstStatus.signedIn, true);
   assert.equal(firstStatus.guest, false);
+  assert.equal(firstStatus.discordId, unknownId);
   assert.equal((await api(firstTime, `${roomApi}/view`)).status(), 403);
   const firstRoom = await api(firstTime, "/api/v1/rooms", {});
   assert.equal(firstRoom.status(), 201);
   assert.equal((await firstRoom.json()).host, true);
+  const firstDesk = await firstTime.newPage();
+  await firstDesk.goto(origin);
+  await firstDesk.getByRole("heading", { name: "Match desk" }).waitFor();
+  await firstDesk
+    .locator(`a.room-row[href="${firstRoom.headers().location}"]`)
+    .waitFor();
+  assert.equal(
+    await firstDesk.locator(`a.room-row[href="${room}"]`).count(),
+    0,
+  );
+  await firstDesk.locator(".site-tools .account-menu summary").click();
+  await firstDesk.getByText(unknownId, { exact: true }).waitFor();
+  await firstDesk.getByRole("link", { name: "View all rooms" }).click();
+  await firstDesk.getByRole("heading", { name: "My rooms" }).waitFor();
+  await firstDesk.getByRole("link", { name: "Public lobbies" }).click();
+  await firstDesk.getByRole("heading", { name: "Public lobbies" }).waitFor();
+  await firstDesk.close();
 
   await page.reload();
   await page.getByRole("tab", { name: "Help" }).click();
@@ -275,6 +293,8 @@ try {
     .getByRole("status")
     .filter({ hasText: "Discord linked. Your seat stays yours." })
     .waitFor();
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  assert.equal(await page.locator(".account-notice").count(), 0);
   assert.deepEqual(await view(guest), privateView);
   assert.equal(
     (await guest.cookies()).find(({ name }) => name === "sudo_account")
@@ -295,6 +315,19 @@ try {
   const recovered = await api(recovery, redirect.pathname + redirect.search);
   assert.equal(recovered.headers().location, `${room}?discord=signed-in`);
   assert.deepEqual(await view(recovery), privateView);
+  const tracked = await (await api(recovery, "/api/v1/rooms")).json();
+  assert.deepEqual(
+    tracked.rooms.map(({ id, seat, started }) => [
+      `/rooms/${id}`,
+      seat,
+      started,
+    ]),
+    [[room, 1, true]],
+  );
+  assert.deepEqual(await (await api(unrelated, "/api/v1/rooms")).json(), {
+    rooms: [],
+    next: null,
+  });
   await unrelated.addCookies(pending);
   const previousExchanges = exchanges;
   assert.equal(

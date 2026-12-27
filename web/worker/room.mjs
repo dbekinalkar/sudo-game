@@ -115,6 +115,7 @@ export class Room extends DurableObject {
         ? Math.min(ttl * 1000, roomLifetime)
         : roomLifetime;
     this.sql = ctx.storage.sql;
+    this.accounts = env.ACCOUNTS.getByName("accounts");
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY, data TEXT NOT NULL)",
     );
@@ -152,7 +153,32 @@ export class Room extends DurableObject {
     );
   }
 
-  lobby(room, session) {
+  async lobby(room, session, includeNames = true) {
+    const names = includeNames
+      ? new Map(
+          (
+            await this.accounts.seatNames(
+              room.members.filter(Boolean).map((member) => member.session),
+            )
+          ).map(({ subject, username }) => [subject, username]),
+        )
+      : null;
+    const seats = await Promise.all(
+      Array.from({ length: room.config.players }, async (_, index) => {
+        const member = room.members[index];
+        return {
+          claimed: Boolean(member),
+          ready: member?.ready ?? false,
+          ...(member && names
+            ? {
+                name:
+                  names.get(member.session) ??
+                  (await this.guestName(member.session)),
+              }
+            : {}),
+        };
+      }),
+    );
     return {
       revision: room.revision,
       host: Boolean(session && room.members[0]?.session === session),
@@ -160,13 +186,23 @@ export class Room extends DurableObject {
         ? room.members.findIndex((member) => member?.session === session) + 1
         : 0,
       config: room.config,
-      seats: Array.from({ length: room.config.players }, (_, index) => ({
-        claimed: Boolean(room.members[index]),
-        ready: room.members[index]?.ready ?? false,
-      })),
+      seats,
       started: Boolean(room.record),
       expiresAt: room.expires,
     };
+  }
+
+  async guestName(session) {
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(`${this.ctx.id}:${session}`),
+    );
+    const code = Array.from(new Uint8Array(digest, 0, 3), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    )
+      .join("")
+      .toUpperCase();
+    return `Guest ${code}`;
   }
 
   async match(room) {
@@ -196,16 +232,17 @@ export class Room extends DurableObject {
       };
       await this.ctx.storage.setAlarm(room.expires);
       this.save(room);
-      return response(this.lobby(room, session), 201);
+      return response(await this.lobby(room, session), 201);
     }
     if (!room || Date.now() >= room.expires)
       return failure("This invite is missing or expired.", 404);
     const index = session
       ? room.members.findIndex((member) => member?.session === session)
       : -1;
-    if (operation === "lobby") return response(this.lobby(room, session));
+    if (operation === "lobby" || operation === "summary")
+      return response(await this.lobby(room, session, operation === "lobby"));
     if (operation === "join") {
-      if (index >= 0) return response(this.lobby(room, session));
+      if (index >= 0) return response(await this.lobby(room, session));
       if (room.record) return failure("The match has already started.", 409);
       if (
         !session ||
@@ -345,7 +382,10 @@ export class Room extends DurableObject {
           room.members.length = Math.min(room.members.length, players);
           for (const member of room.members) if (member) member.ready = false;
         } else {
-          if (!this.lobby(room, session).seats.every((seat) => seat.ready))
+          if (
+            room.members.filter((member) => member?.ready).length !==
+            room.config.players
+          )
             return failure("Every seat must be ready.", 409);
           this.engine ??= await loadEngine();
           const [seed] = crypto.getRandomValues(new Uint32Array(1));
@@ -362,6 +402,6 @@ export class Room extends DurableObject {
     }
     room.revision++;
     this.save(room);
-    return response(this.lobby(room, session));
+    return response(await this.lobby(room, session));
   }
 }

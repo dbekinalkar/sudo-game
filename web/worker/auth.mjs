@@ -13,6 +13,7 @@ const callbackPath = `${prefix}/discord/callback`;
 const guestCookie = "sudo_guest";
 const accountCookie = "sudo_account";
 const attemptCookie = "sudo_discord_state";
+const stageHint = "sudo_stage";
 const guestSeconds = 7 * 24 * 60 * 60;
 const encoder = new TextEncoder();
 
@@ -48,6 +49,14 @@ function cookie(url, name, value, seconds, path = "/") {
 
 export function issueGuest(url, guest) {
   return cookie(url, guestCookie, guest, guestSeconds);
+}
+
+// UI hint only. Every staging room request verifies the HttpOnly account cookie.
+function browserStageHint(url, seconds) {
+  return cookie(url, stageHint, seconds ? "1" : "", seconds).replace(
+    "; HttpOnly",
+    "",
+  );
 }
 
 async function digest(value) {
@@ -94,7 +103,6 @@ const routes = new Map([
   [prefix, "GET"],
   [`${prefix}/discord/start`, "POST"],
   [`${prefix}/signout`, "POST"],
-  [`${prefix}/discord/unlink`, "POST"],
 ]);
 
 export function authRoute(path) {
@@ -107,6 +115,7 @@ export function isDiscordCallback(path) {
 
 export async function accountRequest(request, env, url, body) {
   const config = discordConfiguration(env, url, callbackPath);
+  const staging = env.STAGING_DISCORD_ONLY === "true";
   const { guest, tokenHash, subject } = await resolvePlayer(request, env);
   const accounts = env.ACCOUNTS.getByName("accounts");
   const headers = new Headers({ "Cache-Control": "no-store" });
@@ -124,9 +133,11 @@ export async function accountRequest(request, env, url, body) {
         signedIn: Boolean(subject),
         discordId: profile?.id ?? null,
         discordUsername: profile?.username ?? null,
+        discordAvatar: profile?.avatar
+          ? `https://cdn.discordapp.com/avatars/${profile.id}/${profile.avatar}.webp?size=64`
+          : null,
         guest: Boolean(guest),
         linked,
-        canUnlink: Boolean(subject && (!guest || guest === subject)),
       },
       { headers },
     );
@@ -134,21 +145,7 @@ export async function accountRequest(request, env, url, body) {
   if (url.pathname === `${prefix}/signout`) {
     if (tokenHash) await accounts.signOut(tokenHash);
     headers.append("Set-Cookie", cookie(url, accountCookie, "", 0));
-    return new Response(null, { status: 204, headers });
-  }
-  if (url.pathname === `${prefix}/discord/unlink`) {
-    if (!subject)
-      return failure("Sign in with Discord to unlink your account.", 401);
-    const player = await accounts.unlink(discordProvider, tokenHash, guest);
-    if (player === "conflict")
-      return failure(
-        "Unlink from the browser that linked this account or from a fresh browser.",
-        409,
-      );
-    if (!player)
-      return failure("Sign in with Discord to unlink your account.", 401);
-    headers.append("Set-Cookie", cookie(url, accountCookie, "", 0));
-    headers.append("Set-Cookie", issueGuest(url, player));
+    if (staging) headers.append("Set-Cookie", browserStageHint(url, 0));
     return new Response(null, { status: 204, headers });
   }
   if (url.pathname === callbackPath) {
@@ -180,13 +177,21 @@ export async function accountRequest(request, env, url, body) {
       guest,
       await digest(token),
       profile.username,
+      profile.avatar,
     );
-    return result(
+    const response = result(
       url,
       outcome,
       attempt.returnTo,
       ["linked", "signed-in"].includes(outcome) ? token : undefined,
     );
+    if (staging && ["linked", "signed-in"].includes(outcome)) {
+      response.headers.append(
+        "Set-Cookie",
+        browserStageHint(url, accountLifetime / 1000),
+      );
+    }
+    return response;
   }
   if (!config) return failure("Discord sign-in is unavailable here.", 503);
   const { mode, returnTo } = body;
@@ -196,7 +201,11 @@ export async function accountRequest(request, env, url, body) {
     !/^(?:\/|\/my-rooms|\/lobbies|\/rooms\/[a-f0-9]{32})$/.test(returnTo)
   )
     return failure("Invalid Discord sign-in request.", 400);
-  if (subject) return failure("Sign out of Discord before continuing.", 409);
+  if (subject) {
+    if (!staging) return failure("Sign out of Discord before continuing.", 409);
+    headers.append("Set-Cookie", browserStageHint(url, accountLifetime / 1000));
+    return Response.json({ resume: true }, { headers });
+  }
   if (mode === "link" && !guest)
     return failure("Create or join a room as a guest first.", 403);
   const state = secretToken();

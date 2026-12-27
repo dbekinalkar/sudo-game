@@ -26,6 +26,8 @@ async function startWorker(persist, variables = []) {
       "dev",
       "--env",
       "staging",
+      "--var",
+      "STAGING_DISCORD_ONLY:false",
       "--ip",
       "127.0.0.1",
       "--port",

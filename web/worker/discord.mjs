@@ -79,11 +79,15 @@ export async function discordUser(token) {
     signal: AbortSignal.timeout(8000),
   });
   if (!userResponse.ok) throw new Error("Discord identity lookup failed.");
-  const { id, username } = await userResponse.json();
+  const { id, username, avatar } = await userResponse.json();
   if (typeof id !== "string" || !/^\d{17,20}$/.test(id))
     throw new Error("Invalid Discord identity.");
   return {
     id,
+    avatar:
+      typeof avatar === "string" && /^(?:a_)?[a-f0-9]{32}$/.test(avatar)
+        ? avatar
+        : null,
     username:
       typeof username === "string" && username.length <= 64
         ? username.trim()

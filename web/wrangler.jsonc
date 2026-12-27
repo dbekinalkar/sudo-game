@@ -52,6 +52,7 @@
   "env": {
     "staging": {
       "name": "sudo-web-staging",
+      "vars": { "STAGING_DISCORD_ONLY": "true" },
       "preview_urls": false,
       "assets": {
         "directory": "./dist",

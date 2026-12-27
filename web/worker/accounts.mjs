@@ -18,6 +18,10 @@ export class Accounts extends DurableObject {
       provider TEXT NOT NULL, subject TEXT NOT NULL, username TEXT NOT NULL,
       PRIMARY KEY (provider, subject)
     )`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS account_avatar (
+      provider TEXT NOT NULL, subject TEXT NOT NULL, hash TEXT NOT NULL,
+      PRIMARY KEY (provider, subject)
+    )`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS account_session (
       token_hash TEXT PRIMARY KEY, subject TEXT NOT NULL, expires INTEGER NOT NULL
     )`);
@@ -123,14 +127,25 @@ export class Accounts extends DurableObject {
     return (
       this.sql
         .exec(
-          `SELECT account_link.external_id AS id, account_profile.username
+          `SELECT account_link.external_id AS id, account_profile.username, account_avatar.hash AS avatar
        FROM account_link LEFT JOIN account_profile USING (provider, subject)
+       LEFT JOIN account_avatar USING (provider, subject)
        WHERE provider = ? AND subject = ?`,
           provider,
           subject,
         )
         .toArray()[0] ?? null
     );
+  }
+
+  seatNames(subjects) {
+    return this.sql
+      .exec(
+        `SELECT subject, username FROM account_profile
+       WHERE provider = 'discord' AND subject IN (${subjects.map(() => "?").join(",")})`,
+        ...subjects,
+      )
+      .toArray();
   }
 
   rememberRoom(subject, room, expires) {
@@ -168,7 +183,7 @@ export class Accounts extends DurableObject {
       .map(({ room }) => room);
   }
 
-  complete(provider, externalId, mode, guest, tokenHash, username) {
+  complete(provider, externalId, mode, guest, tokenHash, username, avatar) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const linked = this.sql
         .exec(
@@ -204,6 +219,19 @@ export class Accounts extends DurableObject {
             subject,
             username,
           );
+        if (avatar)
+          this.sql.exec(
+            "INSERT OR REPLACE INTO account_avatar VALUES (?, ?, ?)",
+            provider,
+            subject,
+            avatar,
+          );
+        else if (avatar === null)
+          this.sql.exec(
+            "DELETE FROM account_avatar WHERE provider = ? AND subject = ?",
+            provider,
+            subject,
+          );
         this.sql.exec(
           "INSERT INTO account_session VALUES (?, ?, ?)",
           tokenHash,
@@ -220,25 +248,5 @@ export class Accounts extends DurableObject {
       "DELETE FROM account_session WHERE token_hash = ?",
       tokenHash,
     );
-  }
-
-  unlink(provider, tokenHash, guest) {
-    const subject = this.resolve(tokenHash);
-    if (!subject || !this.linked(provider, subject)) return null;
-    if (guest && guest !== subject) return "conflict";
-    this.ctx.storage.transactionSync(() => {
-      this.sql.exec(
-        "DELETE FROM account_profile WHERE provider = ? AND subject = ?",
-        provider,
-        subject,
-      );
-      this.sql.exec(
-        "DELETE FROM account_link WHERE provider = ? AND subject = ?",
-        provider,
-        subject,
-      );
-      this.sql.exec("DELETE FROM account_session WHERE subject = ?", subject);
-    });
-    return subject;
   }
 }

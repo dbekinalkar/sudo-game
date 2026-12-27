@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 
 const base = process.argv[2] ?? "http://127.0.0.1:8787";
+const expansion = process.env.SUDO_AUDIT_EXPANSION === "1";
+const roster = expansion ? ["aws", "att", "spacex", "crowdstrike"] : null;
+const lastSeat = expansion ? "CrowdStrike" : "Virus";
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
   args: ["--no-sandbox"],
@@ -104,6 +107,15 @@ const priority = new Map([
   ["virus/Sync", ["compile"]],
   ["worm/Init", ["refresh", "hop"]],
   ["worm/Run", ["subroutine", "scan", "battle", "worm-move"]],
+  [
+    "aws/Run",
+    ["aws-connect", "aws-build", "aws-recruit", "aws-service", "aws-enable"],
+  ],
+  ["at&t/Run", ["att"]],
+  ["spacex/Run", ["spacex"]],
+  ["crowdstrike/Init", ["crowd"]],
+  ["crowdstrike/Run", ["crowd"]],
+  ["crowdstrike/Sync", ["crowd"]],
 ]);
 const used = new Set();
 const TabNames = [
@@ -348,6 +360,10 @@ try {
           if (!node.textContent.trim() && !node.getAttribute("aria-label"))
             issues.push("Unlabeled control");
           if (
+            /\b(?:Aws|Att|Spacex|Crowdstrike|Scale ai)\b/.test(node.textContent)
+          )
+            issues.push("Expansion faction name has incorrect spelling");
+          if (
             [...node.textContent.matchAll(/\b(?:IBM|GNU)\b/gi)].some(
               ([name]) => name !== name.toUpperCase(),
             )
@@ -398,12 +414,19 @@ try {
   await host.waitForURL("**/rooms/*");
   url = host.url();
   await host.locator("select[name=players]").selectOption("4");
+  if (roster)
+    for (const [index, faction] of roster.entries())
+      await host
+        .locator("select[name=faction]")
+        .nth(index)
+        .selectOption(faction);
+
   await activate(
     host,
     host.getByRole("button", { name: "Save settings" }),
     "Save room settings",
   );
-  await host.getByText("Seat 4 · Virus · Open").waitFor();
+  await host.getByText("Seat 4 · " + lastSeat + " · Open").waitFor();
   for (const [index, guest] of guests.entries()) {
     await guest.goto(url);
     await activate(
@@ -469,6 +492,10 @@ try {
           page.getByRole("tab", { name, exact: true }),
           "Inspect " + name,
         );
+      if (process.env.SUDO_AUDIT_SCREENSHOTS)
+        await page.screenshot({
+          path: process.env.SUDO_AUDIT_SCREENSHOTS + "/turn-" + turn + ".png",
+        });
       const info = page
         .getByRole("button", { name: /^Info: Clearing / })
         .first();
@@ -488,6 +515,7 @@ try {
   console.log(
     JSON.stringify(
       {
+        roster: roster ?? ["microsoft", "ibm", "gnu", "virus"],
         stop: winner ? { winner, turn } : { turn: 20 },
         checks,
         recoveryChecks,

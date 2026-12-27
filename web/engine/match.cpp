@@ -875,16 +875,16 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
         << ",\"available\":" << view.module_market[index] << ",\"owners\":[";
     for (std::size_t player = 0; player < match->player_count(); ++player)
       out << (player ? "," : "") << view.compiled_modules[player][index];
-    out << "],\"wormInventory\":";
-    json_list(
-        out, std::span{view.worms}.first(view.turn_order.count),
-        [&](const auto &worm) {
-          out << (worm ? std::ranges::count_if(worm->modules,
-                                               [type](const auto &module) {
-                                                 return module.type == type;
-                                               })
-                       : 0);
-        });
+    const auto inventory = [type](const auto &worm) {
+      return worm ? std::ranges::count_if(
+                        worm->modules,
+                        [type](const auto &item) { return item.type == type; })
+                  : 0;
+    };
+    out << "],\"wormInventory\":" << inventory(view.worm)
+        << ",\"wormInventories\":";
+    json_list(out, std::span{view.worms}.first(view.turn_order.count),
+              [&](const auto &worm) { out << inventory(worm); });
     out << '}';
   }
   json_text(out << "],\"map\":", map_name(view.map.kind));
@@ -1052,9 +1052,26 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
     response_at({}, *view.scale->bounty_responder, "Bounty");
   else if (view.swarm_fault_responder)
     response_at({}, *view.swarm_fault_responder, "Fault Tolerance");
+  else if (view.exchange_giver)
+    response_at({}, *view.exchange_giver, "Peer-to-Peer Exchange");
   else if (view.aws && !view.aws->outage.empty())
     response_at({}, *view.standard->seat_for(Faction::aws), "Service outage");
-  else if (view.worm_battle) {
+  else if (view.storage_hub)
+    response_at(view.storage_hub->from,
+                view.storage_hub->responder.value_or(view.active),
+                "Storage Hub");
+  else if (view.gnu && !view.gnu->response_choices.empty()) {
+    if (view.gnu->response_choices.size() > 1)
+      response_at({}, view.active, "Choose next GNU response");
+    else if (view.gnu->response_choices.front() == GnuResponse::repo)
+      response_at({}, *view.standard->seat_for(Faction::gnu), "Trim the Repo");
+    else if (view.gnu->response_choices.front() == GnuResponse::copyleft)
+      response_at(view.gnu->copyleft, *view.gnu->copyleft_actor, "Copyleft");
+    else
+      response_at(view.restore->from,
+                  *view.standard->seat_for(Faction::microsoft),
+                  "System Restore");
+  } else if (view.worm_battle) {
     const auto &choice = *view.worm_battle;
     out << ",\"battleWorm\":" << number(choice.worm);
     if (choice.rolls)
@@ -1089,10 +1106,6 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
   else if (view.casualties)
     response_at(view.casualties->node, view.casualties->victim,
                 "Choose losses");
-  else if (view.storage_hub)
-    response_at(view.storage_hub->from,
-                view.storage_hub->responder.value_or(view.active),
-                "Storage Hub");
   else if (view.retry_attack)
     response_at(view.retry_attack->node, view.retry_attack->attacker,
                 "Retry attack");
@@ -1101,8 +1114,6 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
         view.restore->from,
         view.standard->seat_for(Faction::microsoft).value_or(view.active),
         "System Restore");
-  else if (view.gnu && view.gnu->copyleft && view.gnu->copyleft_actor)
-    response_at(*view.gnu->copyleft, *view.gnu->copyleft_actor, "Copyleft");
   else if (view.movement_effect) {
     if (const auto *site =
             std::get_if<NodeId>(&view.movement_effect->destination))

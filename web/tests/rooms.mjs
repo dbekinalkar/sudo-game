@@ -54,12 +54,15 @@ if (phase === "restore") {
     assert.equal(response.status, expected, JSON.stringify(value));
     return value;
   };
+  const expansion = phase === "save-expansion";
   const config = {
     players: 4,
     map: "campus",
     deck: "base",
     setup: "standard",
-    factions: ["microsoft", "ibm", "gnu", "virus"],
+    factions: expansion
+      ? ["aws", "att", "spacex", "crowdstrike"]
+      : ["microsoft", "ibm", "gnu", "virus"],
     landmarks: 0,
   };
   await call(host, "configure", config);
@@ -109,11 +112,25 @@ if (phase === "restore") {
   const command = placement.commands.split(" ")[0];
   const actor = clients[placement.seat - 1];
   const other = clients[placement.seat % 4];
+  let args = commands[command];
+  if (expansion) {
+    args = [];
+    for (;;) {
+      const guided = await call(actor, "choices", {
+        revision,
+        command,
+        prefix: args,
+      });
+      if (guided.complete) break;
+      assert(guided.options.length);
+      args.push(guided.options[0].value);
+    }
+  }
   const payload = {
     id: "placement",
     revision: 0,
     command,
-    args: commands[command],
+    args,
   };
   await call(other, "action", payload, 422);
   await call(outsider, "action", { ...payload, seat: placement.seat }, 403);
@@ -135,7 +152,7 @@ if (phase === "restore") {
     clients.map((client) => call(client, "view")),
   );
   for (const view of views) assert.equal(view.revision, 1);
-  if (phase === "save") {
+  if (phase === "save" || expansion) {
     assert(statePath, "Supply a path for the restart fixture");
     await writeFile(
       statePath,

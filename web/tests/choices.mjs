@@ -9,6 +9,8 @@ const engine = await init({
     new URL("../dist/engine/sudo_core.wasm", import.meta.url),
   ),
 });
+export const expansionFixtures = [];
+let fixtureActions;
 const call = (operation, ...args) =>
   JSON.parse(engineCall(engine, operation, ...args));
 function query(seat, command, prefix = []) {
@@ -91,6 +93,7 @@ function chooseSetup(seat, command, selection = []) {
     prefix.push(selected.value);
   }
   const before = call("view", seat);
+  fixtureActions?.push([seat, actionText(command, prefix)]);
   assert.deepEqual(
     call("action", seat, before.revision, actionText(command, prefix)),
     {},
@@ -335,6 +338,8 @@ for (const [faction, commands] of Object.entries(factionTurns)) {
     call("create", 42, "campus", "base", seats, "standard", roster, 0, 0),
     {},
   );
+  const initial = engineCall(engine, "save");
+  fixtureActions = [];
   const key = faction === "crowdstrike" ? "crowdstrike" : faction;
   while (call("view", 1).placementSeat) {
     const seat = call("view", 1).placementSeat;
@@ -388,6 +393,7 @@ for (const [faction, commands] of Object.entries(factionTurns)) {
       choice.push(next.value);
     }
     performed.push([seat, available, ...choice]);
+    fixtureActions.push([seat, actionText(available, choice)]);
     assert.deepEqual(
       call("action", seat, view.revision, actionText(available, choice)),
       {},
@@ -404,6 +410,13 @@ for (const [faction, commands] of Object.entries(factionTurns)) {
     1,
     JSON.stringify({ faction, performed }),
   );
+  expansionFixtures.push({
+    name: faction,
+    seats,
+    initial,
+    actions: fixtureActions,
+  });
+  fixtureActions = undefined;
   console.log("Full guided turn passed for " + faction + ".");
 }
 
@@ -426,6 +439,7 @@ function apply(seat, command, args = []) {
     query(seat, command, prefix).complete,
     JSON.stringify({ seat, command, prefix }),
   );
+  fixtureActions?.push([seat, actionText(command, args)]);
   assert.deepEqual(
     call(
       "action",
@@ -478,6 +492,8 @@ for (const [profile, ability] of Object.entries(expected)) {
   for (let seed = 1; seed < 100 && !played; seed++) {
     setupWorms(seed, "microsoft worm", { 2: [profile, "F2"] });
     if (call("view", 1).active !== 1) continue;
+    const initial = engineCall(engine, "save");
+    fixtureActions = [];
     for (let i = 0; i < 3; i++) apply(1, "end");
     apply(2, "hop", ["B3"]);
     apply(2, "end");
@@ -489,6 +505,13 @@ for (const [profile, ability] of Object.entries(expected)) {
     const record = engineCall(engine, "save");
     assert.deepEqual(call("restore", record), {});
     assert.deepEqual(call("view", 2), wasm);
+    expansionFixtures.push({
+      name: profile,
+      seats: 2,
+      initial,
+      actions: fixtureActions,
+    });
+    fixtureActions = undefined;
     played = true;
   }
   assert(played, "No legal guided ability for " + profile);
@@ -498,6 +521,8 @@ let swiftPlayed = false;
 for (let seed = 1; seed <= 32 && !swiftPlayed; seed++) {
   setupWorms(seed, "microsoft worm", { 2: ["ronin", "F2"] });
   if (call("view", 1).active !== 1) continue;
+  const initial = engineCall(engine, "save");
+  fixtureActions = [];
   for (let i = 0; i < 3; i++) apply(1, "end");
   apply(2, "hop", ["B3"]);
   for (let i = 0; i < 3; i++) apply(2, "end");
@@ -507,6 +532,13 @@ for (let seed = 1; seed <= 32 && !swiftPlayed; seed++) {
   assert.equal(call("view", 1).response.step, "Swift Strike");
   assert.deepEqual(query(1, "worm-battle").options, []);
   apply(2, "worm-battle", ["yes"]);
+  expansionFixtures.push({
+    name: "ronin",
+    seats: 2,
+    initial,
+    actions: fixtureActions,
+  });
+  fixtureActions = undefined;
   swiftPlayed = true;
 }
 assert(swiftPlayed);
@@ -523,6 +555,8 @@ for (let seed = 1; seed <= 64 && !protectorPlayed; seed++) {
   assert.deepEqual(first.worms[1].market, first.worms[2].market);
   assert.equal(first.players[1].profile, "thief");
   assert.equal(first.players[2].profile, "arbiter");
+  const initial = engineCall(engine, "save");
+  fixtureActions = [];
   apply(3, "hop", ["B3"]);
   for (let i = 0; i < 3; i++) apply(3, "end");
   if (call("view", 1).active !== 2) continue;
@@ -534,6 +568,13 @@ for (let seed = 1; seed <= 64 && !protectorPlayed; seed++) {
   assert.deepEqual(query(3, "worm-battle").options, []);
   apply(1, "worm-battle", ["yes"]);
   assert.equal(call("view", 3).players[2].score, 1);
+  expansionFixtures.push({
+    name: "arbiter",
+    seats: 3,
+    initial,
+    actions: fixtureActions,
+  });
+  fixtureActions = undefined;
   protectorPlayed = true;
 }
 assert(protectorPlayed);
@@ -563,7 +604,16 @@ for (let seed = 1; seed <= 32 && !hostPlayed; seed++) {
   assert.deepEqual(query(1, "host").options, []);
   assert.deepEqual(call("restore", engineCall(engine, "save")), {});
   assert.deepEqual(call("view", view.active), prompt);
+  const initial = engineCall(engine, "save");
+  fixtureActions = [];
   apply(view.active, "host", [String(prompt.hostOptions[0].id)]);
+  expansionFixtures.push({
+    name: "worm-host",
+    seats: 3,
+    initial,
+    actions: fixtureActions,
+  });
+  fixtureActions = undefined;
   assert.equal(
     call("view", view.active).worms[view.active - 1].modules.length,
     prompt.worms[view.active - 1].modules.length + 1,
@@ -598,9 +648,14 @@ for (let seed = 1; seed <= 64 && !pairedDamage; seed++) {
   assert.deepEqual(call("restore", engineCall(engine, "save")), {});
   assert.deepEqual(call("view", 1), view);
   assert.deepEqual(query(pending === 2 ? 3 : 2, "worm-damage").options, []);
+  const initial = engineCall(engine, "save");
+  fixtureActions = [];
   chooseSetup(pending, "worm-damage");
   const second = call("view", 1).response;
-  if (second?.step !== "Choose module damage") continue;
+  if (second?.step !== "Choose module damage") {
+    fixtureActions = undefined;
+    continue;
+  }
   assert.notEqual(second.responder, pending);
   assert.deepEqual(call("restore", engineCall(engine, "save")), {});
   chooseSetup(second.responder, "worm-damage");
@@ -608,6 +663,13 @@ for (let seed = 1; seed <= 64 && !pairedDamage; seed++) {
     call("view", 1).worms[1].damage + call("view", 1).worms[2].damage,
     0,
   );
+  expansionFixtures.push({
+    name: "worm-damage",
+    seats: 3,
+    initial,
+    actions: fixtureActions,
+  });
+  fixtureActions = undefined;
   pairedDamage = true;
 }
 assert(pairedDamage);
@@ -647,7 +709,15 @@ for (let seed = 1; seed <= 32 && !swarmHost; seed++) {
       const saved = engineCall(engine, "save");
       assert.deepEqual(call("restore", saved), {});
       assert.deepEqual(call("view", 1), view);
+      fixtureActions = [];
       apply(1, "host", [String(view.hostOptions[0].id)]);
+      expansionFixtures.push({
+        name: "swarm-host",
+        seats: 4,
+        initial: saved,
+        actions: fixtureActions,
+      });
+      fixtureActions = undefined;
       swarmHost = true;
       break;
     }
@@ -671,3 +741,46 @@ assert(swarmHost);
 console.log(
   "AI Swarm Cascade resumed a private host selection after restoring the record.",
 );
+
+const draftRoster = ["aws", "ibm", "microsoft", "att", "spacex"];
+const factionKeys = new Map([
+  ["AWS", "aws"],
+  ["IBM", "ibm"],
+  ["Microsoft", "microsoft"],
+  ["AT&T", "att"],
+  ["SpaceX", "spacex"],
+]);
+for (const seats of [2, 3, 4]) {
+  for (const mode of ["standard", "draft"]) {
+    const roster = draftRoster.slice(0, seats + (mode === "draft" ? 1 : 0));
+    assert.deepEqual(
+      call("create", 53, "campus", "base", seats, mode, roster.join(" "), 0, 0),
+      {},
+    );
+    const initial = engineCall(engine, "save");
+    fixtureActions = [];
+    for (
+      let view = call("view", 1);
+      view.draftSeat || view.placementSeat;
+      view = call("view", 1)
+    ) {
+      const seat = view.draftSeat ?? view.placementSeat;
+      if (view.draftSeat && !view.draftPlacement) chooseSetup(seat, "draft");
+      else {
+        const faction =
+          view.draftPlacement?.faction ?? view.players[seat - 1].faction;
+        chooseSetup(seat, "setup-" + factionKeys.get(faction));
+      }
+    }
+    if (mode === "draft")
+      for (let seat = 1; seat <= seats; seat++) chooseSetup(seat, "keep");
+    assert.equal(call("view", 1).turn, 1);
+    expansionFixtures.push({
+      name: mode + "-" + seats,
+      seats,
+      initial,
+      actions: fixtureActions,
+    });
+    fixtureActions = undefined;
+  }
+}

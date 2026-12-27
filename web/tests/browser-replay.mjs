@@ -1,7 +1,7 @@
 import { reachCheckpoint, trials } from "./faction-scenarios.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -66,9 +66,30 @@ async function attach(context, seat, debug = false, project = (view) => view) {
     await route.abort();
   });
   const page = await context.newPage();
-  page.setDefaultTimeout(12000);
-  await page.goto(base + room + (debug ? "?debug=1" : ""));
-  await page.getByRole("tab", { name: "Board", exact: true }).waitFor();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.setDefaultTimeout(15000);
+  try {
+    await page.goto(base + room + (debug ? "?debug=1" : ""));
+  } catch (error) {
+    if (!error.message.includes("ERR_NETWORK_CHANGED")) throw error;
+    await page.goto(base + room + (debug ? "?debug=1" : ""));
+  }
+  try {
+    await page.getByRole("tab", { name: "Board", exact: true }).waitFor();
+  } catch (error) {
+    const status = await page
+      .locator("#status")
+      .textContent({ timeout: 1000 })
+      .catch(() => "");
+    throw new Error(
+      "Match did not open for seat " +
+        seat +
+        " · " +
+        [status, ...errors].filter(Boolean).join(" · "),
+      { cause: error },
+    );
+  }
   return page;
 }
 
@@ -1372,6 +1393,7 @@ async function moduleOwnership() {
     available: 0,
     owners: [1, 0],
     wormInventory: 0,
+    wormInventories: [0, 0],
   });
   play(1, "end");
   play(1, "end");
@@ -1383,6 +1405,7 @@ async function moduleOwnership() {
     available: 0,
     owners: [0, 0],
     wormInventory: 1,
+    wormInventories: [0, 1],
   };
   assert.deepEqual(compiler(1), transferred);
   assert.deepEqual(compiler(2), transferred);
@@ -1398,7 +1421,7 @@ async function moduleOwnership() {
         .filter({ hasText: "Compiler" })
         .getByRole("cell")
         .allTextContents(),
-      ["0", "—", "1"],
+      ["0", "—", "Worm · Thief ×1"],
     );
     await page.getByRole("tab", { name: "Hand" }).click();
     assert.equal(
@@ -1469,8 +1492,332 @@ async function privateKeep() {
   }
 }
 
+async function replayExpansion(
+  { name, seats, initial, actions },
+  checks = () => {},
+) {
+  assert.deepEqual(call("restore", initial), {}, name);
+  const contexts = await Promise.all(
+    Array.from({ length: seats }, (_, i) =>
+      browser.newContext({
+        viewport: [
+          { width: 1280, height: 800 },
+          { width: 1366, height: 768 },
+          { width: 1440, height: 920 },
+          { width: 1280, height: 800 },
+        ][i % 4],
+      }),
+    ),
+  );
+  const record = join(temporary, name + ".sudo");
+  const nativeActions = actions
+    .map(([seat, command]) => "seat " + seat + "\n" + command)
+    .join("\n");
+  const windows = [];
+  try {
+    await writeFile(record, initial);
+    const nativeResult = execFileSync(native, ["--record", record, "local"], {
+      input:
+        nativeActions +
+        "\n" +
+        Array.from(
+          { length: seats },
+          (_, i) => "seat " + (i + 1) + "\nlog",
+        ).join("\n") +
+        "\nquit\n",
+      encoding: "utf8",
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    const pages = [];
+    for (const [i, context] of contexts.entries())
+      pages.push(await attach(context, i + 1));
+    for (const page of pages)
+      page.on("pageerror", (error) => windows.push(error.message));
+    for (const [seat, action] of actions) {
+      const [command, ...args] = action.split(" ");
+      const page = pages[seat - 1];
+      const view = call("view", seat);
+      const watcher = page.waitForResponse((item) =>
+        item.url().endsWith("/action"),
+      );
+      await page
+        .locator(`.match-shell[data-revision="${view.revision}"]`)
+        .waitFor();
+      if (command === "host" || command === "worm-damage") {
+        for (const [index, observer] of pages.entries()) {
+          if (index === seat - 1) continue;
+          const observed = call("view", index + 1);
+          assert.equal(observed.hostOptions, undefined);
+          assert(!observed.details.includes("Host choices at"));
+          await observer
+            .locator(`.match-shell[data-revision="${view.revision}"]`)
+            .waitFor();
+          assert.equal(
+            await observer
+              .locator(
+                `[data-open-action="${command}"]:enabled, [data-next-option]`,
+              )
+              .count(),
+            0,
+          );
+        }
+      }
+      const control = page.locator(`[data-open-action="${command}"]:enabled`);
+      await control.press("Enter");
+      if (command === "att" && args[0] === "exchange") {
+        const operation = page.locator(
+          'button[data-next-option="exchange"]:enabled',
+        );
+        const help = page.getByRole("button", {
+          name: "Info: Exchange",
+          exact: true,
+        });
+        const before = await operation.boundingBox();
+        await help.press("Enter");
+        await page
+          .locator(":popover-open")
+          .getByText(/Establish an Exchange at a clearing/)
+          .waitFor();
+        assert.deepEqual(await operation.boundingBox(), before);
+        if (process.env.SUDO_EXPANSION_SCREENSHOT)
+          await page.screenshot({
+            path: process.env.SUDO_EXPANSION_SCREENSHOT,
+          });
+        await help.press("Escape");
+      }
+      for (const arg of args) {
+        const option = page.locator(
+          `button[data-next-option="${arg}"]:enabled`,
+        );
+        await option.press("Enter");
+      }
+      const confirm = page.locator("[data-submit-choice]:enabled");
+      const needsConfirmation = await Promise.race([
+        confirm.waitFor().then(() => true),
+        watcher.then(() => false),
+      ]);
+      if (needsConfirmation) await confirm.press("Enter");
+      const reply = await watcher;
+      assert(
+        reply.ok(),
+        `${name} · ${seat} · ${action} · ${await reply.text()}`,
+      );
+      await page
+        .locator(`.match-shell[data-revision="${view.revision + 1}"]`)
+        .waitFor();
+    }
+    const expected = Array.from({ length: seats }, (_, i) =>
+      call("view", i + 1),
+    );
+    for (const [i, view] of expected.entries()) {
+      assert(
+        nativeResult.includes(view.details),
+        name + " mismatched native view for seat " + (i + 1),
+      );
+      assert(
+        nativeResult.includes(view.log),
+        name + " mismatched native log for seat " + (i + 1),
+      );
+      const page = pages[i];
+      await page
+        .locator(`.match-shell[data-revision="${view.revision}"]`)
+        .waitFor();
+      for (const tab of ["Players", "Turn sheet", "Modules", "Log", "Board"]) {
+        await page.getByRole("tab", { name: tab, exact: true }).press("Enter");
+        assert(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth + 1,
+          ),
+          name + " desktop overflow in " + tab,
+        );
+      }
+    }
+    if (name === "botnet") {
+      const [owner, observer] = expected;
+      assert(owner.botnet.ownSupply);
+      assert.equal(observer.botnet.ownSupply, undefined);
+      assert(
+        owner.nodes.some(({ tokens }) =>
+          tokens.some(
+            ({ faction, name }) =>
+              faction === "Botnet" && name !== "Face-down Payload",
+          ),
+        ),
+      );
+      assert(
+        observer.nodes.some(({ tokens }) =>
+          tokens.some(({ name }) => name === "Face-down Payload"),
+        ),
+      );
+    }
+    const nativeRecord = await readFile(record, "utf8");
+    assert.deepEqual(call("restore", nativeRecord), {});
+    assert.deepEqual(
+      Array.from({ length: seats }, (_, i) => call("view", i + 1)),
+      expected,
+    );
+    await checks(expected);
+    assert.deepEqual(windows, [], name);
+    console.log("Browser and native expansion replay passed for " + name + ".");
+  } catch (error) {
+    throw new Error("Expansion replay failed for " + name, { cause: error });
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+}
+
+async function expansionReplays() {
+  const selected = process.env.SUDO_EXPANSION_CASE;
+  const interactionOnly = selected === "interactions";
+  if (
+    !selected ||
+    (!interactionOnly &&
+      !/^(defense|constellation|transit-|lease-)/.test(selected))
+  ) {
+    const { expansionFixtures } = await import("./choices.mjs");
+    const factions = new Set([
+      "aws",
+      "att",
+      "botnet",
+      "swarm",
+      "scale",
+      "spacex",
+      "crowdstrike",
+      "bears",
+    ]);
+    const inGroup = (name) =>
+      selected === "factions"
+        ? factions.has(name)
+        : selected === "setup"
+          ? /^(standard|draft)-/.test(name)
+          : selected === "worms"
+            ? !factions.has(name) && !/^(standard|draft)-/.test(name)
+            : false;
+    for (const fixture of expansionFixtures.filter(
+      ({ name }) => !selected || name === selected || inGroup(name),
+    ))
+      await replayExpansion(fixture);
+  }
+  const readRecord = (name) =>
+    readFile(new URL("./fixtures/" + name + ".sudo", import.meta.url), "utf8");
+  if (!selected || interactionOnly || selected === "defense") {
+    const initial = await readRecord("defense");
+    assert.deepEqual(call("restore", initial), {});
+    const defense = call("view", 3).defenseSupport;
+    assert.equal(defense.hits, 1);
+    assert.equal(defense.crowdstrike, 2);
+    assert.equal(defense.orbital, 1);
+    await replayExpansion(
+      {
+        name: "defense",
+        seats: 4,
+        initial,
+        actions: [[3, "support-losses 0 1"]],
+      },
+      (views) => {
+        const node = views[0].nodes.find(
+          ({ id }) => id === views[2].response?.node || id === "B1",
+        );
+        assert.equal(node.processes[0], 2);
+        assert.equal(node.processes[1], 0);
+      },
+    );
+  }
+  if (!selected || interactionOnly || selected === "constellation") {
+    const initial = await readRecord("constellation");
+    assert.deepEqual(call("restore", initial), {});
+    const card = call("view", 1).spacex.constellation.at(-1);
+    assert.equal(card.suit, "Orbital");
+    await replayExpansion(
+      {
+        name: "constellation",
+        seats: 2,
+        initial,
+        actions: [
+          [1, "constellation"],
+          [1, "end"],
+        ],
+      },
+      ([space, virus]) => {
+        assert(space.hand.some(({ id }) => id === card.id));
+        assert.equal(space.spacex.constellation.length, 0);
+        assert(!virus.discard.some(({ id }) => id === card.id));
+        const virusLog = virus.details
+          .split("\n")
+          .find((line) => line.startsWith("Virus Log"));
+        assert(virusLog);
+        assert(!virusLog.split(" ").includes(String(card.id)));
+      },
+    );
+  }
+  for (const [service, maps] of [
+    ["transit", ["campus", "backbone"]],
+    [
+      "lease",
+      ["campus", "backbone", "switchboard", "firewall", "partition", "outage"],
+    ],
+  ])
+    for (const map of maps) {
+      const name = service + "-" + map;
+      if (selected && !interactionOnly && selected !== name) continue;
+      const initial = await readRecord(name);
+      assert.deepEqual(call("restore", initial), {});
+      const [move, battle] = ["move", "battle"];
+      const fresh = call("view", 2);
+      const probe = (batch) =>
+        engineCall(engine, "probe", 2, fresh.revision, batch.join("\n"));
+      assert(legalChoices(fresh, "buy-att", [service], probe).complete);
+      const actions = [
+        [2, "buy-att " + service],
+        [2, "end"],
+      ];
+      for (const [seat, action] of actions)
+        assert.deepEqual(
+          call("action", seat, call("view", seat).revision, action),
+          {},
+        );
+      const before = call("view", 2);
+      assert(before.att[service]);
+      if (service === "transit") {
+        const target = before.links.find(
+          (link) =>
+            link.kind === "backbone" &&
+            [link.from, link.to].some(
+              (site) => before.nodes.find(({ id }) => id === site).ruler === 2,
+            ),
+        );
+        assert(target);
+        const forward =
+          before.nodes.find(({ id }) => id === target.from).ruler === 2;
+        actions.push([
+          2,
+          move +
+            " " +
+            (forward
+              ? target.from + " " + target.to
+              : target.to + " " + target.from) +
+            " 1",
+        ]);
+      } else {
+        const target = before.nodes.find(
+          ({ processes }) =>
+            processes[0] === 1 && processes[1] === 0 && processes[2] === 1,
+        );
+        assert(target);
+        actions.push([2, battle + " " + target.id + " 3"], [3, "pass"]);
+      }
+      await replayExpansion(
+        { name, seats: fresh.players.length, initial, actions },
+        (views) => {
+          if (service === "lease") assert.equal(views[1].att.payments[1], 1);
+        },
+      );
+    }
+}
+
 try {
-  if (process.env.SUDO_TRIAL) {
+  if (process.env.SUDO_EXPANSION_REPLAY) await expansionReplays();
+  else if (process.env.SUDO_TRIAL) {
     const names =
       process.env.SUDO_TRIAL === "all"
         ? Object.keys(trials)

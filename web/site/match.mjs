@@ -14,7 +14,9 @@ import {
   resultCue,
 } from "./results.mjs";
 import {
+  expansionActions,
   expansionHelp,
+  expansionOptionHelp,
   expansionPanel,
   expansionTurnSheet,
 } from "./expansions.mjs";
@@ -78,7 +80,9 @@ const names = {
   "trim-worm": "Trim inventory",
 };
 const label = (command) =>
-  names[command] ?? titleCase(command.replaceAll("-", " "));
+  names[command] ??
+  expansionActions[command]?.[0] ??
+  titleCase(command.replaceAll("-", " "));
 const simple = new Set([
   "end",
   "pass",
@@ -113,6 +117,7 @@ function actionDescription(command, view, localCompile) {
     wormHelp[
       command === "worm-battle" ? view.response?.step : label(command)
     ] ??
+    expansionActions[command]?.[1] ??
     expansionHelp[label(command)] ??
     rules[label(command)]
   );
@@ -547,9 +552,9 @@ function moduleMarket(view) {
             h(
               "td",
               {},
-              Array.isArray(module.wormInventory)
-                ? module.wormInventory.some(Boolean)
-                  ? module.wormInventory.flatMap((count, i) =>
+              Array.isArray(module.wormInventories)
+                ? module.wormInventories.some(Boolean)
+                  ? module.wormInventories.flatMap((count, i) =>
                       count
                         ? [
                             h(
@@ -1223,6 +1228,11 @@ export function createMatchScreen(root, submit, requestChoices) {
                     draft.command === "build" && !draft.prefix.length
                       ? microsoftServices[option.value]
                       : null;
+                  const optionHelp = expansionOptionHelp(
+                    draft.command,
+                    draft.prefix,
+                    option.value,
+                  );
                   const quote = service
                     ? view.microsoftBuild?.[option.value]
                     : null;
@@ -1273,7 +1283,14 @@ export function createMatchScreen(root, submit, requestChoices) {
                           choice,
                           profileInfo(option.value, option.modules),
                         )
-                      : choice;
+                      : optionHelp
+                        ? h(
+                            "div",
+                            { class: "decision-term" },
+                            choice,
+                            info(option.label, optionHelp),
+                          )
+                        : choice;
                 }) ?? []),
         ),
         card && draft.command === "submit"

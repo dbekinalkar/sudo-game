@@ -64,11 +64,12 @@ For browser verification, install Playwright Core locally with `npm install --no
 
 ```sh
 node tests/browser.mjs
-node tests/browser-audit.mjs http://127.0.0.1:8787
+SUDO_AUDIT_EXPANSION=1 node tests/browser-audit.mjs http://127.0.0.1:8787
 node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
+SUDO_EXPANSION_REPLAY=1 node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
 ```
 
-The guest smoke check and the four-player audit use the local Worker. The audit drives regular browser controls and records structural observations for each seat through a win or turn 20. Review visual findings and run results in the [audit ledger](UNSLOP-TODO.md). The replay check pins fixture seeds through a test WASM instance. It covers crowded and variant maps, an IBM turn through battle reconnect, private keep-three, and victories. Set `SUDO_GUIDED_ONLY=1` to run the desktop design checks without the victory replays.
+The guest smoke check and the four-player audit use the local Worker. The audit drives regular browser controls and records structural observations for each seat through a win or turn 20. Review visual findings and run results in the [audit ledger](UNSLOP-TODO.md). The replay check pins fixture seeds through a test WASM instance. It covers crowded and variant maps, an IBM turn through battle reconnect, private keep-three, and victories. Set `SUDO_GUIDED_ONLY=1` to run the desktop design checks without the victory replays. The expansion replay checks both setup modes at two to four seats, all expansion factions and Worm abilities, and the native fixtures for shared defense, Constellation, Transit, and Lease. Set `SUDO_EXPANSION_CASE=interactions` to run only those native interaction fixtures. Omit `SUDO_AUDIT_EXPANSION=1` to audit the base roster.
 
 Run the desktop faction samples and their conditional branches with the same Worker and Chromium setup.
 
@@ -79,4 +80,4 @@ SUDO_TRIAL=all node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build
 
 Set `SUDO_TRIAL` to one fixture name, such as `wormTrim`, for a targeted rerun. See the [playtest ledger](PLAYTEST.md) for the coverage matrix, defect reruns, and audio measurements.
 
-To verify durable storage, run `tests/rooms.mjs` with the Worker URL, `save`, and a temporary path outside the repository. Restart Wrangler with the same persistence directory, then run the same command with `restore`. Remove the temporary file after the check because it contains test session cookies.
+To verify durable storage, run `tests/rooms.mjs` with the Worker URL, `save`, and a temporary path outside the repository. Use `save-expansion` for the expansion roster. Restart Wrangler with the same persistence directory, then run the same command with `restore`. Remove the temporary file after the check because it contains test session cookies.

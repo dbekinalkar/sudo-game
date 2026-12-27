@@ -56,6 +56,104 @@ export const expansionHelp = {
     "Flip a StarShield to StarLink. You may owe a card to the player who rules the station.",
 };
 
+export const expansionActions = {
+  "aws-build": [
+    "Build an AWS center",
+    "Spend a matching card to build a Data or Billing Center.",
+  ],
+  "aws-recruit": [
+    "Recruit to the cloud",
+    "Add one process to the Private Cloud.",
+  ],
+  "aws-transfer": [
+    "Transfer through a Gateway",
+    "Move processes between the Private Cloud and a Gateway.",
+  ],
+  "aws-connect": [
+    "Open a Gateway",
+    "Spend a matching card to open a Gateway and deploy up to four processes.",
+  ],
+  "aws-enable": [
+    "Enable a managed service",
+    "Reveal cards to enable a service within its tier quota.",
+  ],
+  att: [
+    "Carrier operations",
+    "Commit Credits to act with their owners’ processes, or open an Exchange.",
+  ],
+  botnet: [
+    "Payload operations",
+    "Plant, swap, or flip Payloads and recruit when the current step allows.",
+  ],
+  swarm: [
+    "Swarm operations",
+    "Choose Objectives, use the Model Rack, and act with the Orchestrator.",
+  ],
+  scale: [
+    "Workflow operations",
+    "Deploy Centers, schedule tasks, or execute the current Workflow column.",
+  ],
+  spacex: [
+    "Orbital operations",
+    "Manage ground stations, deploy processes, or use a station’s Orbital effects.",
+  ],
+  crowd: [
+    "CrowdStrike operations",
+    "Respond to threats, manage Endpoints and Reserves, and handle Review.",
+  ],
+  bears: [
+    "Cell operations",
+    "Ready Cells, spend Arsenal modules, or manage captured Assets.",
+  ],
+  constellation: [
+    "Draw from the Constellation",
+    "Prefer the Constellation for your next draw.",
+  ],
+  "deck-draw": ["Draw from the Deck", "Use the main Deck for your next draw."],
+  onboard: [
+    "Onboard compilation",
+    "Compile a card using the free suits from the Onboard effect.",
+  ],
+};
+
+const optionHelp = {
+  "att/draw": "Commit one Credit to draw a card.",
+  "att/exchange":
+    "Establish an Exchange at a clearing where AT&T has the required presence.",
+  "att/recruit": "Commit a Credit to recruit using its owner's position.",
+  "att/move": "Commit a Credit and take a move with its owner’s processes.",
+  "att/battle": "Commit a Credit to battle from its owner’s position.",
+  "att/compile": "Pay with Credits assigned to the required Exchange suits.",
+  "att/sell":
+    "Spend Credits against the recipe to sell rather than compile the card.",
+  "att/prices":
+    "Set the prices for Data, Transit, and Lease for other players.",
+  "spacex/reconnect": "Restore service to a station at the selected clearing.",
+  "spacex/reinforce":
+    "Recruit processes at your StarLink and StarShield stations.",
+  "spacex/deploy":
+    "Choose the destination for a deployment through connected stations.",
+  "spacex/escalate":
+    "Upgrade StarLink to StarShield. The clearing’s suit becomes Orbital.",
+  "spacex/retaliate": "Battle at a clearing where SpaceX is owed retaliation.",
+  "spacex/uplink": "Spend a card to route an Uplink through a station.",
+  "buy-att/data": "Buy a card from AT&T’s public hand.",
+  "buy-att/transit": "Gain permission to move along backbones this turn.",
+  "buy-att/lease": "Use AT&T’s processes for actions this turn.",
+  "botnet/plant": "Place a new face-down Payload at a legal clearing.",
+  "botnet/flip": "Turn a Payload face-up and apply its effect.",
+  "swarm/advance": "Move the Orchestrator and accompanying processes.",
+  "scale/schedule": "Assign cards to the Workflow columns.",
+  "crowd/install": "Spend a matching card to install a Detection Endpoint.",
+  "crowd/secure": "Flip selected eligible Endpoints to Prevention.",
+  "bears/ready":
+    "Choose the active Cell and, when prompted, its off-grid region.",
+};
+
+export function expansionOptionHelp(command, prefix, value) {
+  return prefix.length ? null : optionHelp[command + "/" + value];
+}
+
 export function expansionPanel(view, player) {
   const { faction, seat } = player;
   const { aws, att, botnet, swarm, scale, spacex, crowdstrike, bears } = view;

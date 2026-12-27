@@ -48,6 +48,22 @@ export function discordIssuer(issuer) {
   return issuer === null || issuer === origin;
 }
 
+function defaultAvatar(id, discriminator) {
+  return typeof discriminator === "string" &&
+    /^\d{4}$/.test(discriminator) &&
+    Number(discriminator)
+    ? Number(discriminator) % 5
+    : (BigInt(id) >> 22n) % 6n;
+}
+
+export function discordAvatarUrl({ id, avatar }) {
+  const cdn = "https://cdn.discordapp.com";
+  if (avatar && !avatar.startsWith("default:"))
+    return `${cdn}/avatars/${id}/${avatar}.webp?size=64`;
+  const index = avatar ? avatar.slice("default:".length) : defaultAvatar(id);
+  return `${cdn}/embed/avatars/${index}.png`;
+}
+
 // The browser and a future Activity supply their own server-configured grant
 // parameters. Both identify the player through Discord's user endpoint.
 export async function exchangeDiscordCode(config, code, verifier) {
@@ -79,7 +95,7 @@ export async function discordUser(token) {
     signal: AbortSignal.timeout(8000),
   });
   if (!userResponse.ok) throw new Error("Discord identity lookup failed.");
-  const { id, username, avatar } = await userResponse.json();
+  const { id, username, avatar, discriminator } = await userResponse.json();
   if (typeof id !== "string" || !/^\d{17,20}$/.test(id))
     throw new Error("Invalid Discord identity.");
   return {
@@ -87,7 +103,7 @@ export async function discordUser(token) {
     avatar:
       typeof avatar === "string" && /^(?:a_)?[a-f0-9]{32}$/.test(avatar)
         ? avatar
-        : null,
+        : `default:${defaultAvatar(id, discriminator)}`,
     username:
       typeof username === "string" && username.length <= 64
         ? username.trim()

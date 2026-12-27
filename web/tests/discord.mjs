@@ -17,6 +17,10 @@ const clientId = "123456789012345678";
 const accountId = "234567890123456789";
 const unknownId = "345678901234567890";
 const avatar = "a_1234567890abcdef1234567890abcdef";
+const avatars = new Map([
+  [accountId, avatar],
+  [unknownId, avatar],
+]);
 const usernames = new Map([
   [accountId, "campus.host"],
   [unknownId, "network.guest"],
@@ -94,7 +98,11 @@ async function start(
         }
         assert.equal(url.pathname, "/api/v10/users/@me");
         const id = request.headers.get("Authorization").replace("Bearer ", "");
-        return Response.json({ id, username: usernames.get(id), avatar });
+        return Response.json({
+          id,
+          username: usernames.get(id),
+          avatar: avatars.get(id) ?? null,
+        });
       },
     }),
   );
@@ -311,6 +319,48 @@ try {
   assert.equal(
     await firstDesk.getByRole("link", { name: "Home", exact: true }).count(),
     0,
+  );
+  assert.equal(
+    (
+      await api(unrelated, "/api/v1/auth/discord/start", {
+        mode: "refresh",
+        returnTo: "/",
+      })
+    ).status(),
+    401,
+  );
+  await finish(
+    firstTime,
+    await begin(firstTime, "refresh", "/"),
+    accountId,
+    "profile-mismatch",
+    "/",
+  );
+  assert.equal(
+    (await (await api(firstTime, "/api/v1/auth")).json()).discordAvatar,
+    firstStatus.discordAvatar,
+  );
+  await firstDesk.route("https://discord.com/oauth2/authorize?**", (route) =>
+    route.fulfill({
+      status: 302,
+      headers: { location: authorize(route.request().url(), unknownId).href },
+    }),
+  );
+  avatars.delete(unknownId);
+  await firstDesk
+    .getByRole("button", { name: "Refresh Discord profile" })
+    .click();
+  await firstDesk
+    .getByRole("status")
+    .filter({ hasText: "Discord profile refreshed." })
+    .waitFor();
+  assert.equal(
+    (await (await api(firstTime, "/api/v1/auth")).json()).discordAvatar,
+    `https://cdn.discordapp.com/embed/avatars/${(BigInt(unknownId) >> 22n) % 6n}.png`,
+  );
+  assert.equal(
+    (await (await api(firstTime, "/api/v1/auth")).json()).discordId,
+    unknownId,
   );
   await firstDesk.getByRole("link", { name: "Public lobbies" }).click();
   await firstDesk.getByRole("heading", { name: "Public lobbies" }).waitFor();

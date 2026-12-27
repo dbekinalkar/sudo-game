@@ -41,6 +41,7 @@ Staging requires this secret. An empty list blocks room access. The public envir
 - A Discord account that has signed in before opens its existing profile. If you were using a different guest profile in that browser, sign out to return to it.
 - On another device, open the same invite and choose **Account → Sign in with Discord**. Active rooms retain the seven-day expiry. Invite discovery across devices is outside this flow.
 - **Sign out** revokes only the current account session. The browser can still use its existing guest cookie if present. Account sessions expire 30 days after issuance.
+- Choose **Account → Refresh Discord profile** to reload your Discord username and avatar with the same account. SUDO uses Discord's default avatar when the account has no custom one.
 
 The account store retains the Discord user ID, the username and avatar identifier returned at sign-in, the corresponding internal player ID, and expiring hashed session tokens. Discord access and refresh tokens are discarded after identity verification. Room storage continues to use internal player IDs and never receives Discord credentials or profile details. Signing out keeps the provider association. Invite holders can see seat names. Production and staging use separate account stores.
 

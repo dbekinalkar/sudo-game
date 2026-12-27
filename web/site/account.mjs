@@ -5,6 +5,11 @@ const endpoint = "/api/v1/auth";
 const outcomes = new Map([
   ["linked", "Discord linked. Your seat stays yours."],
   ["signed-in", "Signed in with Discord."],
+  ["profile-updated", "Discord profile refreshed."],
+  [
+    "profile-mismatch",
+    "Use the Discord account you’re already signed in with to refresh this profile.",
+  ],
   [
     "conflict",
     "This Discord account or guest profile is already linked elsewhere. Your current seat is unchanged.",
@@ -78,9 +83,9 @@ export function createAccountControls(room, message, checkSession = true) {
     });
   }
 
-  async function authorize() {
+  async function authorize(mode = "signin") {
     const { authorize: url, resume } = await request("/discord/start", {
-      mode: "signin",
+      mode,
       returnTo,
     });
     if (resume) location.replace(returnTo);
@@ -123,6 +128,9 @@ export function createAccountControls(room, message, checkSession = true) {
                     width: 32,
                     height: 32,
                     referrerpolicy: "no-referrer",
+                    onerror: ({ currentTarget }) => {
+                      currentTarget.hidden = true;
+                    },
                   })
                 : null,
               h("img", {
@@ -136,8 +144,11 @@ export function createAccountControls(room, message, checkSession = true) {
           : null,
         description ? h("p", {}, description) : null,
         signedIn ? control("Sign out", signOut) : null,
+        discord && signedIn
+          ? control("Refresh Discord profile", () => authorize("refresh"))
+          : null,
         discord && !signedIn
-          ? control("Sign in with Discord", authorize)
+          ? control("Sign in with Discord", () => authorize())
           : null,
       ),
     );
@@ -156,7 +167,7 @@ export function createAccountControls(room, message, checkSession = true) {
   return {
     matchMenu,
     ready,
-    signIn: () => control("Sign in with Discord", authorize),
+    signIn: () => control("Sign in with Discord", () => authorize()),
     signOut: () => control("Sign out", signOut),
   };
 }

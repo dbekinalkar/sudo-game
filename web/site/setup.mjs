@@ -29,11 +29,11 @@ export const setupModes = [
   ],
 ];
 export const wormPacks = [
-  ["base", "Base"],
-  ["att", "AT&T"],
-  ["worm", "Worm Pack"],
-  ["frontiers", "Frontiers"],
-  ["all", "All packs"],
+  ["base", "Base · Thief, Recycler, Ranger"],
+  ["att", "AT&T · Adds Vagrant, Arbiter, Saboteur"],
+  ["worm", "Worm Pack · Adds Adventurer, Jumper, Ronin"],
+  ["frontiers", "Frontiers · Adds Cheat, Gladiator, Jailor"],
+  ["all", "All 12 profiles"],
 ];
 export const hasAttPack = (pack) => ["att", "all"].includes(pack);
 export const isMilitant = (id) => Boolean(factionById.get(id)?.[3]);

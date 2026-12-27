@@ -46,7 +46,8 @@ const factionTerms = {
     "Maintainers",
     "Repo",
   ],
-  Worm: ["Worm", "Worm pawn", "Thief", "Recycler", "Ranger", "Hideout"],
+  Worm: ["Worm", "Worm pawn"],
+  "Worm 2": ["Worm 2"],
   Virus: ["Virus", "Infected Host", "Infected Hosts"],
   AWS: ["AWS", "Gateway", "Data Center", "Billing Center"],
   "AT&T": ["AT&T", "Exchange"],
@@ -263,7 +264,10 @@ function clearing(view, node, selected, option, state, pending, pick, coords) {
     pieces.push(
       h(
         "span",
-        { class: "piece-mark " + factionClass(player), title: "Worm pawn" },
+        {
+          class: "piece-mark " + factionClass(player),
+          title: player.faction + " · " + player.profile,
+        },
         `${mark(player.seat, player.faction)}W`,
       ),
     );
@@ -274,6 +278,13 @@ function clearing(view, node, selected, option, state, pending, pick, coords) {
       return count ? [{ glyph, name, faction, count }] : [];
     },
   );
+  if (node.bricked)
+    tokens.push({
+      name: "Bricked clearing",
+      faction: "worm",
+      count: 1,
+      glyph: "×",
+    });
   for (const { name, faction } of node.tokens ?? []) {
     const color = factionTone(faction);
     const existing = tokens.find(
@@ -435,7 +446,10 @@ export function mapPanel(view, selected, options, mode, callbacks) {
       ),
     );
   for (const region of view.regions.filter(
-    ({ id }) => id === selected || choiceState(id),
+    ({ id }) =>
+      id === selected ||
+      choiceState(id) ||
+      view.players.some(({ pawn }) => pawn === id),
   )) {
     const option = legal.get(region.id);
     const boundary =
@@ -448,20 +462,37 @@ export function mapPanel(view, selected, options, mode, callbacks) {
         )
       : [50, 50];
     coordinates[region.id] = coords;
+    const occupants = view.players.filter(({ pawn }) => pawn === region.id);
     graph.append(
-      button(region.id, () => callbacks.pick(region.id), {
-        class: "region-target" + (option ? " legal-site" : ""),
-        "aria-label": `Off-grid region ${region.id}${option ? ", legal target" : ""}`,
-        "aria-pressed": String(
-          region.id === selected || choiceState(region.id) === "selected",
-        ),
-        "data-node": region.id,
-        "data-next-option": callbacks.choicePending ? null : option?.value,
-        "data-choice-state": choiceState(region.id),
-        "data-choice-available":
-          choiceState(region.id) === "selected" && Boolean(option),
-        style: isList ? null : `--x:${coords[0]}%;--y:${coords[1]}%`,
-      }),
+      button(
+        [
+          region.id,
+          ...occupants.map((player) =>
+            h(
+              "span",
+              {
+                class: factionClass(player),
+                title: player.faction + " · " + player.profile,
+              },
+              mark(player.seat, player.faction),
+            ),
+          ),
+        ],
+        () => callbacks.pick(region.id),
+        {
+          class: "region-target" + (option ? " legal-site" : ""),
+          "aria-label": `Off-grid region ${region.id}${occupants.map((player) => ", " + player.faction + " " + player.profile).join("")}${option ? ", legal target" : ""}`,
+          "aria-pressed": String(
+            region.id === selected || choiceState(region.id) === "selected",
+          ),
+          "data-node": region.id,
+          "data-next-option": callbacks.choicePending ? null : option?.value,
+          "data-choice-state": choiceState(region.id),
+          "data-choice-available":
+            choiceState(region.id) === "selected" && Boolean(option),
+          style: isList ? null : `--x:${coords[0]}%;--y:${coords[1]}%`,
+        },
+      ),
     );
   }
   if (anchor && coordinates[anchor]) {
@@ -597,9 +628,15 @@ function clearingInspector(view, node) {
     node.adopted
       ? h("p", { class: "faction-gnu" }, "GNU Adoption token")
       : null,
-    view.players.some((player) => player.pawn === node.id)
-      ? h("p", {}, "Worm pawn · Can travel off-grid, scan, and battle.")
-      : null,
+    ...view.players
+      .filter((player) => player.pawn === node.id)
+      .map((player) =>
+        h(
+          "p",
+          { class: factionClass(player) },
+          player.faction + " · " + player.profile,
+        ),
+      ),
     ...(node.tokens ?? []).map(({ name, faction }) =>
       h(
         "p",

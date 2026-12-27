@@ -14,6 +14,7 @@ const factionIcons = {
   IBM: { glyph: "▥", name: "IBM mainframe" },
   GNU: { glyph: "⚙", name: "GNU" },
   Worm: { glyph: "∿", name: "Worm" },
+  "Worm 2": { glyph: "≋", name: "Worm 2" },
   Virus: { glyph: "✹", name: "Virus" },
   AWS: { glyph: "☁", name: "AWS" },
   "AT&T": { glyph: "⊣", name: "AT&T" },

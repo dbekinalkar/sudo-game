@@ -90,6 +90,65 @@ void json_list(std::ostream &out, const Range &items, Write write) {
   out << ']';
 }
 
+void write_worms(std::ostream &out, const PlayerView &view) {
+  out << ",\"worms\":[";
+  for (std::size_t index = 0; index < view.turn_order.count; ++index) {
+    if (index)
+      out << ',';
+    const auto &worm = view.worms[index];
+    if (!worm || !worm->setup) {
+      out << "null";
+      continue;
+    }
+    json_text(out << "{\"profile\":", worm_profile_name(worm->setup->profile));
+    if (worm->pawn)
+      json_text(out << ",\"pawn\":", view.map.location_name(*worm->pawn));
+    out << ",\"damage\":" << worm->damage_required
+        << ",\"trim\":" << worm->trim_required << ",\"modules\":";
+    json_list(out, worm->modules, [&](const WormModule &module) {
+      json_text(out << "{\"name\":", module_name(module.type))
+          << ",\"ready\":" << (module.ready ? "true" : "false")
+          << ",\"damaged\":" << (module.damaged ? "true" : "false") << '}';
+    });
+    constexpr std::array trust_names{"Neutral", "First aid", "Second aid",
+                                     "Allied", "Hostile"};
+    out << ",\"relationships\":";
+    json_list(out, std::span{worm->relationships}.first(view.turn_order.count),
+              [&](WormTrust trust) {
+                json_text(out, trust_names[static_cast<std::size_t>(trust)]);
+              });
+    const auto write_subroutines = [&](const auto &cards) {
+      json_list(out, cards, [&](const Subroutine &card) {
+        json_text(out << "{\"name\":", card.name);
+        json_text(out << ",\"suit\":", card.suit) << ",\"cost\":";
+        json_list(out, card.cost,
+                  [&](Module type) { json_text(out, module_name(type)); });
+        out << '}';
+      });
+    };
+    out << ",\"completed\":";
+    write_subroutines(worm->completed);
+    out << ",\"market\":";
+    write_subroutines(worm->market);
+    out << '}';
+  }
+  out << "],\"wormCatalog\":";
+  json_list(out, worm_profiles(view.worm_pack), [&](WormProfile profile) {
+    json_text(out << "{\"name\":", worm_profile_name(profile))
+        << ",\"modules\":";
+    json_list(out, worm_starting_modules(profile),
+              [&](Module type) { json_text(out, module_name(type)); });
+    out << '}';
+  });
+  if (view.host_module && view.host_module->responder == view.viewer) {
+    out << ",\"hostOptions\":";
+    json_list(out, view.host_module->options, [&](Module type) {
+      out << "{\"id\":" << module_index(type) + 1;
+      json_text(out << ",\"name\":", module_name(type)) << '}';
+    });
+  }
+}
+
 void write_expansions(std::ostream &out, const PlayerView &view) {
   const auto &map = view.map;
   const auto bool_text = [](bool value) { return value ? "true" : "false"; };
@@ -453,6 +512,7 @@ void write_board(std::ostream &out, const PlayerView &view) {
         << (view.standard ? view.standard->licenses[index] : 0)
         << ",\"adopted\":"
         << (view.gnu && view.gnu->adopted[index] ? "true" : "false")
+        << ",\"bricked\":" << (view.bricked_nodes[index] ? "true" : "false")
         << ",\"headquarters\":"
         << (view.standard && view.standard->microsoft &&
                     !view.standard->headquarters_destroyed &&
@@ -815,13 +875,17 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
         << ",\"available\":" << view.module_market[index] << ",\"owners\":[";
     for (std::size_t player = 0; player < match->player_count(); ++player)
       out << (player ? "," : "") << view.compiled_modules[player][index];
-    const auto worm_count =
-        view.worm ? std::ranges::count_if(view.worm->modules,
-                                          [type](const auto &module) {
-                                            return module.type == type;
-                                          })
-                  : 0;
-    out << "],\"wormInventory\":" << worm_count << '}';
+    out << "],\"wormInventory\":";
+    json_list(
+        out, std::span{view.worms}.first(view.turn_order.count),
+        [&](const auto &worm) {
+          out << (worm ? std::ranges::count_if(worm->modules,
+                                               [type](const auto &module) {
+                                                 return module.type == type;
+                                               })
+                       : 0);
+        });
+    out << '}';
   }
   json_text(out << "],\"map\":", map_name(view.map.kind));
   out << ",\"players\":[";
@@ -852,11 +916,11 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
     if (faction == Faction::microsoft || faction == Faction::ibm)
       out << ",\"processReserve\":"
           << process_reserve(view.board, player, *faction);
-    if (faction == Faction::worm && view.worm && view.worm->setup &&
-        view.worm->pawn) {
-      json_text(out << ",\"pawn\":", view.map.location_name(*view.worm->pawn));
+    if (const auto &worm = view.worms[index]; worm && worm->setup) {
+      if (worm->pawn)
+        json_text(out << ",\"pawn\":", view.map.location_name(*worm->pawn));
       json_text(out << ",\"profile\":",
-                worm_profile_name(view.worm->setup->profile));
+                worm_profile_name(worm->setup->profile));
     }
     out << '}';
   }
@@ -881,10 +945,11 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
       progress = view.gnu->sync_drew ? "Clean up hand" : "Maintainer actions";
     if (faction == Faction::virus && phase == Phase::sync && view.virus)
       progress = view.virus->sync_drew ? "Clean up hand" : "Compile or draw";
-    if (faction == Faction::worm && phase == Phase::init && view.worm)
-      progress = view.worm->refresh_pending ? "Refresh modules"
-                 : view.worm->hopped        ? "Hop complete"
-                                            : "Choose a hop";
+    const auto &active_worm = view.worms[seat_index(view.active)];
+    if (active_worm && phase == Phase::init && active_worm->setup)
+      progress = active_worm->refresh_pending ? "Refresh modules"
+                 : active_worm->hopped        ? "Hop complete"
+                                              : "Choose a hop";
     if (!progress.empty())
       json_text(out << ",\"progress\":", progress);
     std::string_view step;
@@ -902,7 +967,8 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
         step = "install";
         break;
       case Faction::worm:
-        step = view.worm && view.worm->refresh_pending ? "refresh" : "hop";
+      case Faction::worm_two:
+        step = active_worm && active_worm->refresh_pending ? "refresh" : "hop";
         break;
       case Faction::virus:
         step = "raid";
@@ -929,8 +995,7 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
       step = "compile";
     } else if (view.hand_sizes[seat_index(view.active)] > 5) {
       step = "discard";
-    } else if (faction == Faction::worm && view.worm &&
-               view.worm->trim_required) {
+    } else if (active_worm && active_worm->trim_required) {
       step = "trim";
     } else {
       step = "draw";
@@ -989,6 +1054,24 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
     response_at({}, *view.swarm_fault_responder, "Fault Tolerance");
   else if (view.aws && !view.aws->outage.empty())
     response_at({}, *view.standard->seat_for(Faction::aws), "Service outage");
+  else if (view.worm_battle) {
+    const auto &choice = *view.worm_battle;
+    out << ",\"battleWorm\":" << number(choice.worm);
+    if (choice.rolls)
+      out << ",\"wormBattleRolls\":[" << (*choice.rolls)[0] << ','
+          << (*choice.rolls)[1] << ']';
+    const auto &worm = view.worms[seat_index(choice.worm)];
+    const auto *node =
+        worm && worm->pawn ? std::get_if<NodeId>(&*worm->pawn) : nullptr;
+    response_at(node ? std::optional{*node} : std::nullopt, choice.responder,
+                choice.ability == WormBattleAbility::protector
+                    ? "Protector"
+                    : "Swift Strike");
+  } else if (view.host_module)
+    response_at(view.host_module->node, view.host_module->responder,
+                "Abandoned host");
+  else if (view.worm_damage_responder)
+    response_at({}, *view.worm_damage_responder, "Choose module damage");
   else if (view.battle)
     response_at(view.battle->node, view.battle->responder(),
                 view.battle->window == BattleWindow::defender_interrupt
@@ -1192,6 +1275,7 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
   write_results(out, events, view.map);
   write_board(out, view);
   write_expansions(out, view);
+  write_worms(out, view);
   if (view.downlink_card)
     out << ",\"downlinkCard\":" << *view.downlink_card;
   if (!view.onboard_suits.empty()) {

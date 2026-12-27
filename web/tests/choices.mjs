@@ -329,8 +329,12 @@ const factionTurns = {
 };
 for (const [faction, commands] of Object.entries(factionTurns)) {
   const seats = faction === "bears" ? 3 : 2;
-  const roster = seats === 3 ? faction + " microsoft ibm" : faction + " microsoft";
-  assert.deepEqual(call("create", 42, "campus", "base", seats, "standard", roster, 0, 0), {});
+  const roster =
+    seats === 3 ? faction + " microsoft ibm" : faction + " microsoft";
+  assert.deepEqual(
+    call("create", 42, "campus", "base", seats, "standard", roster, 0, 0),
+    {},
+  );
   const key = faction === "crowdstrike" ? "crowdstrike" : faction;
   while (call("view", 1).placementSeat) {
     const seat = call("view", 1).placementSeat;
@@ -340,7 +344,11 @@ for (const [faction, commands] of Object.entries(factionTurns)) {
   const steps = new Set();
   const used = new Set();
   const performed = [];
-  for (let i = 0; i < 180 && !(phases.size === 3 && call("view", 1).active !== 1); i++) {
+  for (
+    let i = 0;
+    i < 180 && !(phases.size === 3 && call("view", 1).active !== 1);
+    i++
+  ) {
     let view = call("view", 1);
     assert(view[key], "Missing expansion view for " + faction);
     const seat = view.response?.responder ?? view.active;
@@ -348,12 +356,29 @@ for (const [faction, commands] of Object.entries(factionTurns)) {
     if (seat === 1) phases.add(view.phase);
     const names = actionNames(view);
     const ranked = seat === 1 ? [...commands, "end"] : ["end"];
-    const ordered = [...new Set([...ranked, ...names])].filter((name) => names.includes(name));
-    const state = [view.turn, view.phase, view[key]?.step, view.commands].join("/");
-    const available = ordered.find((name) =>
-      (name === "end" || !used.has(state + "/" + name) || !query(seat, "end").complete) &&
-      (query(seat, name).complete || query(seat, name).options.length));
-    assert(available, JSON.stringify({ faction, performed, seat, commands: view.commands, names }));
+    const ordered = [...new Set([...ranked, ...names])].filter((name) =>
+      names.includes(name),
+    );
+    const state = [view.turn, view.phase, view[key]?.step, view.commands].join(
+      "/",
+    );
+    const available = ordered.find(
+      (name) =>
+        (name === "end" ||
+          !used.has(state + "/" + name) ||
+          !query(seat, "end").complete) &&
+        (query(seat, name).complete || query(seat, name).options.length),
+    );
+    assert(
+      available,
+      JSON.stringify({
+        faction,
+        performed,
+        seat,
+        commands: view.commands,
+        names,
+      }),
+    );
     used.add(state + "/" + available);
     if (seat === 1 && commands.includes(available)) steps.add(view.phase);
     const choice = [];
@@ -363,10 +388,286 @@ for (const [faction, commands] of Object.entries(factionTurns)) {
       choice.push(next.value);
     }
     performed.push([seat, available, ...choice]);
-    assert.deepEqual(call("action", seat, view.revision, actionText(available, choice)), {});
+    assert.deepEqual(
+      call("action", seat, view.revision, actionText(available, choice)),
+      {},
+    );
   }
-  assert.deepEqual([...phases], ["Init", "Run", "Sync"], JSON.stringify({ faction, performed }));
+  assert.deepEqual(
+    [...phases],
+    ["Init", "Run", "Sync"],
+    JSON.stringify({ faction, performed }),
+  );
   assert(steps.size > 0, JSON.stringify({ faction, performed }));
-  assert.notEqual(call("view", 1).active, 1, JSON.stringify({ faction, performed }));
+  assert.notEqual(
+    call("view", 1).active,
+    1,
+    JSON.stringify({ faction, performed }),
+  );
   console.log("Full guided turn passed for " + faction + ".");
 }
+
+function apply(seat, command, args = []) {
+  let prefix = [];
+  for (const arg of args) {
+    assert(
+      query(seat, command, prefix).options.some(({ value }) => value === arg),
+      JSON.stringify({
+        seat,
+        command,
+        prefix,
+        arg,
+        result: query(seat, command, prefix),
+      }),
+    );
+    prefix = [...prefix, arg];
+  }
+  assert(
+    query(seat, command, prefix).complete,
+    JSON.stringify({ seat, command, prefix }),
+  );
+  assert.deepEqual(
+    call(
+      "action",
+      seat,
+      call("view", seat).revision,
+      actionText(command, args),
+    ),
+    {},
+  );
+}
+
+function setupWorms(seed, roster, profiles) {
+  assert.deepEqual(
+    call(
+      "create",
+      seed,
+      "campus",
+      "base",
+      roster.split(" ").length,
+      "standard",
+      roster,
+      0,
+      0,
+      "all",
+    ),
+    {},
+  );
+  for (let view = call("view", 1); view.placementSeat; view = call("view", 1)) {
+    const seat = view.placementSeat;
+    const faction = roster.split(" ")[seat - 1];
+    chooseSetup(
+      seat,
+      "setup-" + (faction === "worm-two" ? "worm" : faction),
+      profiles[seat] ??
+        (faction === "microsoft" ? ["A1", "A1", "A2", "B1"] : []),
+    );
+  }
+}
+const expected = {
+  vagrant: "instigate",
+  saboteur: "brick",
+  adventurer: "improvise",
+  jumper: "jump",
+  cheat: "con",
+  gladiator: "duel",
+  jailor: "coerce",
+};
+for (const [profile, ability] of Object.entries(expected)) {
+  let played = false;
+  for (let seed = 1; seed < 100 && !played; seed++) {
+    setupWorms(seed, "microsoft worm", { 2: [profile, "F2"] });
+    if (call("view", 1).active !== 1) continue;
+    for (let i = 0; i < 3; i++) apply(1, "end");
+    apply(2, "hop", ["B3"]);
+    apply(2, "end");
+    const result = query(2, ability);
+    if (!result.complete && !result.options.length) continue;
+    chooseSetup(2, ability);
+    const wasm = call("view", 2);
+    assert.equal(wasm.worms[1].profile, profile);
+    const record = engineCall(engine, "save");
+    assert.deepEqual(call("restore", record), {});
+    assert.deepEqual(call("view", 2), wasm);
+    played = true;
+  }
+  assert(played, "No legal guided ability for " + profile);
+}
+
+let swiftPlayed = false;
+for (let seed = 1; seed <= 32 && !swiftPlayed; seed++) {
+  setupWorms(seed, "microsoft worm", { 2: ["ronin", "F2"] });
+  if (call("view", 1).active !== 1) continue;
+  for (let i = 0; i < 3; i++) apply(1, "end");
+  apply(2, "hop", ["B3"]);
+  for (let i = 0; i < 3; i++) apply(2, "end");
+  apply(1, "end");
+  apply(1, "battle", ["B3", "2"]);
+  apply(2, "pass");
+  assert.equal(call("view", 1).response.step, "Swift Strike");
+  assert.deepEqual(query(1, "worm-battle").options, []);
+  apply(2, "worm-battle", ["yes"]);
+  swiftPlayed = true;
+}
+assert(swiftPlayed);
+
+let protectorPlayed = false;
+for (let seed = 1; seed <= 64 && !protectorPlayed; seed++) {
+  setupWorms(seed, "microsoft worm worm-two", {
+    2: ["thief", "F2"],
+    3: ["arbiter", "F2"],
+  });
+  const first = call("view", 1);
+  if (first.active !== 3) continue;
+  assert.equal(first.players[2].faction, "Worm 2");
+  assert.deepEqual(first.worms[1].market, first.worms[2].market);
+  assert.equal(first.players[1].profile, "thief");
+  assert.equal(first.players[2].profile, "arbiter");
+  apply(3, "hop", ["B3"]);
+  for (let i = 0; i < 3; i++) apply(3, "end");
+  if (call("view", 1).active !== 2) continue;
+  apply(2, "hop", ["B3"]);
+  apply(2, "end");
+  apply(2, "battle", ["B3", "1"]);
+  apply(1, "pass");
+  assert.equal(call("view", 3).response.step, "Protector");
+  assert.deepEqual(query(3, "worm-battle").options, []);
+  apply(1, "worm-battle", ["yes"]);
+  assert.equal(call("view", 3).players[2].score, 1);
+  protectorPlayed = true;
+}
+assert(protectorPlayed);
+
+let hostPlayed = false;
+for (let seed = 1; seed <= 32 && !hostPlayed; seed++) {
+  setupWorms(seed, "microsoft worm worm-two", {
+    2: ["thief", "F1"],
+    3: ["recycler", "F1"],
+  });
+  const view = call("view", 1);
+  if (view.active === 1) continue;
+  const options = query(view.active, "hop").options.map(({ value }) => value);
+  const host = view.nodes.find(
+    (node) =>
+      options.includes(node.id) &&
+      node.slots.some((slot) => slot?.name === "Abandoned host"),
+  );
+  if (!host) continue;
+  apply(view.active, "hop", [host.id]);
+  apply(view.active, "end");
+  apply(view.active, "scan");
+  const prompt = call("view", view.active);
+  assert.equal(prompt.response.step, "Abandoned host");
+  assert(prompt.hostOptions.length);
+  assert.equal(call("view", 1).hostOptions, undefined);
+  assert.deepEqual(query(1, "host").options, []);
+  assert.deepEqual(call("restore", engineCall(engine, "save")), {});
+  assert.deepEqual(call("view", view.active), prompt);
+  apply(view.active, "host", [String(prompt.hostOptions[0].id)]);
+  assert.equal(
+    call("view", view.active).worms[view.active - 1].modules.length,
+    prompt.worms[view.active - 1].modules.length + 1,
+  );
+  hostPlayed = true;
+}
+assert(hostPlayed);
+console.log(
+  "Nine expansion abilities, two independent Worms, and reconnect during private host selection passed.",
+);
+
+let pairedDamage = false;
+for (let seed = 1; seed <= 64 && !pairedDamage; seed++) {
+  setupWorms(seed, "microsoft worm worm-two", {
+    2: ["thief", "F2"],
+    3: ["arbiter", "F2"],
+  });
+  const first = call("view", 1).active;
+  if (first === 1) continue;
+  apply(first, "hop", ["B3"]);
+  for (let i = 0; i < 3; i++) apply(first, "end");
+  const other = call("view", 1).active;
+  if (other === 1) continue;
+  apply(other, "hop", ["B3"]);
+  apply(other, "end");
+  apply(other, "battle", ["B3", String(first)]);
+  apply(first, "pass");
+  const view = call("view", 1);
+  if (view.response?.step !== "Choose module damage") continue;
+  const pending = view.response.responder;
+  assert.equal(view.response.step, "Choose module damage");
+  assert.deepEqual(call("restore", engineCall(engine, "save")), {});
+  assert.deepEqual(call("view", 1), view);
+  assert.deepEqual(query(pending === 2 ? 3 : 2, "worm-damage").options, []);
+  chooseSetup(pending, "worm-damage");
+  const second = call("view", 1).response;
+  if (second?.step !== "Choose module damage") continue;
+  assert.notEqual(second.responder, pending);
+  assert.deepEqual(call("restore", engineCall(engine, "save")), {});
+  chooseSetup(second.responder, "worm-damage");
+  assert.equal(
+    call("view", 1).worms[1].damage + call("view", 1).worms[2].damage,
+    0,
+  );
+  pairedDamage = true;
+}
+assert(pairedDamage);
+console.log(
+  "Both Worms resumed their queued module damage in seat order after restoring the record.",
+);
+
+let swarmHost = false;
+for (let seed = 1; seed <= 32 && !swarmHost; seed++) {
+  setupWorms(seed, "swarm aws worm worm-two", {
+    1: ["A1"],
+    2: ["D3"],
+    3: ["thief", "F1"],
+    4: ["recycler", "F2"],
+  });
+  if (call("view", 1).active !== 1) continue;
+  chooseSetup(1, "swarm");
+  for (let i = 0; i < 3; i++) apply(1, "end");
+  const targets = query(1, "swarm", ["advance"]).options;
+  if (!targets.some(({ value }) => value === "B2")) continue;
+  apply(1, "swarm", ["advance", "B2", "1"]);
+  apply(1, "end");
+  const payments = query(1, "swarm", ["overload"]).options;
+  const payment = payments.find(({ value }) =>
+    query(1, "swarm", ["overload", value]).options.some(
+      (option) => option.value === "B2",
+    ),
+  );
+  if (!payment) continue;
+  apply(1, "swarm", ["overload", payment.value, "B2"]);
+  for (let i = 0; i < 35; i++) {
+    const view = call("view", 1);
+    if (view.hostOptions) {
+      assert.equal(view.response.step, "Abandoned host");
+      assert.equal(call("view", 3).hostOptions, undefined);
+      assert.deepEqual(query(3, "host").options, []);
+      const saved = engineCall(engine, "save");
+      assert.deepEqual(call("restore", saved), {});
+      assert.deepEqual(call("view", 1), view);
+      apply(1, "host", [String(view.hostOptions[0].id)]);
+      swarmHost = true;
+      break;
+    }
+    const seat = view.response?.responder ?? view.active;
+    const command = [
+      "end",
+      "pass",
+      "swarm",
+      "discard",
+      "refresh",
+      "trim-worm",
+    ].find(
+      (action) =>
+        query(seat, action).complete || query(seat, action).options.length,
+    );
+    if (!command) break;
+    chooseSetup(seat, command);
+  }
+}
+assert(swarmHost);
+console.log(
+  "AI Swarm Cascade resumed a private host selection after restoring the record.",
+);

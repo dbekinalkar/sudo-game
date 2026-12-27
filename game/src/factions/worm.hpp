@@ -3,6 +3,7 @@
 #include "decks/cards.hpp"
 #include "maps/campus.hpp"
 
+#include <span>
 #include <vector>
 
 namespace sudo_game {
@@ -66,5 +67,6 @@ struct WormView {
 
 std::optional<WormProfile> parse_worm_profile(std::string_view name);
 std::string_view worm_profile_name(WormProfile profile);
+std::span<const Module> worm_starting_modules(WormProfile profile);
 
 }  // namespace sudo_game

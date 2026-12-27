@@ -1,3 +1,10 @@
+import {
+  profileInfo,
+  subroutineMarket,
+  wormHelp,
+  wormName,
+  wormPanel,
+} from "./worms.mjs";
 import { actionNames } from "./action-names.mjs";
 import {
   feedbackSettings,
@@ -52,6 +59,9 @@ const names = {
   "setup-spacex": "Place SpaceX",
   "setup-crowdstrike": "Place CrowdStrike",
   "setup-bears": "Place Dancing Bears",
+  "worm-damage": "Choose module damage",
+  "worm-battle": "Battle ability",
+  host: "Abandoned host",
   "aws-service": "Managed service",
   "aws-outage": "Service outage",
   "buy-att": "Buy AT&T service",
@@ -99,7 +109,13 @@ function actionDescription(command, view, localCompile) {
   }
   if (command === "job" && view.ibm?.next)
     return `Resolve a queued ${view.ibm.next} job.`;
-  return expansionHelp[label(command)] ?? rules[label(command)];
+  return (
+    wormHelp[
+      command === "worm-battle" ? view.response?.step : label(command)
+    ] ??
+    expansionHelp[label(command)] ??
+    rules[label(command)]
+  );
 }
 
 const phases = ["Init", "Run", "Sync"];
@@ -144,8 +160,10 @@ function nameLogActors(text, view, started = false) {
       if (line.includes(" began a turn.")) started = true;
       if (!started) return line;
       return line.replace(/\bseat ([1-4])\b/gi, (label, seat) => {
-        const faction = view.players[Number(seat) - 1]?.faction;
-        return faction && faction !== "Unassigned" ? faction : label;
+        const player = view.players[Number(seat) - 1];
+        return player?.faction && player.faction !== "Unassigned"
+          ? wormName(player)
+          : label;
       });
     })
     .join("\n");
@@ -191,8 +209,10 @@ function history(view) {
 }
 
 function playerName(view, seat) {
-  const faction = view.players[seat - 1]?.faction;
-  return faction && faction !== "Unassigned" ? faction : "Seat " + seat;
+  const player = view.players[seat - 1];
+  return player?.faction && player.faction !== "Unassigned"
+    ? wormName(player)
+    : "Seat " + seat;
 }
 
 function setupProgress(view) {
@@ -253,6 +273,12 @@ function setupProgress(view) {
           [faction, profile, ...cells, locked ? "Locked" : null]
             .filter(Boolean)
             .join(" · "),
+          profile
+            ? profileInfo(
+                profile,
+                view.wormCatalog.find(({ name }) => name === profile).modules,
+              )
+            : null,
         ),
       ),
     ),
@@ -518,7 +544,25 @@ function moduleMarket(view) {
                   )
                 : "—",
             ),
-            h("td", {}, module.wormInventory || "—"),
+            h(
+              "td",
+              {},
+              Array.isArray(module.wormInventory)
+                ? module.wormInventory.some(Boolean)
+                  ? module.wormInventory.flatMap((count, i) =>
+                      count
+                        ? [
+                            h(
+                              "span",
+                              { class: factionClass(view.players[i]) },
+                              wormName(view.players[i]) + " ×" + count,
+                            ),
+                          ]
+                        : [],
+                    )
+                  : "—"
+                : module.wormInventory || "—",
+            ),
           ),
         ),
       ),
@@ -585,6 +629,7 @@ function opponent(view, rival, choose) {
         : null,
     ),
     expansionPanel(view, player),
+    wormPanel(view, player),
     player.faction === "IBM" ? queuePanel(view) : null,
     player.faction === "Microsoft"
       ? microsoftTracks(view.microsoftTracks)
@@ -985,6 +1030,10 @@ export function createMatchScreen(root, submit, requestChoices) {
     const battle = view.battle;
     const response = view.response;
     const waiting = response && response.responder !== view.seat;
+    const wormRoll =
+      response?.step === "Swift Strike" && view.wormBattleRolls
+        ? "Battle roll · " + view.wormBattleRolls.join(" / ")
+        : null;
     const title = response
       ? battle ||
         ["Before the roll", "Battle effects", "Choose losses"].includes(
@@ -1083,6 +1132,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         card && ["compile", "interrupt", "use"].includes(draft.command)
           ? cardTile(card)
           : null,
+        wormRoll ? h("p", {}, wormRoll) : null,
         draft.loading
           ? h("p", { role: "status" }, "Finding legal choices…")
           : null,
@@ -1092,7 +1142,12 @@ export function createMatchScreen(root, submit, requestChoices) {
               "div",
               { class: "decision-term" },
               h("h3", {}, setupTerm ?? answer.label),
-              info(helpTerm, rules[helpTerm]),
+              info(
+                helpTerm,
+                wormHelp[helpTerm] ??
+                  expansionHelp[helpTerm] ??
+                  rules[helpTerm],
+              ),
             )
           : null,
         buildQuote
@@ -1211,7 +1266,14 @@ export function createMatchScreen(root, submit, requestChoices) {
                           serviceRoles[option.value],
                         ),
                       )
-                    : choice;
+                    : option.modules
+                      ? h(
+                          "div",
+                          { class: "decision-term" },
+                          choice,
+                          profileInfo(option.value, option.modules),
+                        )
+                      : choice;
                 }) ?? []),
         ),
         card && draft.command === "submit"
@@ -1539,6 +1601,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         case "Faction":
           section = [
             expansionTurnSheet(view) ?? turnSheet(view),
+            wormPanel(view, view.players[view.seat - 1]),
             factionGuide(view.players[view.seat - 1].faction),
             view.players[view.seat - 1].faction === "IBM"
               ? queuePanel(view)
@@ -1549,7 +1612,7 @@ export function createMatchScreen(root, submit, requestChoices) {
           ];
           break;
         case "Modules":
-          section = moduleMarket(view);
+          section = [moduleMarket(view), subroutineMarket(view)];
           break;
         case "Log":
           section = history(view);

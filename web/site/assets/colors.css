@@ -3,6 +3,7 @@
   --faction-ibm: #c0ccff;
   --faction-gnu: #f9da86;
   --faction-worm: #c9ee95;
+  --faction-worm-2: #f3a7b9;
   --faction-virus: #f3b5ff;
   --faction-aws: #ffd195;
   --faction-at-t: #8ad8fc;
@@ -31,6 +32,9 @@
 }
 .faction-worm {
   color: var(--faction-worm);
+}
+.faction-worm-2 {
+  color: var(--faction-worm-2);
 }
 .faction-virus {
   color: var(--faction-virus);

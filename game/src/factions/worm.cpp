@@ -64,6 +64,13 @@ std::string_view worm_profile_name(WormProfile profile) {
   return profiles.at(static_cast<std::size_t>(profile));
 }
 
+std::span<const Module> worm_starting_modules(WormProfile profile) {
+  const auto &modules = starting_modules.at(static_cast<std::size_t>(profile));
+  const auto end = std::ranges::find(modules, M::count);
+  return std::span{modules}.first(
+      static_cast<std::size_t>(end - modules.begin()));
+}
+
 std::optional<WormPack> parse_worm_pack(std::string_view name) {
   const auto position = std::ranges::find(packs, name);
   if (position == packs.end())
@@ -110,10 +117,8 @@ void MatchSession::Frame::setup_worm(Seat actor, const WormSetup &setup) {
   auto &worm = *state.worms[seat_index(actor)];
   worm.view.setup = setup;
   worm.view.pawn = setup.region;
-  for (const auto type :
-       starting_modules[static_cast<std::size_t>(setup.profile)])
-    if (type != M::count)
-      worm.view.modules.push_back({type});
+  for (const auto type : worm_starting_modules(setup.profile))
+    worm.view.modules.push_back({type});
   if (state.worm_market.empty() &&
       std::ranges::count_if(state.worms, [](const auto &other) {
         return other && other->view.setup;

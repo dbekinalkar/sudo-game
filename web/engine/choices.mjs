@@ -37,6 +37,7 @@ const simple = new Set([
   "steal",
   "retry-attack",
   "storage-hub",
+  "brick",
 ]);
 const steps = {
   "setup-microsoft": [
@@ -48,6 +49,21 @@ const steps = {
   "setup-ibm": ["Mainframe corner", "Operator"],
   "setup-virus": ["Host corner", "Target suit"],
   "setup-worm": ["Worm profile", "Off-grid region"],
+  instigate: ["Attacker", "Defender"],
+  improvise: ["Subroutine", "Reward", "Inventory module", "Cost slot"],
+  con: ["Subroutine", "Reward", "Inventory module", "Inventory module"],
+  jump: ["Clearing"],
+  duel: ["Defender", "Inventory module"],
+  coerce: ["Card payment", "Module type"],
+  "worm-battle": ["Use ability"],
+  host: ["Host module"],
+  "worm-damage": ["Inventory module"],
+  refresh: ["Inventory module"],
+  repair: ["Inventory module"],
+  "trim-worm": ["Inventory module"],
+  hideout: ["Inventory module"],
+  subroutine: ["Subroutine", "Reward"],
+  aid: ["Inventory module", "Card to give", "Module type"],
   "setup-aws": ["Gateway clearing"],
   "setup-att": [
     "First backbone clearing",
@@ -685,18 +701,51 @@ function candidates(command, view, prefix) {
     case "salvage":
       return one(view.discard.map((card) => card.id));
     case "subroutine":
-      return product(modules, ["score", "draw"]);
-    case "refresh":
+    case "improvise":
+    case "con": {
+      const market = (view.worms?.[view.seat - 1]?.market ?? []).map((_, i) =>
+        String(i + 1),
+      );
+      if (command === "improvise")
+        return product(market, ["score", "draw"], modules, ["1", "2"]);
+      if (command === "con")
+        return product(market, ["score", "draw"], modules, modules);
+      return product(market, ["score", "draw"]);
+    }
+    case "jump":
+      return one(nodes);
+    case "instigate":
+      return product(seats, seats);
+    case "duel":
+      return product(
+        seats.filter((seat) => Number(seat) !== view.seat),
+        modules,
+      );
+    case "coerce":
+      return product(
+        hand,
+        view.moduleMarket.map((_, i) => String(i + 1)),
+      );
+    case "worm-battle":
+      return one(["yes", "no"]);
+    case "host":
+      return one(["pass", ...(view.hostOptions ?? []).map(({ id }) => id)]);
     case "worm-damage":
+      return choose(modules, view.worms?.[view.seat - 1]?.damage ?? 1);
     case "trim-worm":
+      return choose(modules, view.worms?.[view.seat - 1]?.trim ?? 1);
+    case "refresh":
       return sizes(modules, 1, modules.length);
     case "hideout":
       return sizes(modules, 0, modules.length);
-    case "aid":
+    case "aid": {
+      const payment =
+        view.wormProfile === "jailor" ? [...modules, "coerce"] : modules;
       return [
-        ...product(modules, hand),
-        ...product(modules, hand, view.wormTakeModules ?? []),
+        ...product(payment, hand),
+        ...product(payment, hand, view.wormTakeModules ?? []),
       ];
+    }
     case "trim-repo":
       return sizes(repo, 1, repo.length);
     case "clean-install":
@@ -807,6 +856,59 @@ function label(view, command, prefix, value) {
     };
   if (command === "submit" && field === "Job column")
     return { value, label: value[0].toUpperCase() + value.slice(1) };
+  const worm = view.worms?.[view.seat - 1];
+  if (field === "Worm profile") {
+    const profile = view.wormCatalog?.find(({ name }) => name === value);
+    if (profile)
+      return {
+        value,
+        label: value[0].toUpperCase() + value.slice(1),
+        modules: profile.modules,
+      };
+  }
+  if (field === "Subroutine") {
+    const card = worm?.market[Number(value) - 1];
+    if (card)
+      return {
+        value,
+        label: card.name + " · " + card.cost.join(" + "),
+        suit: card.suit,
+      };
+  }
+  if (
+    field === "Inventory module" ||
+    (["buy-att"].includes(command) && field === "Module payment")
+  ) {
+    const part = worm?.modules[Number(value) - 1];
+    if (part) {
+      const condition = part.damaged
+        ? " · Damaged"
+        : part.ready
+          ? ""
+          : " · Exhausted";
+      return { value, label: value + ". " + part.name + condition };
+    }
+    if (value === "coerce") return { value, label: "Coerced module" };
+  }
+  if (field === "Host module")
+    return {
+      value,
+      label:
+        view.hostOptions?.find(({ id }) => String(id) === value)?.name ??
+        "Leave host module",
+    };
+  if (field === "Use ability")
+    return {
+      value,
+      label: value === "yes" ? "Use " + view.response.step : "Pass",
+    };
+  if (field === "Module type" && command === "coerce")
+    return {
+      value,
+      label: view.moduleMarket[Number(value) - 1]?.name ?? value,
+    };
+  if (field === "Attacker")
+    return { value, label: view.players[Number(value) - 1]?.faction ?? value };
   if (field === "Defender")
     return {
       value,
@@ -815,13 +917,15 @@ function label(view, command, prefix, value) {
         command === "network-hub"
           ? view.nodes.find((node) => node.landmarks.includes("Network Hub"))
               ?.id
-          : command === "bears" && prefix[0] === "battle"
-            ? view.bears?.cells[view.bears.active - 1]?.site
-            : command === "spacex" && prefix[0] === "finish"
-              ? view.spacex?.deployment
-              : view.nodes.some(({ id }) => id === prefix.at(-1))
-                ? prefix.at(-1)
-                : undefined,
+          : ["duel", "instigate"].includes(command)
+            ? worm?.pawn
+            : command === "bears" && prefix[0] === "battle"
+              ? view.bears?.cells[view.bears.active - 1]?.site
+              : command === "spacex" && prefix[0] === "finish"
+                ? view.spacex?.deployment
+                : view.nodes.some(({ id }) => id === prefix.at(-1))
+                  ? prefix.at(-1)
+                  : undefined,
     };
   if (command === "replace" && field === "Service slot")
     return { value, label: "Slot " + value, anchor: prefix[0] };

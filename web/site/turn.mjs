@@ -361,14 +361,14 @@ export function operatorCards(view, options, choose, busy = false) {
 
 export function currentStep(view) {
   const faction = view.players[view.active - 1].faction;
-  return plans[faction]?.[phases.indexOf(view.phase)]?.find(
-    ([step]) => step === view.step,
-  )?.[1];
+  return plans[faction === "Worm 2" ? "Worm" : faction]?.[
+    phases.indexOf(view.phase)
+  ]?.find(([step]) => step === view.step)?.[1];
 }
 
 export function turnSheet(view) {
   const faction = view.players[view.active - 1].faction;
-  const plan = plans[faction];
+  const plan = plans[faction === "Worm 2" ? "Worm" : faction];
   if (!plan) return null;
   const current = phases.indexOf(view.phase);
   return panel(

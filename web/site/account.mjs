@@ -11,6 +11,7 @@ const outcomes = new Map([
   ],
   ["expired", "Discord authorization expired. Please try again."],
   ["cancelled", "Discord authorization cancelled."],
+  ["not-allowed", "This Discord account is not on the staging allowlist."],
   ["failed", "Discord authorization failed. Please try again."],
 ]);
 
@@ -156,5 +157,6 @@ export function createAccountControls(room, message, checkSession = true) {
     matchMenu,
     ready,
     signIn: () => control("Sign in with Discord", authorize),
+    signOut: () => control("Sign out", signOut),
   };
 }

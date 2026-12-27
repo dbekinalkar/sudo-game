@@ -37,6 +37,16 @@ const post = await fetch(new URL("/api/preview", base), { method: "POST" });
 assert.equal(post.status, local ? 405 : 404);
 if (local) assert.equal(post.headers.get("allow"), "GET");
 
+if (process.argv.includes("--invite-only")) {
+  const create = await fetch(new URL("/api/v1/rooms", base), {
+    method: "POST",
+    headers: { Origin: base.origin, "Content-Type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(create.status, 401);
+  assert.match((await create.json()).error, /Sign in with Discord/);
+}
+
 console.log(
   "WASM fixture, preview visibility, SPA routing, and API routing passed.",
 );

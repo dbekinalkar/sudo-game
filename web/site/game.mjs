@@ -58,7 +58,7 @@ function showNavigation(current, signedIn) {
   }
 }
 
-function showStagingGate() {
+function showStagingGate(blocked = false) {
   accessEnded = true;
   match = null;
   lobby = null;
@@ -76,9 +76,11 @@ function showStagingGate() {
       h(
         "p",
         { class: "desk-muted" },
-        "Sign in with Discord to play on staging.",
+        blocked
+          ? "This Discord account is not on the staging allowlist."
+          : "Sign in with an approved Discord account to play on staging.",
       ),
-      account.signIn(),
+      blocked ? account.signOut() : account.signIn(),
       h(
         "p",
         {},
@@ -528,7 +530,12 @@ async function refresh() {
     app.inert = false;
   } catch (error) {
     online = false;
-    if (staging && error.status === 401) {
+    if (
+      staging &&
+      error.message === "This Discord account is not on the staging allowlist."
+    ) {
+      showStagingGate(true);
+    } else if (staging && error.status === 401) {
       showStagingGate();
     } else if ([403, 404].includes(error.status)) {
       accessEnded = true;
@@ -552,8 +559,9 @@ async function refresh() {
   }
 }
 
-if (staging && !(await account.ready)?.signedIn) {
-  showStagingGate();
+const stagingSession = staging ? await account.ready : null;
+if (staging && !stagingSession?.stagingAllowed) {
+  showStagingGate(Boolean(stagingSession?.signedIn));
 } else if (room) {
   void account.ready.then((session) =>
     showNavigation(path, Boolean(session?.signedIn)),
@@ -594,5 +602,5 @@ if (staging && !(await account.ready)?.signedIn) {
   const current = path === "/" && signedIn ? "/my-rooms" : path;
   if (current !== path) history.replaceState(history.state, "", current);
   showNavigation(current, signedIn);
-  renderDesk(app, current, session, message);
+  renderDesk(app, current, session, message, account.signIn);
 }

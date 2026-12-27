@@ -3,11 +3,13 @@ import { loadEngine } from "./engine.mjs";
 import {
   accountRequest,
   authRoute,
+  canCreateRoom,
   failure,
   isDiscordCallback,
   issueGuest,
   randomId,
   resolvePlayer,
+  stagingAllows,
 } from "./auth.mjs";
 
 export { Accounts } from "./accounts.mjs";
@@ -125,8 +127,24 @@ export default {
       });
 
     const identity = auth ? null : await resolvePlayer(request, env);
-    if (env.STAGING_DISCORD_ONLY === "true" && !auth && !identity.subject)
-      return failure("Sign in with Discord to use staging.", 401);
+    if (env.STAGING_DISCORD_ONLY === "true" && !auth) {
+      if (!identity.subject)
+        return failure("Sign in with Discord to use staging.", 401);
+      const discordId = await env.ACCOUNTS.getByName("accounts").linked(
+        "discord",
+        identity.subject,
+      );
+      if (!stagingAllows(env, discordId))
+        return failure(
+          "This Discord account is not on the staging allowlist.",
+          403,
+        );
+    }
+    if (create && !canCreateRoom(env, url, identity.subject))
+      return failure(
+        "Sign in with Discord to create a room. Guests can join by invite.",
+        401,
+      );
 
     let body = {};
     if (method === "POST") {

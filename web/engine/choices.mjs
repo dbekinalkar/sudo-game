@@ -134,7 +134,7 @@ Object.assign(steps, {
   "worm-move": ["Clearing or region"],
   hop: ["Clearing or region"],
   deploy: ["Origin", "Destination", "Processes"],
-  "network-hub": ["Card payment"],
+  "network-hub": ["Card payment", "Defender"],
   "peering-hub": ["Card payment", "Destination"],
   "black-market": ["Card payment", "Card payment"],
   raid: ["Clearing or origin", "Destination", "Processes", "Raid battle"],
@@ -621,7 +621,13 @@ function candidates(command, view, prefix) {
     case "replace":
       return product(nodes, ["1", "2", "3"]);
     case "network-hub":
-      return one(hand);
+      return [
+        ...one(hand),
+        ...product(
+          hand,
+          seats.filter((seat) => Number(seat) !== view.seat),
+        ),
+      ];
     case "peering-hub":
     case "issue":
     case "infect":
@@ -754,7 +760,11 @@ function label(view, command, prefix, value) {
     return {
       value,
       label: view.players[Number(value) - 1]?.faction ?? value,
-      anchor: prefix.at(-1),
+      anchor:
+        command === "network-hub"
+          ? view.nodes.find((node) => node.landmarks.includes("Network Hub"))
+              ?.id
+          : prefix.at(-1),
     };
   if (command === "replace" && field === "Service slot")
     return { value, label: "Slot " + value, anchor: prefix[0] };
@@ -801,6 +811,8 @@ function label(view, command, prefix, value) {
 }
 
 export function actionText(command, args) {
+  if (command === "network-hub" && args.length === 2)
+    return ["target", args[1], command, args[0]].join(" ");
   if (command === "job" && args.length === 3)
     return ["target", args[2], "job", args[0], args[1]].join(" ");
   return [command, ...args].join(" ");

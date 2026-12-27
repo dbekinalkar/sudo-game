@@ -104,10 +104,14 @@ void write_results(std::ostream &out, std::span<const LogEntry> events,
       case EventKind::worm_moved:
         kind = "move";
         break;
+      case EventKind::link_opened:
+        kind = "link";
+        break;
       case EventKind::service_built:
       case EventKind::processes_recruited:
       case EventKind::processes_restored:
       case EventKind::landmark_placed:
+      case EventKind::landmark_used:
         kind = "place";
         break;
       case EventKind::battle_started:
@@ -317,7 +321,7 @@ EMSCRIPTEN_KEEPALIVE const char *
 sudo_match_create_v1(unsigned seed, const char *map_name, const char *deck_name,
                      unsigned players, const char *setup, const char *factions,
                      unsigned landmarks, unsigned overlays,
-                     const char *worm_pack_name) {
+                     const char *worm_pack_name, unsigned relocate_landmark) {
   const auto map = parse_map_kind(map_name);
   const auto deck = parse_deck_kind(deck_name);
   const auto pack = parse_worm_pack(worm_pack_name ? worm_pack_name : "base");
@@ -327,15 +331,16 @@ sudo_match_create_v1(unsigned seed, const char *map_name, const char *deck_name,
       (mode == "standard" && landmarks) || overlays > 7)
     return error("Unsupported match configuration.");
 
-  MatchConfiguration config{.mode = MatchMode::standard,
-                            .map = *map,
-                            .outage = {overlays & 1 ? 11 : 10,
-                                       overlays & 2 ? 8 : 6,
-                                       overlays & 4 ? 13 : 12},
-                            .advanced = mode != "standard",
-                            .deck = *deck,
-                            .landmarks = landmarks,
-                            .worm_pack = *pack};
+  MatchConfiguration config{
+      .mode = MatchMode::standard,
+      .map = *map,
+      .outage = {overlays & 1 ? 11 : 10, overlays & 2 ? 8 : 6,
+                 overlays & 4 ? 13 : 12},
+      .advanced = mode != "standard",
+      .deck = *deck,
+      .landmarks = landmarks,
+      .relocate_preplaced_landmark = relocate_landmark != 0,
+      .worm_pack = *pack};
   std::istringstream names(factions);
   std::vector<Faction> roster;
   for (std::string name; names >> name;) {
@@ -714,6 +719,11 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
       out << ",\"draftPlacement\":";
       write_draft_card(*view.draft->pending_placement);
     }
+  }
+  if (view.landmark_setup) {
+    const auto [seat, kind] = *view.landmark_setup;
+    out << ",\"landmarkSetup\":{\"seat\":" << number(seat);
+    json_text(out << ",\"name\":", landmark_name(kind)) << '}';
   }
   if (view.standard && view.standard->waiting)
     out << ",\"placementSeat\":" << number(*view.standard->waiting);

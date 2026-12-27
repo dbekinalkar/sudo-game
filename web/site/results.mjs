@@ -122,7 +122,7 @@ export function animateResult(
   let moves = 0;
   for (const change of changes) {
     const destination = change.site && center(clearing(root, change.site));
-    if (change.kind === "move" && destination) {
+    if (["move", "link"].includes(change.kind) && destination) {
       const from = change.from && center(clearing(root, change.from));
       const map = root.querySelector(".network-map");
       const linked = map?.routeLinks?.some(
@@ -173,17 +173,21 @@ export function animateResult(
         }
       }
       marker(
-        "move-spark",
-        preview
-          ? `First move · ${change.count}`
-          : change.count
-            ? `${change.count} moved`
-            : "Worm moved",
+        change.kind === "link" ? "place-marker" : "move-spark",
+        change.kind === "link"
+          ? "Link opened"
+          : preview
+            ? `First move · ${change.count}`
+            : change.count
+              ? `${change.count} moved`
+              : "Worm moved",
         destination,
-        from,
+        change.kind === "link" ? null : from,
         duration,
         delay,
-        ports.length ? [from, ...ports, destination] : [],
+        change.kind === "move" && ports.length
+          ? [from, ...ports, destination]
+          : [],
       );
     } else if (change.kind === "roll" && change.dice) {
       marker(

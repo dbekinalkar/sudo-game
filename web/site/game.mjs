@@ -150,6 +150,21 @@ function configuration(config) {
   );
   const pack = select("wormPack", wormPacks, config.wormPack ?? "base");
   const setupHelp = h("p");
+  const relocate = h("input", {
+    type: "checkbox",
+    name: "relocateLandmark",
+    checked: config.relocateLandmark,
+  });
+  const relocation = field(
+    "Include the printed Relay or Shuttle in the landmark draw",
+    relocate,
+  );
+  const updateRelocation = () => {
+    relocation.hidden =
+      !Number(landmarks.value) ||
+      !["firewall", "switchboard"].includes(map.value);
+    relocate.disabled = relocation.hidden;
+  };
   const overlayControls = [
     select(
       "brown",
@@ -208,6 +223,7 @@ function configuration(config) {
     setup: setup.value,
     landmarks: Number(landmarks.value),
     wormPack: pack.value,
+    relocateLandmark: !relocate.disabled && relocate.checked,
     factions: selection(),
     overlays: overlays.hidden
       ? 0
@@ -222,6 +238,7 @@ function configuration(config) {
       ...selectedConfig(),
       setup: "standard",
       landmarks: 0,
+      relocateLandmark: false,
       factions: picks.length === 2 ? picks : ["microsoft", "ibm"],
     });
     if (saved) {
@@ -267,12 +284,10 @@ function configuration(config) {
       else fixed = selection();
     }
     editingDraft = setup.value === "draft";
-    for (const option of map.options)
-      option.disabled = count > 2 && option.value !== "campus";
-    if (count > 2) map.value = "campus";
     updateOverlays();
-    landmarks.disabled = setup.value === "standard" || count > 2;
+    landmarks.disabled = setup.value === "standard";
     if (landmarks.disabled) landmarks.value = "0";
+    updateRelocation();
     setupHelp.textContent = setupModes.find(([id]) => id === setup.value)[2];
     const available = roster.filter(
       ([id]) =>
@@ -319,7 +334,11 @@ function configuration(config) {
   players.addEventListener("change", adjust);
   setup.addEventListener("change", adjust);
   pack.addEventListener("change", adjust);
-  map.addEventListener("change", updateOverlays);
+  map.addEventListener("change", () => {
+    updateOverlays();
+    updateRelocation();
+  });
+  landmarks.addEventListener("change", updateRelocation);
   factions.addEventListener("change", updateReach);
   adjust();
   return h(
@@ -342,6 +361,7 @@ function configuration(config) {
       field("Worm pack", pack),
     ),
     setupHelp,
+    relocation,
     overlays,
     factions,
     reach,

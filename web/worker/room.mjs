@@ -48,15 +48,18 @@ function validConfiguration(config) {
     landmarks,
     overlays = 0,
     wormPack = "base",
+    relocateLandmark = false,
   } = config;
   return (
     [2, 3, 4].includes(players) &&
     maps.includes(map) &&
     decks.includes(deck) &&
     ["standard", "advanced", "draft"].includes(setup) &&
-    (players === 2 || (map === "campus" && landmarks === 0)) &&
     [0, 1, 2].includes(landmarks) &&
     (setup !== "standard" || landmarks === 0) &&
+    typeof relocateLandmark === "boolean" &&
+    (!relocateLandmark ||
+      (landmarks > 0 && ["firewall", "switchboard"].includes(map))) &&
     Number.isInteger(overlays) &&
     overlays >= 0 &&
     overlays <= 7 &&
@@ -75,6 +78,7 @@ function createMatch(engine, seed, config) {
     landmarks,
     overlays = 0,
     wormPack = "base",
+    relocateLandmark = false,
   } = config;
   return JSON.parse(
     engineCall(
@@ -89,6 +93,7 @@ function createMatch(engine, seed, config) {
       landmarks,
       overlays,
       wormPack,
+      Number(relocateLandmark),
     ),
   );
 }
@@ -309,6 +314,7 @@ export class Room extends DurableObject {
             landmarks,
             overlays = 0,
             wormPack = "base",
+            relocateLandmark = false,
           } = body;
           const config = {
             players,
@@ -319,6 +325,7 @@ export class Room extends DurableObject {
             landmarks,
             overlays,
             wormPack,
+            relocateLandmark,
           };
           this.engine ??= await loadEngine();
           const validation = createMatch(this.engine, 0, config);

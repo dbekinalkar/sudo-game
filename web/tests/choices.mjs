@@ -178,3 +178,141 @@ assert.equal(call("view", 2).turn, 1);
 console.log(
   "Expansion placement and two-seat draft, reconnect, and private keep-three passed.",
 );
+
+for (const [map, expected] of [
+  ["firewall", "Relay Tower"],
+  ["switchboard", "Shuttle"],
+]) {
+  let found = false;
+  for (let seed = 1; seed < 30 && !found; seed++) {
+    assert.deepEqual(
+      call(
+        "create",
+        seed,
+        map,
+        "base",
+        4,
+        "advanced",
+        "microsoft ibm gnu virus",
+        2,
+        0,
+        "base",
+        1,
+      ),
+      {},
+    );
+    for (let index = 0; index < 2; index++) {
+      const { landmarkSetup: placement, nodes } = call("view", 1);
+      assert(placement);
+      const previous = nodes.find((node) =>
+        node.landmarks.includes(expected),
+      )?.id;
+      if (placement.name !== expected) {
+        chooseSetup(placement.seat, "place-landmark");
+        continue;
+      }
+      const legal = query(placement.seat, "place-landmark").options;
+      const next = legal.find((option) => option.value !== previous);
+      assert(next?.site, map + " relocation uses a legal map marker");
+      chooseSetup(placement.seat, "place-landmark", [next.value]);
+      const after = call("view", 1);
+      assert.equal(
+        after.nodes.find((node) => node.landmarks.includes(expected)).id,
+        next.value,
+      );
+      found = true;
+    }
+  }
+  assert(found, map + " offers relocation in a seeded landmark draw");
+}
+for (let overlays = 0; overlays < 8; overlays++) {
+  assert.deepEqual(
+    call(
+      "create",
+      42,
+      "outage",
+      "base",
+      4,
+      "standard",
+      "microsoft ibm gnu virus",
+      0,
+      overlays,
+    ),
+    {},
+  );
+  const expected = new Set([
+    overlays & 1 ? "11" : "10",
+    overlays & 2 ? "8" : "6",
+    overlays & 4 ? "13" : "12",
+  ]);
+  assert(call("view", 1).nodes.every((node) => !expected.has(node.id)));
+}
+assert.equal(actionText("network-hub", ["18", "3"]), "target 3 network-hub 18");
+console.log(
+  "Four-seat variant maps, printed landmark relocation, and targeted Hub commands passed.",
+);
+
+for (const count of [3, 4]) {
+  let tested = false;
+  for (let seed = 1; seed < 500 && !tested; seed++) {
+    const roster = ["ibm", "microsoft", "virus", "gnu"]
+      .slice(0, count)
+      .join(" ");
+    assert.deepEqual(
+      call("create", seed, "campus", "base", count, "advanced", roster, 1, 0),
+      {},
+    );
+    const initial = call("view", 1);
+    if (initial.active !== 1 || initial.landmarkSetup?.name !== "Network Hub")
+      continue;
+    chooseSetup(initial.landmarkSetup.seat, "place-landmark", ["D2"]);
+    const actor = call("view", 1);
+    const payment = actor.hand.find(({ suit }) =>
+      ["Network", "Root"].includes(suit),
+    )?.id;
+    if (!payment) continue;
+    chooseSetup(1, "setup-ibm", ["D3", "compiler"]);
+    if (call("view", 1).placementSeat !== 2) continue;
+    chooseSetup(2, "setup-microsoft", ["A1", "A2", "A1", "B1"]);
+    for (let i = 2; i < count; i++) {
+      const seat = call("view", 1).placementSeat;
+      if (seat === 3) chooseSetup(3, "setup-virus", ["D1", "Compute"]);
+      else chooseSetup(seat, "setup-gnu");
+    }
+    for (let seat = 1; seat <= count; seat++)
+      chooseSetup(seat, "keep", seat === 1 ? [String(payment)] : []);
+    const { hand } = call("view", 1);
+    chooseSetup(1, "submit", [
+      String(hand.find(({ id }) => id !== payment).id),
+      "recruit",
+    ]);
+    chooseSetup(1, "end");
+    chooseSetup(1, "end");
+    const defenders = query(1, "network-hub", [String(payment)]);
+    assert.equal(defenders.complete, false);
+    assert(
+      defenders.options.some(
+        (option) => option.anchor === "D2" && option.value === "3",
+      ),
+      JSON.stringify({
+        view: actionNames(call("view", 1)),
+        choices: defenders,
+        native: engineCall(
+          engine,
+          "probe",
+          1,
+          call("view", 1).revision,
+          "target 3 network-hub " + payment,
+        ),
+      }),
+    );
+    chooseSetup(1, "network-hub", [String(payment), "3"]);
+    assert.equal(call("view", 2).response.responder, 3);
+    assert.deepEqual(query(2, "pass").options, []);
+    tested = true;
+  }
+  assert(tested, "Seeded Network Hub battle for " + count + " seats");
+}
+console.log(
+  "Network Hub targeting and waiting seats passed with three and four players.",
+);

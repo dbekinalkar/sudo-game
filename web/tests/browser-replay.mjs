@@ -907,7 +907,7 @@ async function boardMarch() {
 }
 
 async function denseMaps() {
-  for (const [map, width, height] of [
+  for (const [map, width, height, count] of [
     "campus",
     "backbone",
     "switchboard",
@@ -919,11 +919,12 @@ async function denseMaps() {
       [1280, 800],
       [1366, 768],
       [1440, 920],
-    ].map(([width, height]) => [map, width, height]),
+    ].map(([width, height], index) => [map, width, height, index + 2]),
   )) {
-    const count = map === "campus" ? 4 : 2;
     const overlays = map === "outage" ? 7 : 0;
-    const roster = count === 4 ? "microsoft ibm gnu virus" : "microsoft ibm";
+    const roster = ["microsoft", "ibm", "gnu", "virus"]
+      .slice(0, count)
+      .join(" ");
     assert.deepEqual(
       call("create", 42, map, "base", count, "standard", roster, 0, overlays),
       {},
@@ -966,7 +967,7 @@ async function denseMaps() {
         );
       });
       const page = await attach(context, 1, false, (view) => {
-        if (map === "campus") {
+        if (map === "campus" && count === 4) {
           const edge = view.nodes.find((node) => node.id === "B4");
           Object.assign(edge, {
             processes: [31, 19, 12, 23],
@@ -983,6 +984,24 @@ async function denseMaps() {
         return view;
       });
       assert.equal(await page.locator(".network-map .clearing").count(), 12);
+      const projected = call("view", 1);
+      assert.equal(projected.players.length, count);
+      const actual = await page.locator(".network-map").evaluate((graph) => ({
+        links: graph.routeLinks,
+        clearings: [...graph.querySelectorAll(".clearing")].map((node) => ({
+          name: node.dataset.node,
+          label: node.getAttribute("aria-label"),
+        })),
+      }));
+      assert.deepEqual(actual.links, projected.links);
+      assert.deepEqual(
+        actual.clearings.map(({ name }) => name),
+        projected.nodes.map(({ id }) => id),
+      );
+      for (const { name, label } of actual.clearings) {
+        const node = projected.nodes.find(({ id }) => id === name);
+        assert(label.startsWith(name + " " + node.suit), label);
+      }
       assert.equal(
         await page.evaluate(() =>
           JSON.stringify(window.clippedClearingOnRender ?? null),
@@ -1041,7 +1060,7 @@ async function denseMaps() {
         });
       }, routes);
       assert.deepEqual(crossing, [], `${map} route clearance`);
-      if (map === "campus") {
+      if (map === "campus" && count === 4) {
         const crowded = page.locator('[data-node="B4"]');
         assert.equal(await crowded.locator(".piece-mark").count(), 4);
         assert.equal(await crowded.locator(".service-mark").count(), 3);

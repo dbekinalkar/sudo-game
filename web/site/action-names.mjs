@@ -9,7 +9,7 @@ export function actionNames(view) {
         : [];
     }),
   );
-  if (view.active === view.seat && view.phase === "Run" && names.has("end")) {
+  if (view.active === view.seat && view.phase === "Run" && !view.response) {
     if (view.links.some((e) => e.kind === "closed")) names.add("open-link");
     if (view.nodes.some((n) => n.landmarks.includes("Shuttle")))
       names.add("shuttle");

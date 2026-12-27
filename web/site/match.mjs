@@ -46,6 +46,10 @@ const names = {
   "setup-spacex": "Place SpaceX",
   "setup-crowdstrike": "Place CrowdStrike",
   "setup-bears": "Place Dancing Bears",
+  "black-market": "Black Market",
+  "network-hub": "Network Hub",
+  "peering-hub": "Peering Hub",
+  "storage-hub": "Storage Hub",
   use: "Use an effect",
   "gnu-order": "GNU order",
   "trim-worm": "Trim inventory",
@@ -63,6 +67,9 @@ const simple = new Set([
   "storage-hub",
 ]);
 function actionDescription(command, view, localCompile) {
+  if (command === "open-link")
+    return "Spend a card to open a closed Firewall route and score one point.";
+  if (command === "place-landmark") return rules[view.landmarkSetup?.name];
   if (command === "end") {
     if (localCompile) return "Skip optional compilation and start Run Jobs.";
     if (
@@ -176,6 +183,13 @@ function playerName(view, seat) {
 }
 
 function setupProgress(view) {
+  if (view.landmarkSetup)
+    return h("p", {}, [
+      playerName(view, view.landmarkSetup.seat),
+      " · ",
+      view.landmarkSetup.name,
+    ]);
+
   if (view.keepReady)
     return h(
       "section",

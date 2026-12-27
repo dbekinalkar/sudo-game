@@ -22,7 +22,7 @@ const factionIcons = {
   "AI Swarm": { glyph: "⬡", name: "AI Swarm" },
   "Scale AI": { glyph: "▧", name: "Scale AI" },
   SpaceX: { glyph: "◉", name: "SpaceX" },
-  CrowdStrike: { glyph: "⛨", name: "CrowdStrike" },
+  CrowdStrike: { glyph: "✚", name: "CrowdStrike" },
   "Dancing Bears": { glyph: "✣", name: "Dancing Bears" },
 };
 

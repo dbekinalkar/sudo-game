@@ -623,6 +623,7 @@ async function reconnectBattle() {
     await open(ibm, "job");
     await pick(ibm, "1");
     await pick(ibm, "D3");
+    await ibm.locator('[data-next-option="D2"]').waitFor();
     await ibm.getByRole("tab", { name: "Turn sheet" }).press("Enter");
     await ibm.getByRole("heading", { name: "IBM turn sheet" }).waitFor();
     const help = ibm.getByLabel("Info: Run Jobs", { exact: true });

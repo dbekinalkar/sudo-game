@@ -292,6 +292,48 @@ try {
             progress.textContent.trim() !== "Setup"
           )
             issues.push("Setup names the seeded first player during placement");
+          const actionRows = [
+            ...shell.querySelectorAll(".action-list > button"),
+          ];
+          for (const [index, row] of actionRows.entries()) {
+            const previous = actionRows[index - 1];
+            if (
+              !previous ||
+              row.dataset.choiceState !== "unavailable" ||
+              previous.dataset.choiceState !== "unavailable"
+            )
+              continue;
+            const outsets = [previous, row].map(
+              (button) =>
+                -parseFloat(
+                  getComputedStyle(button, "::after").insetBlockStart,
+                ),
+            );
+            const gap =
+              row.getBoundingClientRect().top -
+              previous.getBoundingClientRect().bottom;
+            if (gap <= outsets[0] + outsets[1])
+              issues.push("Adjacent dashed action rings touch");
+          }
+          if (progress) {
+            const turn = progress.getBoundingClientRect();
+            const banners = document.querySelectorAll(
+              ".turn-marker, .score-marker",
+            );
+            if (banners.length > 1)
+              issues.push("Turn feedback banners overlap");
+            for (const marker of banners) {
+              const cue = marker.getBoundingClientRect();
+              if (
+                cue.right > turn.left &&
+                cue.left < turn.right &&
+                cue.bottom > turn.top &&
+                cue.top < turn.bottom
+              ) {
+                issues.push("A result cue obscures the turn counter");
+              }
+            }
+          }
           const states = shell.querySelectorAll("[data-choice-state]");
           const reduced = shell.classList.contains("reduce-map-motion");
           for (const control of states) {

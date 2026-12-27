@@ -114,9 +114,13 @@ export function animateResult(
     );
   }
 
-  const board = center(root.querySelector(".board-surface"));
-  const strip = center(root.querySelector(".turn-head"));
-  const area = board ?? strip;
+  const board = root.querySelector(".board-surface");
+  const surface = board ?? root.querySelector(".tab-scroll");
+  const bounds = surface?.getBoundingClientRect();
+  const banner = bounds
+    ? [bounds.left + bounds.width / 2, bounds.top + 20]
+    : null;
+  const area = center(board) ?? banner;
   const changes = result?.changes ?? [];
   const marked = new Set();
   let moves = 0;
@@ -227,11 +231,20 @@ export function animateResult(
       );
     }
   }
-  if (scores.length)
-    marker("score-marker", scores.join(" · "), strip, null, 1550);
-  else if (changes.some((change) => change.kind === "turn"))
-    marker("turn-marker", "Next turn", strip, null, 1100);
-  else if (phase) marker("turn-marker", phase + " begins", strip, null, 1060);
+  const nextTurn = changes.some((change) => change.kind === "turn");
+  if (scores.length || nextTurn || phase) {
+    layer.querySelector(".score-marker, .turn-marker")?.remove();
+    if (scores.length)
+      marker("score-marker", scores.join(" · "), banner, null, 1550);
+    else
+      marker(
+        "turn-marker",
+        nextTurn ? "Next turn" : phase + " begins",
+        banner,
+        null,
+        1100,
+      );
+  }
   return Promise.all(animations);
 }
 

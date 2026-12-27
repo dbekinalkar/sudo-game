@@ -718,7 +718,7 @@ body:has(.match-app) .status {
 
 .action-list {
   display: grid;
-  gap: 0.3rem;
+  gap: 0.8rem;
 }
 .action-list button {
   margin: 0;

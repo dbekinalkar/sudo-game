@@ -104,20 +104,36 @@ try {
   const start = await current(host);
   const actor = clients[start.active - 1];
   await actor.bringToFront();
+  const end = actor.locator('[data-open-action="end"]:enabled');
+  await actor
+    .locator(`.match-shell[data-revision="${start.revision}"]`)
+    .waitFor();
+  await end.waitFor();
   const endResponse = actor.waitForResponse((response) =>
     response.url().endsWith("/action"),
   );
-  await submitChoice(actor.locator('[data-open-action="end"]:enabled'));
   const confirmEnd = actor.locator("[data-submit-choice]:enabled");
-  if (
-    await Promise.race([
-      endResponse.then(() => false),
-      confirmEnd.waitFor().then(() => true),
-    ])
-  )
-    await submitChoice(confirmEnd);
-  const ended = await endResponse;
-  assert(ended.ok(), await ended.text());
+  const next = Promise.race([
+    endResponse.then(() => "sent"),
+    confirmEnd.waitFor().then(() => "confirm"),
+  ]);
+  try {
+    await submitChoice(end);
+    if ((await next) === "confirm") await submitChoice(confirmEnd);
+    const ended = await endResponse;
+    assert(ended.ok(), await ended.text());
+  } catch (error) {
+    const screen = await actor.evaluate(() => ({
+      status: document.querySelector("#status").textContent,
+      revision: document.querySelector(".match-shell")?.dataset.revision,
+      blocked: document.querySelector("#app").inert,
+      draft: Boolean(document.querySelector(".decision-grid")),
+    }));
+    throw new Error(
+      "Could not finish the first phase. " + JSON.stringify(screen),
+      { cause: error },
+    );
+  }
   await host.bringToFront();
   await host.locator(`[data-revision="${start.revision + 1}"]`).waitFor();
 

@@ -23,6 +23,10 @@ let presses = 0;
 let url;
 let checkpoint;
 const pages = [];
+const apiRequests = new Map();
+const apiStarted = new WeakMap();
+const actionTimings = [];
+const auditStarted = performance.now();
 
 function record(kind, seat, action, revision) {
   if (!issues.has(kind))
@@ -83,11 +87,15 @@ async function state(page) {
 }
 
 async function synchronize(revision, description) {
-  await Promise.all(
-    pages.map((page) =>
-      page.locator(`.match-shell[data-revision="${revision}"]`).waitFor(),
-    ),
-  );
+  for (const page of pages) {
+    const current = page.locator(`.match-shell[data-revision="${revision}"]`);
+    if (
+      !(await current.count()) &&
+      (await page.evaluate(() => document.hidden))
+    )
+      await page.bringToFront();
+    await current.waitFor();
+  }
   await check(description);
 }
 
@@ -444,6 +452,28 @@ try {
     page.on("pageerror", () =>
       record("Uncaught browser error", pages.indexOf(page) + 1, "Render", null),
     );
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (!path.startsWith("/api/v1/rooms")) return;
+      const operation = path.split("/").at(-1);
+      apiRequests.set(operation, (apiRequests.get(operation) ?? 0) + 1);
+      if (operation === "action") apiStarted.set(request, performance.now());
+    });
+    page.on("response", (response) => {
+      const started = apiStarted.get(response.request());
+      if (started !== undefined && response.ok())
+        actionTimings.push(performance.now() - started);
+      if (
+        response.status() === 429 &&
+        new URL(response.url()).pathname.startsWith("/api/v1/rooms")
+      )
+        record(
+          "The guest rate limiter interrupted a four-seat game",
+          pages.indexOf(page) + 1,
+          "Hosted request",
+          null,
+        );
+    });
     pages.push(page);
   }
   const [host, ...guests] = pages;
@@ -562,6 +592,17 @@ try {
         checks,
         recoveryChecks,
         presses,
+        browserApiRequests: Object.fromEntries(apiRequests),
+        elapsedSeconds: Number(
+          ((performance.now() - auditStarted) / 1000).toFixed(1),
+        ),
+        actionP95Ms: actionTimings.length
+          ? Number(
+              actionTimings
+                .sort((a, b) => a - b)
+                [Math.ceil(actionTimings.length * 0.95) - 1].toFixed(1),
+            )
+          : null,
         issues: [...issues.values()],
       },
       null,

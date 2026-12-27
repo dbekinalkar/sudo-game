@@ -1,0 +1,328 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { chromium } from "playwright-core";
+
+const web = fileURLToPath(new URL("..", import.meta.url));
+const directory = await mkdtemp(join(tmpdir(), "sudo-discord-check-"));
+const callback = "/api/v1/auth/discord/callback";
+const clientId = "123456789012345678";
+const accountId = "234567890123456789";
+const unknownId = "345678901234567890";
+const codes = new Map();
+let worker, browser, origin, room, privateView;
+let exchanges = 0;
+
+async function start(port) {
+  const wasm = (await readdir(directory)).find((file) =>
+    file.endsWith(".wasm"),
+  );
+  return new Miniflare(
+    convertV4MiniflareOptions({
+      host: "127.0.0.1",
+      port,
+      compatibilityDate: "2026-12-24",
+      modulesRoot: directory,
+      modules: [
+        { type: "ESModule", path: join(directory, "index.js") },
+        { type: "CompiledWasm", path: join(directory, wasm) },
+      ],
+      durableObjects: {
+        ROOMS: { className: "Room", useSQLite: true },
+        ACCOUNTS: { className: "Accounts", useSQLite: true },
+      },
+      resourcePersistencePath: join(directory, "state"),
+      ratelimits: {
+        ROOM_CREATION_LIMIT: {
+          namespace_id: "73630",
+          simple: { limit: 12, period: 60 },
+        },
+        GUEST_REQUEST_LIMIT: {
+          namespace_id: "73631",
+          simple: { limit: 300, period: 60 },
+        },
+      },
+      assets: {
+        directory: join(web, "dist"),
+        run_worker_first: ["/api", "/api/*"],
+        routerConfig: { has_user_worker: true },
+        assetConfig: { not_found_handling: "single-page-application" },
+      },
+      bindings: {
+        DISCORD_CLIENT_ID: clientId,
+        DISCORD_CLIENT_SECRET: "test-credential",
+        DISCORD_REDIRECT_URI: origin + callback,
+      },
+      async outboundService(request) {
+        const url = new URL(request.url);
+        assert.equal(url.origin, "https://discord.com");
+        if (url.pathname === "/api/v10/oauth2/token") {
+          exchanges++;
+          const body = new URLSearchParams(await request.text());
+          assert.equal(body.get("client_id"), clientId);
+          assert.equal(body.get("client_secret"), "test-credential");
+          assert.equal(body.get("redirect_uri"), origin + callback);
+          assert.equal(body.get("grant_type"), "authorization_code");
+          const grant = codes.get(body.get("code"));
+          if (!grant) return new Response(null, { status: 400 });
+          codes.delete(body.get("code"));
+          assert.equal(
+            createHash("sha256")
+              .update(body.get("code_verifier"))
+              .digest("base64url"),
+            grant.challenge,
+          );
+          return Response.json({ access_token: grant.id });
+        }
+        assert.equal(url.pathname, "/api/v10/users/@me");
+        return Response.json({
+          id: request.headers.get("Authorization").replace("Bearer ", ""),
+        });
+      },
+    }),
+  );
+}
+
+function api(context, path, data, options = {}) {
+  return context.request.fetch(origin + path, {
+    maxRedirects: 0,
+    ...(data === undefined
+      ? {}
+      : { method: "POST", data, headers: { Origin: origin } }),
+    ...options,
+  });
+}
+
+function authorize(url, id) {
+  const params = new URL(url).searchParams;
+  assert.equal(params.get("scope"), "identify");
+  assert.equal(params.get("code_challenge_method"), "S256");
+  const redirect = new URL(params.get("redirect_uri"));
+  redirect.searchParams.set("iss", "https://discord.com");
+  redirect.searchParams.set("state", params.get("state"));
+  if (id === "cancel") {
+    redirect.searchParams.set("error", "access_denied");
+  } else {
+    const code = `test-${crypto.randomUUID()}`;
+    codes.set(code, { challenge: params.get("code_challenge"), id });
+    redirect.searchParams.set("code", code);
+  }
+  return redirect;
+}
+
+async function begin(context, mode, returnTo = room) {
+  const response = await api(context, "/api/v1/auth/discord/start", {
+    mode,
+    returnTo,
+  });
+  assert.equal(response.status(), 200, await response.text());
+  return (await response.json()).authorize;
+}
+
+async function finish(context, authorization, id, outcome) {
+  const redirect = authorize(authorization, id);
+  const response = await api(
+    context,
+    redirect.pathname + redirect.search,
+    undefined,
+    { headers: { "Sec-Fetch-Site": "cross-site" } },
+  );
+  assert.equal(response.status(), 303);
+  assert.equal(response.headers().location, `${room}?discord=${outcome}`);
+  return response;
+}
+
+try {
+  execFileSync(
+    join(web, "node_modules/.bin/wrangler"),
+    ["deploy", "--env", "staging", "--dry-run", "--outdir", directory],
+    { cwd: web, stdio: "pipe" },
+  );
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address();
+  await new Promise((done) => server.close(done));
+  origin = `http://127.0.0.1:${port}`;
+  worker = await start(port);
+  await worker.ready;
+  browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+  });
+  const guest = await browser.newContext();
+  const rival = await browser.newContext();
+  const recovery = await browser.newContext();
+  const unrelated = await browser.newContext();
+  const page = await guest.newPage();
+  page.on("pageerror", (error) => console.error(error.message));
+  page.on("response", async (response) => {
+    if (response.status() >= 500) console.error(await response.text());
+  });
+  await page.goto(origin);
+  await page.getByRole("button", { name: "Create guest room" }).click();
+  await page
+    .waitForURL("**/rooms/*", { timeout: 5000 })
+    .catch(async (error) => {
+      throw new Error(await page.locator("body").innerText(), { cause: error });
+    });
+  room = new URL(page.url()).pathname;
+  const roomApi = `/api/v1${room}`;
+  assert.equal(
+    (await api(rival, `${roomApi}/join`, { seat: 2 })).status(),
+    200,
+  );
+  assert.equal(
+    (await api(guest, `${roomApi}/ready`, { ready: true })).status(),
+    200,
+  );
+  assert.equal(
+    (await api(rival, `${roomApi}/ready`, { ready: true })).status(),
+    200,
+  );
+  assert.equal((await api(guest, `${roomApi}/start`, {})).status(), 200);
+  const view = async (context) => {
+    const response = await api(context, `${roomApi}/view`);
+    assert.equal(response.status(), 200);
+    assert.equal(response.headers()["cache-control"], "no-store");
+    return response.json();
+  };
+  privateView = await view(guest);
+  assert.equal(privateView.seat, 1);
+  assert.equal((await view(rival)).seat, 2);
+  assert.equal((await api(recovery, `${roomApi}/view`)).status(), 403);
+  assert.equal(
+    (
+      await api(recovery, "/api/v1/auth/discord/start", {
+        mode: "link",
+        returnTo: room,
+      })
+    ).status(),
+    403,
+  );
+  assert.equal(
+    (
+      await api(rival, "/api/v1/auth/discord/start", {
+        mode: "link",
+        returnTo: "//discord.com",
+      })
+    ).status(),
+    400,
+  );
+  assert.equal(
+    (
+      await api(
+        rival,
+        "/api/v1/auth/discord/start",
+        {},
+        { headers: { Origin: "https://example.org" } },
+      )
+    ).status(),
+    403,
+  );
+
+  const cancelled = await begin(rival, "link");
+  await finish(rival, cancelled, "cancel", "cancelled");
+  assert.equal(exchanges, 0);
+  const stolen = authorize(await begin(rival, "link"), accountId);
+  const rejected = await api(recovery, stolen.pathname + stolen.search);
+  assert.equal(rejected.headers().location, "/?discord=expired");
+  assert.equal(exchanges, 0);
+  const mismatched = await begin(rival, "link");
+  const wrongIssuer = authorize(mismatched, accountId);
+  wrongIssuer.searchParams.set("iss", "https://example.org");
+  assert.equal(
+    (await api(rival, wrongIssuer.pathname + wrongIssuer.search)).headers()
+      .location,
+    `${room}?discord=failed`,
+  );
+  assert.equal(exchanges, 0);
+  await finish(
+    recovery,
+    await begin(recovery, "signin"),
+    unknownId,
+    "unlinked",
+  );
+
+  await page.reload();
+  await page.getByRole("tab", { name: "Help" }).click();
+  await page
+    .locator("main summary")
+    .filter({ hasText: /^Account$/ })
+    .click();
+  await page.route("https://discord.com/oauth2/authorize?**", (route) =>
+    route.fulfill({
+      status: 302,
+      headers: { location: authorize(route.request().url(), accountId).href },
+    }),
+  );
+  await page.getByRole("button", { name: "Link Discord" }).click();
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Discord linked. Your seat stays yours." })
+    .waitFor();
+  assert.deepEqual(await view(guest), privateView);
+  assert.equal(
+    (await guest.cookies()).find(({ name }) => name === "sudo_account")
+      .httpOnly,
+    true,
+  );
+
+  const duplicate = await begin(rival, "link");
+  await finish(rival, duplicate, accountId, "conflict");
+  assert.equal((await view(rival)).seat, 2);
+  const state = await begin(recovery, "signin");
+  const redirect = authorize(state, accountId);
+  const pending = await recovery.cookies();
+  const recovered = await api(recovery, redirect.pathname + redirect.search);
+  assert.equal(recovered.headers().location, `${room}?discord=signed-in`);
+  assert.deepEqual(await view(recovery), privateView);
+  await unrelated.addCookies(pending);
+  const previousExchanges = exchanges;
+  assert.equal(
+    (await api(unrelated, redirect.pathname + redirect.search)).headers()
+      .location,
+    "/?discord=expired",
+  );
+  assert.equal(exchanges, previousExchanges);
+
+  await worker.dispose();
+  worker = await start(port);
+  await worker.ready;
+  assert.deepEqual(await view(recovery), privateView);
+  assert.equal((await api(recovery, "/api/v1/auth/signout", {})).status(), 204);
+  assert.equal((await api(recovery, `${roomApi}/view`)).status(), 403);
+  await finish(
+    recovery,
+    await begin(recovery, "signin"),
+    accountId,
+    "signed-in",
+  );
+  assert.equal(
+    (await api(recovery, "/api/v1/auth/discord/unlink", {})).status(),
+    204,
+  );
+  assert.deepEqual(await view(recovery), privateView);
+  const status = await api(guest, "/api/v1/auth");
+  assert.equal((await status.json()).signedIn, false);
+  assert.deepEqual(await view(guest), privateView);
+  await finish(
+    unrelated,
+    await begin(unrelated, "signin"),
+    accountId,
+    "unlinked",
+  );
+  assert.equal((await api(unrelated, `${roomApi}/view`)).status(), 403);
+  console.log(
+    "Discord link, recovery, restart, cancellation, replay, conflict, sign-out, and unlink checks passed.",
+  );
+} finally {
+  await browser?.close();
+  await worker?.dispose();
+  await rm(directory, { recursive: true, force: true });
+}

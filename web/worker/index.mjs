@@ -1,10 +1,19 @@
 import { readPreview } from "../site/preview.mjs";
 import { loadEngine } from "./engine.mjs";
+import {
+  accountRequest,
+  authRoute,
+  failure,
+  isDiscordCallback,
+  issueGuest,
+  randomId,
+  resolvePlayer,
+} from "./auth.mjs";
 
+export { Accounts } from "./accounts.mjs";
 export { Room } from "./room.mjs";
 
 let preview;
-const sessionCookie = "sudo_guest";
 const operations = {
   lobby: "GET",
   view: "GET",
@@ -15,13 +24,6 @@ const operations = {
   action: "POST",
   choices: "POST",
 };
-
-function failure(error, status, headers = {}) {
-  return Response.json(
-    { error },
-    { status, headers: { "Cache-Control": "no-store", ...headers } },
-  );
-}
 
 export default {
   async fetch(request, env) {
@@ -38,20 +40,24 @@ export default {
       /^\/api\/v1\/rooms\/([a-f0-9]{32})\/([a-z]+)$/,
     );
     const operation = create ? "create" : route?.[2];
-    const method = create
+    const auth = authRoute(url.pathname);
+    const roomMethod = create
       ? "POST"
       : Object.hasOwn(operations, operation)
         ? operations[operation]
         : null;
+    const method = auth ?? roomMethod;
     if (!method) return failure("Unknown API route", 404);
     if (request.method !== method)
       return failure(`Use ${method}`, 405, { Allow: method });
 
-    const origin = request.headers.get("Origin");
-    if ((method === "POST" || origin) && origin !== url.origin)
-      return failure("Origin mismatch.", 403);
-    if (request.headers.get("Sec-Fetch-Site") === "cross-site")
-      return failure("Cross-site API requests are blocked.", 403);
+    if (!isDiscordCallback(url.pathname)) {
+      const origin = request.headers.get("Origin");
+      if ((method === "POST" || origin) && origin !== url.origin)
+        return failure("Origin mismatch.", 403);
+      if (request.headers.get("Sec-Fetch-Site") === "cross-site")
+        return failure("Cross-site API requests are blocked.", 403);
+    }
 
     const client = request.headers.get("CF-Connecting-IP") ?? "local";
     const limiter = create ? env.ROOM_CREATION_LIMIT : env.GUEST_REQUEST_LIMIT;
@@ -88,15 +94,12 @@ export default {
         return failure("Invalid request.", 400);
     }
 
-    // Allocate identities server-side. A new token becomes useful only once
-    // the room stores it as a member.
-    let session = request.headers
-      .get("Cookie")
-      ?.match(/(?:^|;\s*)sudo_guest=([a-f0-9]{32})(?:;|$)/)?.[1];
-    const issueSession = !session && (create || operation === "join");
-    const token = () => crypto.randomUUID().replaceAll("-", "");
-    if (issueSession) session = token();
-    const room = create ? token() : route[1];
+    if (auth) return accountRequest(request, env, url, body);
+
+    const { player } = await resolvePlayer(request, env);
+    const issueSession = !player && (create || operation === "join");
+    const session = issueSession ? randomId() : player;
+    const room = create ? randomId() : route[1];
     const stub = env.ROOMS.get(env.ROOMS.idFromName(room));
     const result = await stub.fetch("https://room.internal/request", {
       method: "POST",
@@ -104,13 +107,7 @@ export default {
     });
     if (!result.ok || (!create && !issueSession)) return result;
     const headers = new Headers(result.headers);
-    if (issueSession) {
-      const secure = url.protocol === "https:" ? "; Secure" : "";
-      headers.set(
-        "Set-Cookie",
-        `${sessionCookie}=${session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${secure}`,
-      );
-    }
+    if (issueSession) headers.set("Set-Cookie", issueGuest(url, session));
     if (create) headers.set("Location", `/rooms/${room}`);
     return new Response(result.body, { status: result.status, headers });
   },

@@ -660,7 +660,7 @@ function outcome(view) {
   );
 }
 
-export function createMatchScreen(root, submit, requestChoices) {
+export function createMatchScreen(root, submit, requestChoices, accountMenu) {
   root.classList.add("match-app");
   const live = h("p", {
     class: "screen-reader",
@@ -1639,6 +1639,7 @@ export function createMatchScreen(root, submit, requestChoices) {
           section = panel(
             "Game reference",
             h("a", { href: "/" }, "Room home"),
+            accountMenu,
             h(
               "p",
               {},

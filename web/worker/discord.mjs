@@ -1,0 +1,86 @@
+const origin = "https://discord.com";
+export const discordProvider = "discord";
+
+export function discordConfiguration(env, requestUrl, callbackPath) {
+  if (
+    !/^\d{17,20}$/.test(env.DISCORD_CLIENT_ID ?? "") ||
+    !env.DISCORD_CLIENT_SECRET
+  )
+    return null;
+  let callback;
+  try {
+    callback = new URL(env.DISCORD_REDIRECT_URI);
+  } catch {
+    return null;
+  }
+  const secure =
+    callback.protocol === "https:" ||
+    (callback.protocol === "http:" &&
+      ["localhost", "127.0.0.1"].includes(callback.hostname));
+  if (
+    !secure ||
+    callback.origin !== requestUrl.origin ||
+    callback.href !== callback.origin + callbackPath
+  )
+    return null;
+  return {
+    clientId: env.DISCORD_CLIENT_ID,
+    secret: env.DISCORD_CLIENT_SECRET,
+    redirectUri: callback.href,
+  };
+}
+
+export function discordAuthorization(config, state, challenge) {
+  const url = new URL("/oauth2/authorize", origin);
+  url.search = new URLSearchParams({
+    client_id: config.clientId,
+    redirect_uri: config.redirectUri,
+    response_type: "code",
+    scope: "identify",
+    state,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+  });
+  return url.href;
+}
+
+export function discordIssuer(issuer) {
+  return issuer === null || issuer === origin;
+}
+
+// The browser and a future Activity supply their own server-configured grant
+// parameters. Both identify the player through Discord's user endpoint.
+export async function exchangeDiscordCode(config, code, verifier) {
+  const tokenResponse = await fetch(new URL("/api/v10/oauth2/token", origin), {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: config.clientId,
+      client_secret: config.secret,
+      grant_type: "authorization_code",
+      redirect_uri: config.redirectUri,
+      code_verifier: verifier,
+      code,
+    }),
+    redirect: "error",
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!tokenResponse.ok) throw new Error("Discord code exchange failed.");
+  const { access_token: token } = await tokenResponse.json();
+  if (typeof token !== "string" || !token)
+    throw new Error("Missing Discord token.");
+  return token;
+}
+
+export async function discordUserId(token) {
+  const userResponse = await fetch(new URL("/api/v10/users/@me", origin), {
+    headers: { Authorization: `Bearer ${token}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!userResponse.ok) throw new Error("Discord identity lookup failed.");
+  const { id } = await userResponse.json();
+  if (typeof id !== "string" || !/^\d{17,20}$/.test(id))
+    throw new Error("Invalid Discord identity.");
+  return id;
+}

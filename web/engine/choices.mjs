@@ -1,4 +1,5 @@
 import { actionNames } from "../site/action-names.mjs";
+import { factions } from "../site/setup.mjs";
 export { actionNames } from "../site/action-names.mjs";
 // Candidate domains come from the seat projection. The engine checks whole
 // commands so a prefix is offered only when it has a legal completion.
@@ -6,7 +7,22 @@ const columns = ["recruit", "move", "battle", "build"];
 const operators = ["compiler", "provisioning", "strike", "salvage"];
 const suits = ["Compute", "Storage", "Network"];
 const damage = ["slot1", "slot2", "slot3", "license", "hq", "adoption"];
-const factions = ["microsoft", "ibm", "gnu", "worm", "virus"];
+const factionId = new Map(factions.map(([id, name]) => [name, id]));
+const cellProfiles = [
+  "thief",
+  "builder",
+  "ranger",
+  "vagrant",
+  "arbiter",
+  "scoundrel",
+  "adventurer",
+  "runner",
+  "ronin",
+  "cheat",
+  "gladiator",
+  "shield",
+];
+const prices = ["1", "2", "3", "4"];
 const simple = new Set([
   "end",
   "pass",
@@ -27,6 +43,35 @@ const steps = {
   "setup-ibm": ["Mainframe corner", "Operator"],
   "setup-virus": ["Host corner", "Target suit"],
   "setup-worm": ["Worm profile", "Off-grid region"],
+  "setup-aws": ["Gateway clearing"],
+  "setup-att": [
+    "First backbone clearing",
+    "Second backbone clearing",
+    "Third backbone clearing",
+    "Fourth backbone clearing",
+    "Data price",
+    "Transit price",
+    "Lease price",
+  ],
+  "setup-botnet": [
+    "Compute clearing",
+    "Storage clearing",
+    "Network clearing",
+    "Homeland clearing",
+    "Payload",
+  ],
+  "setup-swarm": ["Orchestrator clearing"],
+  "setup-scale": ["First homeland clearing", "Second homeland clearing"],
+  "setup-spacex": ["StarLink clearing"],
+  "setup-crowdstrike": ["Homeland clearing", "Post clearing"],
+  "setup-bears": [
+    "First Cell profile",
+    "Off-grid region",
+    "Second Cell profile",
+    "Off-grid region",
+    "Third Cell profile",
+    "Off-grid region",
+  ],
   keep: ["First card", "Second card", "Third card"],
   draft: ["Faction"],
   battle: ["Clearing", "Defender"],
@@ -233,6 +278,31 @@ function* movementPairs(routes, prefix, view) {
   }
 }
 
+// These dimensions have independent rules. Probe one completion per next
+// choice instead of materializing every possible ordering.
+function setupWitnesses(domains, prefix, distinct = false) {
+  if (prefix.length === domains.length) return [prefix];
+  return domains[prefix.length].flatMap((value) => {
+    const candidate = [...prefix, value];
+    for (let index = 0; index < domains.length; index++) {
+      const domain = domains[index];
+      if (index >= candidate.length) {
+        const next = domain.find(
+          (item) => !distinct || !candidate.includes(item),
+        );
+        if (next == null) return [];
+        candidate.push(next);
+      } else if (
+        !domain.includes(candidate[index]) ||
+        (distinct && candidate.slice(0, index).includes(candidate[index]))
+      ) {
+        return [];
+      }
+    }
+    return [candidate];
+  });
+}
+
 function candidates(command, view, prefix) {
   const {
     nodes,
@@ -254,7 +324,8 @@ function candidates(command, view, prefix) {
       return one(
         view.draft
           ?.filter((card) => !card.locked)
-          .map((card) => card.faction.toLowerCase()) ?? [],
+          .map((card) => factionId.get(card.faction))
+          .filter(Boolean) ?? [],
       );
     case "setup-ibm":
       return product(
@@ -268,23 +339,81 @@ function candidates(command, view, prefix) {
       );
     case "setup-microsoft":
       return (view.placement ?? []).flatMap((site) => {
-        const neighbors = [
-          site.node,
-          ...view.links
-            .filter(
-              (e) =>
-                e.kind === "open" &&
-                (e.from === site.node || e.to === site.node),
-            )
-            .map((e) => (e.from === site.node ? e.to : e.from)),
-        ];
-        return product([site.node], neighbors, neighbors, neighbors);
+        const neighbors = view.draftPlacement
+          ? nodes
+          : [
+              site.node,
+              ...view.links
+                .filter(
+                  (e) =>
+                    e.kind === "open" &&
+                    (e.from === site.node || e.to === site.node),
+                )
+                .map((e) => (e.from === site.node ? e.to : e.from)),
+            ];
+        if (prefix.length && site.node !== prefix[0]) return [];
+        return product([site.node], neighbors, neighbors, neighbors).filter(
+          (row) =>
+            !view.draftPlacement ||
+            (new Set(row.slice(1)).size === 3 && row.slice(1).includes(row[0])),
+        );
       });
     case "setup-worm":
       return product(
-        ["thief", "recycler", "ranger"],
+        view.draftPlacement?.profile
+          ? [view.draftPlacement.profile]
+          : (view.wormProfiles ?? ["thief", "recycler", "ranger"]),
         view.regions.map((region) => region.id),
       );
+    case "setup-aws":
+    case "setup-swarm":
+    case "setup-spacex":
+      return one(nodes);
+    case "setup-scale":
+    case "setup-crowdstrike":
+      return product(nodes, nodes);
+    case "setup-att": {
+      const backbone = [
+        ...new Set(
+          view.links
+            .filter((edge) => edge.kind === "backbone")
+            .flatMap(({ from, to }) => [from, to]),
+        ),
+      ];
+      const starts = backbone.filter(
+        (id) => !view.nodes.find((node) => node.id === id).headquarters,
+      );
+      return setupWitnesses(
+        [...Array(4).fill(starts), prices, prices, prices],
+        prefix,
+      );
+    }
+    case "setup-botnet": {
+      const locations = suits.map((suit) =>
+        view.nodes
+          .filter((node) => node.suit === suit && !node.headquarters)
+          .map((node) => node.id),
+      );
+      if (view.draftPlacement)
+        locations.push(
+          nodes.filter(
+            (id) => !view.nodes.find((node) => node.id === id).headquarters,
+          ),
+          ["ddos", "lockout", "blackmail", "phishing"],
+        );
+      return product(...locations);
+    }
+    case "setup-bears": {
+      const profiles =
+        view.draftPlacement?.cells.map((name) => name.toLowerCase()) ??
+        cellProfiles;
+      const regions = view.regions.map(({ id }) => id);
+      return setupWitnesses(
+        [profiles, regions, profiles, regions, profiles, regions],
+        prefix,
+        true,
+      );
+    }
     case "keep":
       return product(hand, hand, hand).filter((row) => new Set(row).size === 3);
     case "move":
@@ -594,6 +723,18 @@ function label(view, command, prefix, value) {
     ...view.discard,
     ...view.players.flatMap((player) => player.effects),
   ];
+  if (command === "draft") {
+    const card = view.draft?.find(
+      (item) => factionId.get(item.faction) === value,
+    );
+    if (card)
+      return {
+        value,
+        label: [card.faction, card.profile, ...(card.cells ?? [])]
+          .filter(Boolean)
+          .join(" · "),
+      };
+  }
   const field = choiceField(view, command, prefix);
   const card =
     field.toLowerCase().includes("card") ||

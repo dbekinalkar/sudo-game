@@ -7,6 +7,15 @@ import {
   titleCase,
 } from "./ui.mjs";
 import { createMatchScreen } from "./match.mjs";
+import {
+  factionById,
+  factions as roster,
+  hasAttPack,
+  isMilitant,
+  rosterError,
+  setupModes,
+  wormPacks,
+} from "./setup.mjs";
 
 const app = document.getElementById("app");
 const status = document.getElementById("status");
@@ -97,6 +106,7 @@ async function update(operation, body) {
     lobby = data;
     await refresh();
     if (!match) renderLobby();
+    return true;
   } catch (error) {
     message(error.message);
   } finally {
@@ -104,13 +114,6 @@ async function update(operation, body) {
   }
 }
 
-const roster = [
-  ["microsoft", 10],
-  ["ibm", 7],
-  ["gnu", 3],
-  ["virus", 2],
-  ["worm", 5],
-];
 const pair = (value) => [value, titleCase(value)];
 function configuration(config) {
   const players = select(
@@ -137,11 +140,7 @@ function configuration(config) {
   );
   const setup = select(
     "setup",
-    [
-      ["standard", "Standard"],
-      ["advanced", "Advanced fixed lineup"],
-      ["draft", "Advanced draft"],
-    ],
+    setupModes.map(([id, name]) => [id, name]),
     config.setup,
   );
   const landmarks = select(
@@ -149,6 +148,8 @@ function configuration(config) {
     [0, 1, 2].map((value) => [value, String(value)]),
     config.landmarks,
   );
+  const pack = select("wormPack", wormPacks, config.wormPack ?? "base");
+  const setupHelp = h("p");
   const overlayControls = [
     select(
       "brown",
@@ -187,91 +188,147 @@ function configuration(config) {
     overlays.hidden = map.value !== "outage";
   };
   const factions = h("fieldset");
-  const reach = h("p");
+  const reach = h("p", { role: "status" });
+  const save = h("button", {}, "Save settings");
+  let fixed = config.setup === "draft" ? [] : [...config.factions];
+  let eligible =
+    config.setup === "draft"
+      ? [...config.factions]
+      : roster.slice(0, 6).map(([id]) => id);
+  let editingDraft = config.setup === "draft";
+
+  const selection = () =>
+    [
+      ...factions.querySelectorAll(editingDraft ? "input:checked" : "select"),
+    ].map((control) => control.value);
+  const selectedConfig = () => ({
+    players: Number(players.value),
+    map: map.value,
+    deck: deck.value,
+    setup: setup.value,
+    landmarks: Number(landmarks.value),
+    wormPack: pack.value,
+    factions: selection(),
+    overlays: overlays.hidden
+      ? 0
+      : overlayControls.reduce(
+          (mask, control) => mask | Number(control.value),
+          0,
+        ),
+  });
+  const fallback = button("Save with Standard Setup", async () => {
+    const picks = selection().filter(isMilitant);
+    const saved = await update("configure", {
+      ...selectedConfig(),
+      setup: "standard",
+      landmarks: 0,
+      factions: picks.length === 2 ? picks : ["microsoft", "ibm"],
+    });
+    if (saved) {
+      setup.value = "standard";
+      adjust();
+    }
+  });
+  const updateReach = () => {
+    const current = selectedConfig();
+    const error = rosterError(current);
+    fallback.hidden = !(
+      error &&
+      current.setup === "draft" &&
+      current.players === 2
+    );
+    save.disabled = Boolean(error);
+    if (error) {
+      reach.textContent =
+        error +
+        (fallback.hidden ? "" : " You can save a Standard match instead.");
+      return;
+    }
+    const recommendation = { 2: 17, 3: 18, 4: 21 }[current.players];
+    const total = current.factions.reduce(
+      (sum, id) => sum + factionById.get(id)[2],
+      0,
+    );
+    reach.textContent =
+      current.setup === "draft"
+        ? "Reach depends on the factions drafted. Recommended " +
+          recommendation +
+          " or more."
+        : "Lineup Reach " +
+          total +
+          ". Recommended " +
+          recommendation +
+          " or more.";
+  };
   const adjust = () => {
     const count = Number(players.value);
+    if (factions.childElementCount) {
+      if (editingDraft) eligible = selection();
+      else fixed = selection();
+    }
+    editingDraft = setup.value === "draft";
     for (const option of map.options)
       option.disabled = count > 2 && option.value !== "campus";
     if (count > 2) map.value = "campus";
     updateOverlays();
-    setup.options[2].disabled = count === 2;
-    if (count === 2 && setup.value === "draft") setup.value = "standard";
     landmarks.disabled = setup.value === "standard" || count > 2;
     if (landmarks.disabled) landmarks.value = "0";
-    if (setup.value === "draft") {
+    setupHelp.textContent = setupModes.find(([id]) => id === setup.value)[2];
+    const available = roster.filter(
+      ([id]) =>
+        (id !== "worm-two" || hasAttPack(pack.value)) &&
+        (!editingDraft || count !== 2 || isMilitant(id)),
+    );
+    if (editingDraft) {
       factions.replaceChildren(
         h("legend", {}, "Eligible factions"),
-        ...roster.map(([name]) =>
+        ...available.map(([id, name]) =>
           field(
-            titleCase(name),
+            name,
             h("input", {
               type: "checkbox",
               name: "eligible",
-              value: name,
-              checked:
-                config.setup !== "draft" || config.factions.includes(name),
+              value: id,
+              checked: eligible.includes(id),
             }),
           ),
         ),
       );
-      reach.textContent =
-        "The game checks the draft pool and determines the order.";
-      return;
-    }
-    const fields = Array.from({ length: count }, (_, i) =>
-      field(
-        `Seat ${i + 1}`,
-        select(
-          "faction",
-          roster.map(([name, value]) => [
-            name,
-            `${titleCase(name)} · Reach ${value}`,
-          ]),
-          config.factions[i] ?? roster[i][0],
+    } else {
+      factions.replaceChildren(
+        h("legend", {}, "Faction lineup"),
+        ...Array.from({ length: count }, (_, index) =>
+          field(
+            "Seat " + (index + 1),
+            select(
+              "faction",
+              available.map(([id, name, value]) => [
+                id,
+                name + " · Reach " + value,
+              ]),
+              available.some(([id]) => id === fixed[index])
+                ? fixed[index]
+                : available[index][0],
+            ),
+          ),
         ),
-      ),
-    );
-    factions.replaceChildren(h("legend", {}, "Faction lineup"), ...fields);
+      );
+    }
     updateReach();
-  };
-  const updateReach = () => {
-    const total = [...factions.querySelectorAll("select")].reduce(
-      (sum, control) =>
-        sum + roster.find(([name]) => name === control.value)[1],
-      0,
-    );
-    const recommendation = { 2: 17, 3: 18, 4: 21 }[players.value];
-    reach.textContent = `Lineup Reach ${total}. Recommended ${recommendation} or more.`;
   };
   players.addEventListener("change", adjust);
   setup.addEventListener("change", adjust);
+  pack.addEventListener("change", adjust);
   map.addEventListener("change", updateOverlays);
-  factions.addEventListener("change", () => {
-    if (setup.value !== "draft") updateReach();
-  });
+  factions.addEventListener("change", updateReach);
   adjust();
   return h(
     "form",
     {
       onsubmit(event) {
         event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        update("configure", {
-          players: Number(players.value),
-          map: map.value,
-          deck: deck.value,
-          setup: setup.value,
-          landmarks: Number(landmarks.value),
-          factions: form.getAll(
-            setup.value === "draft" ? "eligible" : "faction",
-          ),
-          overlays: overlays.hidden
-            ? 0
-            : overlayControls.reduce(
-                (mask, control) => mask | Number(control.value),
-                0,
-              ),
-        });
+        const current = selectedConfig();
+        if (!rosterError(current)) update("configure", current);
       },
     },
     h(
@@ -282,11 +339,14 @@ function configuration(config) {
       field("Deck", deck),
       field("Setup", setup),
       field("Landmarks", landmarks),
+      field("Worm pack", pack),
     ),
+    setupHelp,
     overlays,
     factions,
     reach,
-    h("button", {}, "Save settings"),
+    save,
+    fallback,
   );
 }
 
@@ -307,7 +367,7 @@ function renderLobby() {
       h(
         "li",
         {},
-        `Seat ${index + 1}${config.setup === "draft" ? "" : " · " + titleCase(config.factions[index])} · ${entry.ready ? "Ready" : entry.claimed ? "Claimed" : "Open"} `,
+        `Seat ${index + 1}${config.setup === "draft" ? "" : " · " + factionById.get(config.factions[index])?.[1]} · ${entry.ready ? "Ready" : entry.claimed ? "Claimed" : "Open"} `,
         !seat && !entry.claimed && !lobby.started
           ? button(`Claim seat ${index + 1}`, () =>
               update("join", { seat: index + 1 }),
@@ -321,7 +381,7 @@ function renderLobby() {
     h(
       "p",
       {},
-      `${titleCase(config.map)} · ${titleCase(config.deck)} deck · ${titleCase(config.setup)} setup`,
+      `${titleCase(config.map)} · ${titleCase(config.deck)} deck · ${setupModes.find(([id]) => id === config.setup)?.[1]} setup`,
     ),
     selectedSeat,
     !seat && !lobby.started && seats.every((entry) => entry.claimed)

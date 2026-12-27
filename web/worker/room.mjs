@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { engineCall } from "../engine/bridge.mjs";
 import { legalActions, actionText, legalChoices } from "../engine/choices.mjs";
 import { loadEngine } from "./engine.mjs";
+import { rosterError, wormPacks } from "../site/setup.mjs";
 
 const defaultRoster = ["microsoft", "ibm", "gnu", "virus", "worm"];
 const maps = [
@@ -22,6 +23,7 @@ const defaultConfig = {
   factions: defaultRoster.slice(0, 2),
   landmarks: 0,
   overlays: 0,
+  wormPack: "base",
 };
 
 function response(value, status = 200) {
@@ -45,6 +47,7 @@ function validConfiguration(config) {
     factions,
     landmarks,
     overlays = 0,
+    wormPack = "base",
   } = config;
   return (
     [2, 3, 4].includes(players) &&
@@ -57,12 +60,36 @@ function validConfiguration(config) {
     Number.isInteger(overlays) &&
     overlays >= 0 &&
     overlays <= 7 &&
-    Array.isArray(factions) &&
-    new Set(factions).size === factions.length &&
-    factions.every((name) => defaultRoster.includes(name)) &&
-    (setup === "draft"
-      ? players >= 3 && factions.length > players
-      : factions.length === players)
+    wormPacks.some(([id]) => wormPack === id) &&
+    !rosterError({ players, setup, factions, wormPack })
+  );
+}
+
+function createMatch(engine, seed, config) {
+  const {
+    map,
+    deck,
+    players,
+    setup,
+    factions,
+    landmarks,
+    overlays = 0,
+    wormPack = "base",
+  } = config;
+  return JSON.parse(
+    engineCall(
+      engine,
+      "create",
+      seed,
+      map,
+      deck,
+      players,
+      setup,
+      factions.join(" "),
+      landmarks,
+      overlays,
+      wormPack,
+    ),
   );
 }
 
@@ -267,7 +294,10 @@ export class Room extends DurableObject {
         if (index !== 0) return failure("Only the host can do that.", 403);
         if (operation === "configure") {
           if (!validConfiguration(body))
-            return failure("Choose a supported match configuration.");
+            return failure(
+              rosterError(body ?? {}) ||
+                "Choose a supported match configuration.",
+            );
           if (room.members.slice(body.players).some(Boolean))
             return failure("A guest occupies a seat you would remove.", 409);
           const {
@@ -278,8 +308,9 @@ export class Room extends DurableObject {
             factions,
             landmarks,
             overlays = 0,
+            wormPack = "base",
           } = body;
-          room.config = {
+          const config = {
             players,
             map,
             deck,
@@ -287,37 +318,20 @@ export class Room extends DurableObject {
             factions,
             landmarks,
             overlays,
+            wormPack,
           };
+          this.engine ??= await loadEngine();
+          const validation = createMatch(this.engine, 0, config);
+          if (validation.error) return failure(validation.error, 422);
+          room.config = config;
           room.members.length = Math.min(room.members.length, players);
           for (const member of room.members) if (member) member.ready = false;
         } else {
           if (!this.lobby(room, session).seats.every((seat) => seat.ready))
             return failure("Every seat must be ready.", 409);
           this.engine ??= await loadEngine();
-          const {
-            map,
-            deck,
-            players,
-            setup,
-            factions,
-            landmarks,
-            overlays = 0,
-          } = room.config;
           const [seed] = crypto.getRandomValues(new Uint32Array(1));
-          const result = JSON.parse(
-            engineCall(
-              this.engine,
-              "create",
-              seed,
-              map,
-              deck,
-              players,
-              setup,
-              factions.join(" "),
-              landmarks,
-              overlays,
-            ),
-          );
+          const result = createMatch(this.engine, seed, room.config);
           if (result.error) return failure(result.error, 422);
           room.record = engineCall(this.engine, "save");
           if (!room.record)

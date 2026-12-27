@@ -178,22 +178,8 @@ bool StandardSetup::apply_advanced(Seat actor, const SetupCommand &command,
     };
     if (!connected(choice->services))
       return false;
-    const auto distance_rank =
-        std::ranges::count_if(choice->services, can_avoid_enemy);
-    for (std::size_t first = 0; first < candidates.size(); ++first) {
-      for (std::size_t second = first + 1; second < candidates.size();
-           ++second) {
-        for (std::size_t third = second + 1; third < candidates.size();
-             ++third) {
-          const std::array homes{candidates[first], candidates[second],
-                                 candidates[third]};
-          if (std::ranges::count_if(homes, can_avoid_enemy) > distance_rank &&
-              connected(homes))
-            return false;
-        }
-      }
-    }
-    if (distance_rank != 0 && !can_avoid_enemy(choice->headquarters))
+    if (std::ranges::any_of(choice->services, can_avoid_enemy) &&
+        !can_avoid_enemy(choice->headquarters))
       return false;
     for (std::size_t index = 0; index < microsoft_services.size(); ++index) {
       place_service(board, choice->services[index],

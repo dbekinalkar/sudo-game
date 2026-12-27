@@ -266,7 +266,7 @@ void write_placement(std::ostream &out, const PlayerView &view) {
   out << ",\"placement\":[";
   bool first = true;
   for (const auto &node : view.map.nodes) {
-    if (!view.map.opposite_corner(node.id))
+    if (!view.draft && !view.map.opposite_corner(node.id))
       continue;
     std::optional<std::array<NodeId, 3>> services;
     bool valid = false;
@@ -278,8 +278,12 @@ void write_placement(std::ostream &out, const PlayerView &view) {
                                  VirusSetup{node.id, VirusSuit::compute});
     } else if (faction == Faction::microsoft) {
       std::vector<NodeId> sites{node.id};
+      if (view.draft)
+        for (const auto &site : view.map.nodes)
+          if (site.id != node.id)
+            sites.push_back(site.id);
       for (const auto &site : view.map.nodes)
-        if (view.map.link_is_open(node.id, site.id))
+        if (!view.draft && view.map.link_is_open(node.id, site.id))
           sites.push_back(site.id);
       for (const auto license : sites)
         for (const auto build : sites)
@@ -312,14 +316,15 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE const char *
 sudo_match_create_v1(unsigned seed, const char *map_name, const char *deck_name,
                      unsigned players, const char *setup, const char *factions,
-                     unsigned landmarks, unsigned overlays) {
+                     unsigned landmarks, unsigned overlays,
+                     const char *worm_pack_name) {
   const auto map = parse_map_kind(map_name);
   const auto deck = parse_deck_kind(deck_name);
+  const auto pack = parse_worm_pack(worm_pack_name ? worm_pack_name : "base");
   const std::string_view mode = setup;
-  if (!map || !deck || players < 2 || players > 4 || landmarks > 2 ||
+  if (!map || !deck || !pack || players < 2 || players > 4 || landmarks > 2 ||
       (mode != "standard" && mode != "advanced" && mode != "draft") ||
-      (mode == "standard" && landmarks) || (players == 2 && mode == "draft") ||
-      overlays > 7)
+      (mode == "standard" && landmarks) || overlays > 7)
     return error("Unsupported match configuration.");
 
   MatchConfiguration config{.mode = MatchMode::standard,
@@ -329,20 +334,21 @@ sudo_match_create_v1(unsigned seed, const char *map_name, const char *deck_name,
                                        overlays & 4 ? 13 : 12},
                             .advanced = mode != "standard",
                             .deck = *deck,
-                            .landmarks = landmarks};
+                            .landmarks = landmarks,
+                            .worm_pack = *pack};
   std::istringstream names(factions);
   std::vector<Faction> roster;
   for (std::string name; names >> name;) {
     const auto faction = parse_faction(name);
-    if (!faction || *faction > Faction::virus ||
-        std::ranges::find(roster, *faction) != roster.end())
+    if (!faction || std::ranges::find(roster, *faction) != roster.end())
       return error("Choose distinct supported factions.");
     roster.push_back(*faction);
   }
   if (mode == "draft") {
     std::mt19937 random(seed);
     if (roster.size() < players + 1 ||
-        !AdvancedDraft::deal(SeatOrder{.count = players}, roster, random))
+        !AdvancedDraft::deal(SeatOrder{.count = players}, roster, random,
+                             *pack))
       return error("Choose an eligible Advanced draft pool.");
     config.draft = AdvancedSeats{players, roster};
   } else {
@@ -677,20 +683,58 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
       response_at(*site, view.movement_effect->actor, "Movement follow-up");
   }
   if (view.draft) {
-    out << ",\"draft\":[";
-    bool first = true;
-    for (const auto &card : view.draft->pool) {
-      json_text(out << (first ? "" : ",") << "{\"faction\":",
-                faction_name(card.faction))
+    out << ",\"draftSeat\":" << number(view.draft->seat);
+    out << ",\"draftOrder\":[";
+    const auto order = view.turn_order.participating();
+    for (std::size_t i = order.size(); i > 0; --i)
+      out << (i == order.size() ? "" : ",") << number(order[i - 1]);
+    out << "]";
+    const auto write_draft_card = [&](const DraftCard &card) {
+      json_text(out << "{\"faction\":", faction_name(card.faction))
           << ",\"locked\":" << (card.locked ? "true" : "false");
-      first = false;
       if (card.worm_profile)
         json_text(out << ",\"profile\":",
                   worm_profile_name(*card.worm_profile));
-      out << '}';
+      out << ",\"cells\":[";
+      for (std::size_t i = 0; i < card.cells.size(); ++i)
+        json_text(out << (i ? "," : ""),
+                  cell_profiles[static_cast<std::size_t>(card.cells[i])].name);
+      out << "]}";
+    };
+    out << ",\"draft\":[";
+    bool first = true;
+    for (const auto &card : view.draft->pool) {
+      if (!first)
+        out << ',';
+      first = false;
+      write_draft_card(card);
     }
     out << ']';
+    if (view.draft->pending_placement) {
+      out << ",\"draftPlacement\":";
+      write_draft_card(*view.draft->pending_placement);
+    }
   }
+  if (view.standard && view.standard->waiting)
+    out << ",\"placementSeat\":" << number(*view.standard->waiting);
+  if (view.starting_hands_ready) {
+    out << ",\"keepReady\":[";
+    for (std::size_t i = 0; i < match->player_count(); ++i)
+      out << (i ? "," : "")
+          << ((*view.starting_hands_ready)[i] ? "true" : "false");
+    out << ']';
+  }
+  out << ",\"wormProfiles\":[";
+  bool first_profile = true;
+  for (const auto profile : worm_profiles(view.worm_pack)) {
+    if (std::ranges::any_of(view.worms, [profile](const auto &other) {
+          return other && other->setup && other->setup->profile == profile;
+        }))
+      continue;
+    json_text(out << (first_profile ? "" : ","), worm_profile_name(profile));
+    first_profile = false;
+  }
+  out << ']';
   if (view.winner) {
     out << ",\"winner\":" << number(*view.winner);
     const auto &monopoly = view.active_monopolies[seat_index(*view.winner)];

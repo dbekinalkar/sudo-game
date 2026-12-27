@@ -38,6 +38,14 @@ const names = {
   "setup-ibm": "Place IBM",
   "setup-virus": "Place Virus",
   "setup-worm": "Place Worm",
+  "setup-aws": "Place AWS",
+  "setup-att": "Place AT&T",
+  "setup-botnet": "Place Botnet",
+  "setup-swarm": "Place AI Swarm",
+  "setup-scale": "Place Scale AI",
+  "setup-spacex": "Place SpaceX",
+  "setup-crowdstrike": "Place CrowdStrike",
+  "setup-bears": "Place Dancing Bears",
   use: "Use an effect",
   "gnu-order": "GNU order",
   "trim-worm": "Trim inventory",
@@ -165,6 +173,63 @@ function history(view) {
 function playerName(view, seat) {
   const faction = view.players[seat - 1]?.faction;
   return faction && faction !== "Unassigned" ? faction : "Seat " + seat;
+}
+
+function setupProgress(view) {
+  if (view.keepReady)
+    return h(
+      "section",
+      { "aria-label": "Starting hands" },
+      h("p", {}, "Keep three starting cards. Each hand stays private."),
+      h(
+        "ul",
+        {},
+        view.players.map(({ seat }, index) =>
+          h(
+            "li",
+            {},
+            playerName(view, seat) +
+              (view.keepReady[index] ? " · Ready" : " · Choosing"),
+          ),
+        ),
+      ),
+    );
+  if (!view.draftOrder) return null;
+  const progress = view.draftOrder.map((seat) => {
+    const player = view.players[seat - 1];
+    const status =
+      seat === view.draftSeat
+        ? view.draftPlacement
+          ? "Placing"
+          : "Choosing"
+        : player.faction !== "Unassigned"
+          ? "Placed"
+          : "Waiting";
+    return h(
+      "li",
+      { "aria-current": seat === view.draftSeat ? "step" : null },
+      playerName(view, seat) + " · " + status,
+    );
+  });
+  const cards = view.draftPlacement ? [view.draftPlacement] : view.draft;
+  return h(
+    "section",
+    { "aria-label": "Advanced draft" },
+    h("ol", {}, progress),
+    h(
+      "ul",
+      {},
+      cards.map(({ faction, profile, cells = [], locked }) =>
+        h(
+          "li",
+          {},
+          [faction, profile, ...cells, locked ? "Locked" : null]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+      ),
+    ),
+  );
 }
 
 function turnProgress(view) {
@@ -528,6 +593,13 @@ export function createMatchScreen(root, submit, requestChoices) {
   root.replaceChildren(live, main, effects);
   let view, selected, rival, draft, boardObserver, notice;
   let actionsLoaded = false;
+  const setupDraftKey = () =>
+    "sudo:placement:" + location.pathname + ":" + view.seat;
+  const setupCommand = (command) =>
+    command === "draft" ||
+    command === "keep" ||
+    command === "place-landmark" ||
+    command?.startsWith("setup-");
   let result,
     scoreChanges = [],
     animateNext = false,
@@ -753,6 +825,39 @@ export function createMatchScreen(root, submit, requestChoices) {
     await queryDraft();
   }
 
+  function saveSetupDraft() {
+    try {
+      if (setupCommand(draft?.command))
+        sessionStorage.setItem(
+          setupDraftKey(),
+          JSON.stringify({
+            revision: view.revision,
+            command: draft.command,
+            prefix: draft.prefix,
+            labels: draft.labels,
+            sites: draft.sites,
+          }),
+        );
+      else sessionStorage.removeItem(setupDraftKey());
+    } catch {
+      // A restricted browser can still complete placement in the current tab.
+    }
+  }
+
+  function restoreSetupDraft() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(setupDraftKey()));
+      if (
+        saved?.revision === view.revision &&
+        setupCommand(saved.command) &&
+        actionNames(view).includes(saved.command)
+      )
+        draft = { ...saved, choices: null, offeredSites: new Set() };
+    } catch {
+      // An old or unavailable draft can be restarted from its legal action.
+    }
+  }
+
   function chooseOption(value) {
     if (
       sending ||
@@ -915,6 +1020,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         abend,
         description,
         job,
+        setupProgress(view),
         draft.command === "end" && view.phase === "Run"
           ? h(
               "p",
@@ -1147,6 +1253,7 @@ export function createMatchScreen(root, submit, requestChoices) {
       abend,
       description,
       job,
+      setupProgress(view),
       localCompile
         ? h(
             "p",
@@ -1256,6 +1363,7 @@ export function createMatchScreen(root, submit, requestChoices) {
 
   function render() {
     if (!view) return;
+    saveSetupDraft();
     const activeControl = document.activeElement;
     const actionScroll = main.querySelector(".action-scroll");
     const tabScroll = main.querySelector(".tab-scroll");
@@ -1611,6 +1719,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         : next.commands;
       if (next.response && key !== promptKey) selected = next.response.node;
       view = next;
+      if (!previous) restoreSetupDraft();
       rival ??=
         view.players.find((player) => player.seat !== view.seat)?.seat ??
         view.seat;

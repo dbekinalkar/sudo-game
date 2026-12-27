@@ -78,3 +78,103 @@ assert.equal(engineCall(engine, "probe", 3, 0, "end"), "");
 console.log(
   "Legal IBM setup, queue, movement, defender selection, scoped interrupts and read-only probes passed.",
 );
+
+function chooseSetup(seat, command, selection = []) {
+  const prefix = [];
+  while (!query(seat, command, prefix).complete) {
+    const choices = query(seat, command, prefix);
+    const desired = selection[prefix.length];
+    const selected = desired
+      ? choices.options.find(({ value }) => value === desired)
+      : choices.options[0];
+    assert(selected, JSON.stringify({ seat, command, prefix, choices }));
+    prefix.push(selected.value);
+  }
+  const before = call("view", seat);
+  assert.deepEqual(
+    call("action", seat, before.revision, actionText(command, prefix)),
+    {},
+  );
+}
+
+for (const faction of [
+  "aws",
+  "att",
+  "botnet",
+  "swarm",
+  "scale",
+  "spacex",
+  "crowdstrike",
+  "bears",
+]) {
+  assert.deepEqual(
+    call(
+      "create",
+      42,
+      "campus",
+      "base",
+      2,
+      "standard",
+      "microsoft " + faction,
+      0,
+      0,
+    ),
+    {},
+  );
+  for (let step = 0; step < 2; step++) {
+    const seat = call("view", 1).placementSeat;
+    chooseSetup(seat, seat === 1 ? "setup-microsoft" : "setup-" + faction);
+  }
+  assert.equal(call("view", 1).turn, 1);
+}
+
+assert.deepEqual(
+  call(
+    "create",
+    42,
+    "campus",
+    "base",
+    3,
+    "standard",
+    "microsoft worm worm-two",
+    0,
+    0,
+    "att",
+  ),
+  {},
+);
+for (let step = 0; step < 3; step++) {
+  const view = call("view", 1);
+  const seat = view.placementSeat;
+  chooseSetup(
+    seat,
+    seat === 1 ? "setup-microsoft" : "setup-worm",
+    seat === 2 ? ["vagrant"] : seat === 3 ? ["arbiter"] : [],
+  );
+}
+assert.match(engineCall(engine, "save"), /^SUDO-MATCH-7\n/);
+
+assert.deepEqual(
+  call("create", 42, "campus", "base", 2, "draft", "microsoft ibm aws", 0, 0),
+  {},
+);
+assert.equal(call("view", 1).draft.length, 3);
+for (let step = 0; step < 2; step++) {
+  const view = call("view", 1);
+  chooseSetup(view.draftSeat, "draft");
+  const pending = call("view", 1).draftPlacement;
+  const record = engineCall(engine, "save");
+  assert.deepEqual(call("restore", record), {});
+  assert.deepEqual(call("view", 1).draftPlacement, pending);
+  chooseSetup(view.draftSeat, "setup-" + pending.faction.toLowerCase());
+}
+assert.deepEqual(call("view", 1).keepReady, [false, false]);
+chooseSetup(1, "keep");
+const observer = call("view", 2);
+assert.deepEqual(observer.keepReady, [true, false]);
+assert.equal(observer.hand.length, 5);
+chooseSetup(2, "keep");
+assert.equal(call("view", 2).turn, 1);
+console.log(
+  "Expansion placement and two-seat draft, reconnect, and private keep-three passed.",
+);

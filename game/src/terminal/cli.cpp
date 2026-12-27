@@ -2283,13 +2283,8 @@ static std::string execute_request(MatchSession &match, Seat viewer,
                         preview);
   };
   CommandStatus status;
-  if (input.starts_with("setup-")) {
-    const auto setup = parse_setup(input, map);
-    if (!setup) {
-      return "Usage: setup-microsoft HQ LICENSE BUILD UPDATE or setup-ibm "
-             "CORNER OPERATOR, setup-gnu, setup-worm PROFILE REGION or "
-             "setup-aws NODE\n";
-    }
+  if (const auto setup = input.starts_with("setup-") ? parse_setup(input, map)
+                                                     : std::nullopt) {
     status = submit(*setup);
   } else if (input.starts_with("setup-bears ")) {
     std::istringstream fields{std::string(input.substr(12))};

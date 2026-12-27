@@ -91,6 +91,29 @@ TEST_CASE("Advanced homelands fall back to the best available distance") {
   CHECK(preferred_homelands(map, homes, homes, 0).empty());
 }
 
+TEST_CASE(
+    "Advanced Microsoft places HQ away from enemies within its chosen group") {
+  const BoardMap map;
+  constexpr auto player = Seat::one;
+  const auto state = [player] {
+    StandardSetup setup;
+    setup.waiting = player;
+    setup.factions = {Faction::microsoft, Faction::ibm};
+    setup.homelands = {NodeId::a1};
+    return setup;
+  };
+  auto setup = state();
+  auto board = starting_board(map, true, false);
+  const std::array group{NodeId::a2, NodeId::b3, NodeId::c2};
+  CHECK_FALSE(setup.apply_advanced(player, MicrosoftSetup{NodeId::a2, group},
+                                   board, map, SeatOrder{}));
+  REQUIRE(setup.apply_advanced(player, MicrosoftSetup{NodeId::c2, group}, board,
+                               map, SeatOrder{}));
+  CHECK(setup.microsoft->headquarters == NodeId::c2);
+  for (const auto site : group)
+    CHECK(board[node_index(site)].processes[seat_index(player)] == 2);
+}
+
 TEST_CASE("Multiplayer decks append one Monopoly of each suit") {
   for (const auto kind :
        {DeckKind::base, DeckKind::extensions, DeckKind::automation}) {

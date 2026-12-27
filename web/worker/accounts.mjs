@@ -212,26 +212,7 @@ export class Accounts extends DurableObject {
             externalId,
             subject,
           );
-        if (username)
-          this.sql.exec(
-            "INSERT OR REPLACE INTO account_profile VALUES (?, ?, ?)",
-            provider,
-            subject,
-            username,
-          );
-        if (avatar)
-          this.sql.exec(
-            "INSERT OR REPLACE INTO account_avatar VALUES (?, ?, ?)",
-            provider,
-            subject,
-            avatar,
-          );
-        else if (avatar === null)
-          this.sql.exec(
-            "DELETE FROM account_avatar WHERE provider = ? AND subject = ?",
-            provider,
-            subject,
-          );
+        this.saveProfile(provider, subject, username, avatar);
         this.sql.exec(
           "INSERT INTO account_session VALUES (?, ?, ?)",
           tokenHash,
@@ -241,6 +222,39 @@ export class Accounts extends DurableObject {
       });
       return attachGuest ? "linked" : "signed-in";
     });
+  }
+
+  saveProfile(provider, subject, username, avatar) {
+    if (username)
+      this.sql.exec(
+        "INSERT OR REPLACE INTO account_profile VALUES (?, ?, ?)",
+        provider,
+        subject,
+        username,
+      );
+    if (avatar)
+      this.sql.exec(
+        "INSERT OR REPLACE INTO account_avatar VALUES (?, ?, ?)",
+        provider,
+        subject,
+        avatar,
+      );
+    else if (avatar === null)
+      this.sql.exec(
+        "DELETE FROM account_avatar WHERE provider = ? AND subject = ?",
+        provider,
+        subject,
+      );
+  }
+
+  refreshProfile(provider, tokenHash, { id, username, avatar }) {
+    const subject = this.resolve(tokenHash);
+    if (!subject) return "expired";
+    if (this.linked(provider, subject) !== id) return "profile-mismatch";
+    this.ctx.storage.transactionSync(() =>
+      this.saveProfile(provider, subject, username, avatar),
+    );
+    return "profile-updated";
   }
 
   signOut(tokenHash) {

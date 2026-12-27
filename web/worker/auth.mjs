@@ -1,6 +1,7 @@
 import { accountLifetime, attemptLifetime } from "./accounts.mjs";
 import {
   discordAuthorization,
+  discordAvatarUrl,
   discordConfiguration,
   discordIssuer,
   discordProvider,
@@ -156,9 +157,7 @@ export async function accountRequest(request, env, url, body) {
         stagingAllowed,
         discordId: profile?.id ?? null,
         discordUsername: profile?.username ?? null,
-        discordAvatar: profile?.avatar
-          ? `https://cdn.discordapp.com/avatars/${profile.id}/${profile.avatar}.webp?size=64`
-          : null,
+        discordAvatar: profile ? discordAvatarUrl(profile) : null,
         guest: Boolean(guest),
         linked,
       },
@@ -176,7 +175,13 @@ export async function accountRequest(request, env, url, body) {
     if (!config || !state || state !== readCookie(request, attemptCookie, 64))
       return result(url, "expired");
     const attempt = await accounts.consume(state, guest);
-    if (!attempt || subject) return result(url, "expired");
+    if (
+      !attempt ||
+      (attempt.mode === "refresh"
+        ? !subject || attempt.tokenHash !== tokenHash
+        : subject)
+    )
+      return result(url, "expired", attempt?.returnTo);
     if (!discordIssuer(url.searchParams.get("iss")))
       return result(url, "failed", attempt.returnTo);
     if (url.searchParams.get("error") === "access_denied")
@@ -194,6 +199,12 @@ export async function accountRequest(request, env, url, body) {
     }
     if (!stagingAllows(env, profile.id))
       return result(url, "not-allowed", attempt.returnTo);
+    if (attempt.mode === "refresh")
+      return result(
+        url,
+        await accounts.refreshProfile(discordProvider, tokenHash, profile),
+        attempt.returnTo,
+      );
     const token = secretToken();
     const outcome = await accounts.complete(
       discordProvider,
@@ -221,26 +232,40 @@ export async function accountRequest(request, env, url, body) {
   if (!config) return failure("Discord sign-in is unavailable here.", 503);
   const { mode, returnTo } = body;
   if (
-    !["link", "signin"].includes(mode) ||
+    !["link", "signin", "refresh"].includes(mode) ||
     typeof returnTo !== "string" ||
     !/^(?:\/|\/my-rooms|\/lobbies|\/rooms\/[a-f0-9]{32})$/.test(returnTo)
   )
     return failure("Invalid Discord sign-in request.", 400);
+  if (mode === "refresh" && !subject)
+    return failure("Sign in with Discord to refresh your profile.", 401);
   if (subject) {
-    if (!staging) return failure("Sign out of Discord before continuing.", 409);
     if (!stagingAllows(env, await accounts.linked(discordProvider, subject)))
       return failure(
         "This Discord account is not on the staging allowlist.",
         403,
       );
-    headers.append("Set-Cookie", browserStageHint(url, accountLifetime / 1000));
-    return Response.json({ resume: true }, { headers });
+    if (mode !== "refresh") {
+      if (!staging)
+        return failure("Sign out of Discord before continuing.", 409);
+      headers.append(
+        "Set-Cookie",
+        browserStageHint(url, accountLifetime / 1000),
+      );
+      return Response.json({ resume: true }, { headers });
+    }
   }
   if (mode === "link" && !guest)
     return failure("Create or join a room as a guest first.", 403);
   const state = secretToken();
   const verifier = secretToken();
-  await accounts.begin(state, { mode, guest, returnTo, verifier });
+  await accounts.begin(state, {
+    mode,
+    guest,
+    returnTo,
+    verifier,
+    ...(mode === "refresh" ? { tokenHash } : {}),
+  });
   headers.append(
     "Set-Cookie",
     cookie(url, attemptCookie, state, attemptLifetime / 1000, callbackPath),

@@ -4,14 +4,7 @@ import { requestApi } from "./api.mjs";
 const endpoint = "/api/v1/auth";
 const outcomes = new Map([
   ["linked", "Discord linked. Your seat stays yours."],
-  [
-    "signed-in",
-    "Signed in with Discord. Open your room invite to resume your seat.",
-  ],
-  [
-    "unlinked",
-    "This Discord account has no linked guest profile. Play as a guest, then link Discord.",
-  ],
+  ["signed-in", "Signed in with Discord."],
   [
     "conflict",
     "This Discord account or guest profile is already linked elsewhere. Your current seat is unchanged.",
@@ -55,14 +48,12 @@ export function createAccountControls(room, message) {
     });
   }
 
-  function authorize(mode) {
-    return async () => {
-      const { authorize: url } = await request("/discord/start", {
-        mode,
-        returnTo,
-      });
-      location.assign(url);
-    };
+  async function authorize() {
+    const { authorize: url } = await request("/discord/start", {
+      mode: "signin",
+      returnTo,
+    });
+    location.assign(url);
   }
 
   function endSession(path, ask) {
@@ -84,13 +75,13 @@ export function createAccountControls(room, message) {
     if (container.hidden) return;
     const description = signedIn
       ? canUnlink
-        ? "Discord is linked. Keep your invite to resume your seat on another device."
+        ? "You’re signed in with Discord."
         : "To unlink, use your original guest browser or sign in from a fresh browser."
       : linked
         ? "This guest profile is linked. Sign in with Discord to manage your account."
         : guest
-          ? "Link Discord to keep access to this guest profile on another device."
-          : "Create or join a room as a guest, or sign in to recover a linked seat.";
+          ? "Your first Discord sign-in keeps this guest profile and its seats."
+          : "Sign in with Discord or play as a guest.";
     container.replaceChildren(
       h("summary", {}, "Account"),
       h(
@@ -101,10 +92,7 @@ export function createAccountControls(room, message) {
         signedIn && canUnlink
           ? control("Unlink Discord", endSession("/discord/unlink", true))
           : null,
-        !signedIn && guest && !linked
-          ? control("Link Discord", authorize("link"))
-          : null,
-        !signedIn ? control("Sign in with Discord", authorize("signin")) : null,
+        !signedIn ? control("Sign in with Discord", authorize) : null,
       ),
     );
   }

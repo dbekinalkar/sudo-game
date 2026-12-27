@@ -17,7 +17,7 @@ try {
   );
   const [host, guest] = pages;
   await host.goto(base);
-  await host.getByRole("button", { name: "Create guest room" }).click();
+  await host.getByRole("button", { name: "Create room" }).click();
   await host.waitForURL("**/rooms/*");
   await host.locator("select[name=setup]").selectOption("draft");
   await host.getByLabel("AWS", { exact: true }).uncheck();

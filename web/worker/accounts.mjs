@@ -115,14 +115,17 @@ export class Accounts extends DurableObject {
           externalId,
         )
         .toArray()[0]?.subject;
-      if (mode === "signin" && !linked) return "unlinked";
+      const guestLinked = guest ? this.linked(provider, guest) : false;
       if (
         mode === "link" &&
-        ((linked && linked !== guest) ||
-          (!linked && this.linked(provider, guest)))
+        ((linked && linked !== guest) || (!linked && guestLinked))
       )
         return "conflict";
       const expires = Date.now() + accountLifetime;
+      const attachGuest = !linked && Boolean(guest) && !guestLinked;
+      const subject =
+        linked ??
+        (attachGuest ? guest : crypto.randomUUID().replaceAll("-", ""));
       await this.scheduleCleanup(expires);
       this.ctx.storage.transactionSync(() => {
         if (!linked)
@@ -130,16 +133,16 @@ export class Accounts extends DurableObject {
             "INSERT INTO account_link VALUES (?, ?, ?)",
             provider,
             externalId,
-            guest,
+            subject,
           );
         this.sql.exec(
           "INSERT INTO account_session VALUES (?, ?, ?)",
           tokenHash,
-          linked ?? guest,
+          subject,
           expires,
         );
       });
-      return mode === "link" ? "linked" : "signed-in";
+      return attachGuest ? "linked" : "signed-in";
     });
   }
 

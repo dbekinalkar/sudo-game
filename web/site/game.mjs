@@ -75,7 +75,7 @@ function home() {
     panel(
       "Play SUDO",
       button(
-        "Create guest room",
+        "Create room",
         async () => {
           try {
             const { response } = await request("", {});

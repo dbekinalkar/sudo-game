@@ -36,7 +36,7 @@ try {
     });
   }
   await host.goto(base);
-  await activate(host.getByRole("button", { name: "Create guest room" }));
+  await activate(host.getByRole("button", { name: "Create room" }));
   await host.waitForURL("**/rooms/*");
   await host.locator("select[name=players]").selectOption("4");
   await activate(host.getByRole("button", { name: "Save settings" }));

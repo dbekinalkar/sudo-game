@@ -44,7 +44,7 @@ function createRoom(message) {
   );
 }
 
-function roomIndex(compact) {
+function roomIndex() {
   const list = h("ul", { class: "room-list" });
   const empty = h("p", { class: "desk-muted", role: "status" });
   let cursor = null;
@@ -62,7 +62,7 @@ function roomIndex(compact) {
         roomsApi + (reset ? "" : `?after=${cursor}`),
       );
       if (reset) list.replaceChildren();
-      for (const room of compact ? data.rooms.slice(0, 3) : data.rooms) {
+      for (const room of data.rooms) {
         list.append(
           h(
             "li",
@@ -92,7 +92,7 @@ function roomIndex(compact) {
               h(
                 "span",
                 { class: "room-phase" },
-              room.started ? "Match" : "Lobby",
+                room.started ? "Match" : "Lobby",
               ),
               h("span", { class: "room-arrow", "aria-hidden": "true" }, "→"),
             ),
@@ -103,7 +103,7 @@ function roomIndex(compact) {
         ? ""
         : "No active rooms. Create a room or join with an invite.";
       cursor = data.next;
-      more.hidden = compact || !cursor;
+      more.hidden = !cursor;
     } catch {
       empty.textContent = "Could not load rooms. Try Refresh.";
     } finally {
@@ -122,7 +122,7 @@ function roomIndex(compact) {
       "header",
       { class: "desk-heading" },
       h("h2", { id: "room-index-title" }, "Active rooms"),
-      compact ? h("a", { href: "/my-rooms" }, "View all rooms") : refresh,
+      refresh,
     ),
     list,
     empty,
@@ -148,8 +148,7 @@ export function renderDesk(app, path, account, message) {
     );
     return;
   }
-  const roomPage = path === "/my-rooms";
-  if (roomPage || account?.signedIn) {
+  if (path === "/my-rooms") {
     app.append(
       h(
         "header",
@@ -157,7 +156,7 @@ export function renderDesk(app, path, account, message) {
         h(
           "div",
           {},
-          h("h1", {}, roomPage ? "My rooms" : "Match desk"),
+          h("h1", {}, "My rooms"),
           h(
             "p",
             { class: "desk-muted" },
@@ -171,7 +170,7 @@ export function renderDesk(app, path, account, message) {
       h(
         "div",
         { class: "desk-workspace" },
-        roomIndex(!roomPage),
+        roomIndex(),
         h(
           "section",
           { class: "invite-panel" },

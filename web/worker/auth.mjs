@@ -4,7 +4,7 @@ import {
   discordConfiguration,
   discordIssuer,
   discordProvider,
-  discordUserId,
+  discordUser,
   exchangeDiscordCode,
 } from "./discord.mjs";
 
@@ -111,18 +111,19 @@ export async function accountRequest(request, env, url, body) {
   const accounts = env.ACCOUNTS.getByName("accounts");
   const headers = new Headers({ "Cache-Control": "no-store" });
   if (url.pathname === prefix) {
-    const discordId = subject
-      ? await accounts.linked(discordProvider, subject)
+    const profile = subject
+      ? await accounts.profile(discordProvider, subject)
       : null;
     const linked = Boolean(
-      discordId ||
+      profile ||
       (config && guest && (await accounts.linked(discordProvider, guest))),
     );
     return Response.json(
       {
         discord: Boolean(config),
         signedIn: Boolean(subject),
-        discordId,
+        discordId: profile?.id ?? null,
+        discordUsername: profile?.username ?? null,
         guest: Boolean(guest),
         linked,
         canUnlink: Boolean(subject && (!guest || guest === subject)),
@@ -163,9 +164,9 @@ export async function accountRequest(request, env, url, body) {
     const code = url.searchParams.get("code");
     if (!code || code.length > 512 || url.searchParams.has("error"))
       return result(url, "failed", attempt.returnTo);
-    let externalId;
+    let profile;
     try {
-      externalId = await discordUserId(
+      profile = await discordUser(
         await exchangeDiscordCode(config, code, attempt.verifier),
       );
     } catch {
@@ -174,10 +175,11 @@ export async function accountRequest(request, env, url, body) {
     const token = secretToken();
     const outcome = await accounts.complete(
       discordProvider,
-      externalId,
+      profile.id,
       attempt.mode,
       guest,
       await digest(token),
+      profile.username,
     );
     return result(
       url,

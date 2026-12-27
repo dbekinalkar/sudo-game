@@ -72,15 +72,21 @@ export async function exchangeDiscordCode(config, code, verifier) {
   return token;
 }
 
-export async function discordUserId(token) {
+export async function discordUser(token) {
   const userResponse = await fetch(new URL("/api/v10/users/@me", origin), {
     headers: { Authorization: `Bearer ${token}` },
     redirect: "error",
     signal: AbortSignal.timeout(8000),
   });
   if (!userResponse.ok) throw new Error("Discord identity lookup failed.");
-  const { id } = await userResponse.json();
+  const { id, username } = await userResponse.json();
   if (typeof id !== "string" || !/^\d{17,20}$/.test(id))
     throw new Error("Invalid Discord identity.");
-  return id;
+  return {
+    id,
+    username:
+      typeof username === "string" && username.length <= 64
+        ? username.trim()
+        : "",
+  };
 }

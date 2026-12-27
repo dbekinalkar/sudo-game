@@ -101,50 +101,48 @@ export function createAccountControls(room, message) {
 
   function render(
     container,
-    { discord, signedIn, guest, linked, canUnlink, discordId },
+    { discord, signedIn, guest, linked, canUnlink, discordUsername },
   ) {
-    container.hidden = !discord && !signedIn;
-    if (container.hidden) return;
+    container.hidden = false;
     const description = signedIn
       ? canUnlink
-        ? "You’re signed in with Discord."
+        ? discordUsername
+          ? ""
+          : "Sign out and back in to show your Discord username."
         : "To unlink, use your original guest browser or sign in from a fresh browser."
-      : linked
-        ? "This guest profile is linked. Sign in with Discord to manage your account."
-        : guest
-          ? "Your first Discord sign-in keeps this guest profile and its seats."
-          : "Sign in with Discord or play as a guest.";
+      : !discord
+        ? "You’re playing as a guest."
+        : linked
+          ? "This guest profile is linked. Sign in with Discord to manage your account."
+          : guest
+            ? "Your first Discord sign-in keeps this guest profile and its seats."
+            : "Sign in with Discord or play as a guest.";
     container.replaceChildren(
-      h(
-        "summary",
-        {},
-        discordId
-          ? h("img", {
-              src: "/assets/icons/ui/discord.svg",
-              alt: "",
-              width: 16,
-              height: 16,
-            })
-          : null,
-        discordId ? "Discord" : "Account",
-      ),
+      h("summary", {}, "Account"),
       h(
         "div",
         { class: "account-options" },
-        h("p", {}, description),
-        discordId
+        signedIn
           ? h(
               "p",
-              { class: "discord-id" },
-              "Discord ID ",
-              h("bdi", {}, discordId),
+              { class: "discord-profile" },
+              h("img", {
+                src: "/assets/icons/ui/discord.svg",
+                alt: "",
+                width: 16,
+                height: 16,
+              }),
+              h("bdi", {}, discordUsername ?? "Discord account"),
             )
           : null,
+        description ? h("p", {}, description) : null,
         signedIn ? control("Sign out", endSession("/signout", false)) : null,
         signedIn && canUnlink
           ? control("Unlink Discord", endSession("/discord/unlink", true))
           : null,
-        !signedIn ? control("Sign in with Discord", authorize) : null,
+        discord && !signedIn
+          ? control("Sign in with Discord", authorize)
+          : null,
       ),
     );
   }

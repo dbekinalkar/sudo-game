@@ -67,6 +67,9 @@ body:not(:has(.match-app)) {
 .site-tools details[open] > summary {
   background: var(--desk-raised);
 }
+.site-nav a[hidden] {
+  display: none;
+}
 .site-tools details[hidden] {
   display: none;
 }
@@ -81,13 +84,13 @@ body:not(:has(.match-app)) {
   border-width: 0 1px 1px 0;
   transform: translateY(-2px) rotate(45deg);
 }
-.site-tools summary img,
-.match-app .account-menu summary img {
+.discord-profile img {
   filter: invert(1);
 }
-.match-app .account-menu summary img {
-  margin-inline-end: 8px;
-  vertical-align: -2px;
+.discord-profile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .masthead details {
   position: relative;
@@ -110,13 +113,12 @@ body:not(:has(.match-app)) {
 .notice-options p {
   margin: 0 0 12px;
 }
-.discord-id bdi,
 .room-count,
 .hero-meta {
   font-family: ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
 }
-.discord-id bdi {
+.discord-profile bdi {
   overflow-wrap: anywhere;
 }
 body:has(.match-app) .masthead:has(.account-notice) {

@@ -14,6 +14,10 @@ export class Accounts extends DurableObject {
       provider TEXT NOT NULL, external_id TEXT NOT NULL, subject TEXT NOT NULL,
       PRIMARY KEY (provider, external_id), UNIQUE (provider, subject)
     )`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS account_profile (
+      provider TEXT NOT NULL, subject TEXT NOT NULL, username TEXT NOT NULL,
+      PRIMARY KEY (provider, subject)
+    )`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS account_session (
       token_hash TEXT PRIMARY KEY, subject TEXT NOT NULL, expires INTEGER NOT NULL
     )`);
@@ -115,6 +119,20 @@ export class Accounts extends DurableObject {
     );
   }
 
+  profile(provider, subject) {
+    return (
+      this.sql
+        .exec(
+          `SELECT account_link.external_id AS id, account_profile.username
+       FROM account_link LEFT JOIN account_profile USING (provider, subject)
+       WHERE provider = ? AND subject = ?`,
+          provider,
+          subject,
+        )
+        .toArray()[0] ?? null
+    );
+  }
+
   rememberRoom(subject, room, expires) {
     return this.ctx.blockConcurrencyWhile(async () => {
       if (expires <= Date.now()) return;
@@ -150,7 +168,7 @@ export class Accounts extends DurableObject {
       .map(({ room }) => room);
   }
 
-  complete(provider, externalId, mode, guest, tokenHash) {
+  complete(provider, externalId, mode, guest, tokenHash, username) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const linked = this.sql
         .exec(
@@ -179,6 +197,13 @@ export class Accounts extends DurableObject {
             externalId,
             subject,
           );
+        if (username)
+          this.sql.exec(
+            "INSERT OR REPLACE INTO account_profile VALUES (?, ?, ?)",
+            provider,
+            subject,
+            username,
+          );
         this.sql.exec(
           "INSERT INTO account_session VALUES (?, ?, ?)",
           tokenHash,
@@ -202,6 +227,11 @@ export class Accounts extends DurableObject {
     if (!subject || !this.linked(provider, subject)) return null;
     if (guest && guest !== subject) return "conflict";
     this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        "DELETE FROM account_profile WHERE provider = ? AND subject = ?",
+        provider,
+        subject,
+      );
       this.sql.exec(
         "DELETE FROM account_link WHERE provider = ? AND subject = ?",
         provider,

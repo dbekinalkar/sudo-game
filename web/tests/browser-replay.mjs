@@ -1230,6 +1230,21 @@ async function matchInformation() {
       await licenseIcon.evaluate(iconSource),
       /icons\/tokens\/license-token\.svg/,
     );
+    for (const [name, file] of [
+      ["Build Server", "build-server.svg"],
+      ["Mainframe", "mainframe.svg"],
+      ["Abandoned host", "abandoned-host.svg"],
+    ]) {
+      const service = graph
+        .getByTitle(new RegExp("Expansion slot .*" + name))
+        .first();
+      const icon = service.locator(".game-icon");
+      assert(await icon.isVisible());
+      assert(
+        (await icon.evaluate(iconSource)).includes("/icons/buildings/" + file),
+      );
+    }
+    assert.equal(await openSlot.locator(".game-icon").count(), 0);
     const scoreIcons = await owner
       .locator(".match-scores .game-icon")
       .evaluateAll((icons) =>
@@ -1251,6 +1266,14 @@ async function matchInformation() {
       await info
         .getByRole("heading", { name: "Tokens and markers" })
         .isVisible(),
+    );
+    const buildIcon = info
+      .locator("summary")
+      .filter({ hasText: "Build Server" })
+      .locator(".game-icon");
+    assert.match(
+      await buildIcon.evaluate(iconSource),
+      /icons\/buildings\/build-server\.svg/,
     );
     await owner.keyboard.press("Escape");
     await owner.getByRole("button", { name: "Show node list" }).click();

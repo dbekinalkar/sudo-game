@@ -48,19 +48,23 @@ export function factionIcon(seat, faction) {
   );
 }
 
-export const serviceIcons = {
-  "Build Server": "BS",
-  Mainframe: "MF",
-  "License Generator": "LG",
-  "Deployment Server": "DS",
-  Distribution: "D",
-  "Infected Host": "IH",
-  "Abandoned host": "AH",
-  "Data Center": "DC",
-  "Billing Center": "BC",
-  "GPU Cluster": "GPU",
-  "Labeling Center": "LC",
-};
+const serviceFiles = new Map([
+  ["Build Server", "buildings/build-server.svg"],
+  ["Mainframe", "buildings/mainframe.svg"],
+  ["License Generator", "buildings/license-generator.svg"],
+  ["Deployment Server", "buildings/deployment-server.svg"],
+  ["Distribution", "buildings/distribution.svg"],
+  ["Infected Host", "buildings/infected-host.svg"],
+  ["Abandoned host", "buildings/abandoned-host.svg"],
+  ["Data Center", "buildings/data-center.svg"],
+  ["Billing Center", "buildings/billing-center.svg"],
+  ["GPU Cluster", "buildings/gpu-cluster.svg"],
+  ["Labeling Center", "buildings/labeling-center.svg"],
+]);
+
+export function serviceIcon(name) {
+  return gameIcon(serviceFiles.get(name) ?? defaultIcon);
+}
 
 export const factionTone = (faction) =>
   faction.toLowerCase().replace(/[^a-z0-9]+/g, "-");

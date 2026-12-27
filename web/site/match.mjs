@@ -37,7 +37,7 @@ import {
   factionIcon,
   factionTone,
   moduleIcons,
-  serviceIcons,
+  serviceIcon,
   suitIcons,
 } from "./assets/icons.mjs";
 import { cues } from "./assets/sound.mjs";
@@ -472,7 +472,7 @@ function microsoftTracks(tracks) {
         h(
           "div",
           { class: "service-track" },
-          h("h3", {}, serviceIcons[name] + " · " + name),
+          h("h3", {}, serviceIcon(name), " " + name),
           h(
             "ol",
             {},

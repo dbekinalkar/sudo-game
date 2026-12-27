@@ -1427,6 +1427,7 @@ body:has(.match-app) .masthead {
   border-radius: 1rem;
   padding: 0 4px;
 }
+.expansion-slot .game-icon,
 .token-mark .game-icon {
   font-size: 0.95rem;
 }

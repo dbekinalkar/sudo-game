@@ -8,7 +8,7 @@ import {
   factionClass,
   factionTone,
   factionIcon,
-  serviceIcons,
+  serviceIcon,
   tokenIcon,
 } from "./assets/icons.mjs";
 
@@ -299,7 +299,7 @@ function clearing(view, node, selected, option, state, pending, pick, coords) {
           : "expansion-slot",
         title: `Expansion slot ${index + 1} · ${slot?.name ?? "Open"}`,
       },
-      slot ? (serviceIcons[slot.name] ?? "▣") : null,
+      slot ? serviceIcon(slot.name) : null,
     ),
   );
   for (const player of view.players.filter((player) => player.pawn === node.id))
@@ -673,6 +673,8 @@ function clearingInspector(view, node) {
                 h(
                   "summary",
                   {},
+                  serviceIcon(slot.name),
+                  " ",
                   `${index + 1} · ${slot.name}${slot.owner ? " · " + view.players[slot.owner - 1].faction : ""}${slot.activated ? " · Activated" : ""}`,
                 ),
                 h("p", {}, rules[slot.name] ?? "See the faction reference."),

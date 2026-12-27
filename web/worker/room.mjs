@@ -37,6 +37,14 @@ function failure(error, status = 400) {
   return response({ error }, status);
 }
 
+function validArgument(command, value) {
+  return (
+    typeof value === "string" &&
+    (/^[a-z0-9-]{1,40}$/i.test(value) ||
+      (command === "att" && /^[1-4]:(?:compute|storage|network)$/.test(value)))
+  );
+}
+
 function validConfiguration(config) {
   if (!config || typeof config !== "object") return false;
   const {
@@ -228,10 +236,7 @@ export class Room extends DurableObject {
             typeof command !== "string" ||
             !Array.isArray(prefix) ||
             prefix.length > 32 ||
-            !prefix.every(
-              (value) =>
-                typeof value === "string" && /^[a-z0-9-]{1,40}$/i.test(value),
-            )
+            !prefix.every((value) => validArgument(command, value))
           )
             return failure("Invalid choice query.");
           return response(legalChoices(view, command, prefix, probe));
@@ -246,9 +251,7 @@ export class Room extends DurableObject {
           !/^[a-z][a-z-]{0,39}$/.test(command) ||
           !Array.isArray(args) ||
           args.length > 32 ||
-          !args.every(
-            (arg) => typeof arg === "string" && /^[a-z0-9-]{1,40}$/i.test(arg),
-          ) ||
+          !args.every((arg) => validArgument(command, arg)) ||
           [
             "undo",
             "redo",

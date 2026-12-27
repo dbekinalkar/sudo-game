@@ -4,6 +4,14 @@
   --faction-gnu: #f9da86;
   --faction-worm: #c9ee95;
   --faction-virus: #f3b5ff;
+  --faction-aws: #ffd195;
+  --faction-at-t: #8ad8fc;
+  --faction-botnet: #f49da7;
+  --faction-ai-swarm: #b8d48e;
+  --faction-scale-ai: #d9acee;
+  --faction-spacex: #d4d0fd;
+  --faction-crowdstrike: #eea28d;
+  --faction-dancing-bears: #b0d7b7;
   --suit-compute: #ff989f;
   --suit-storage: #ffb989;
   --suit-network: #fce082;
@@ -26,6 +34,30 @@
 }
 .faction-virus {
   color: var(--faction-virus);
+}
+.faction-aws {
+  color: var(--faction-aws);
+}
+.faction-at-t {
+  color: var(--faction-at-t);
+}
+.faction-botnet {
+  color: var(--faction-botnet);
+}
+.faction-ai-swarm {
+  color: var(--faction-ai-swarm);
+}
+.faction-scale-ai {
+  color: var(--faction-scale-ai);
+}
+.faction-spacex {
+  color: var(--faction-spacex);
+}
+.faction-crowdstrike {
+  color: var(--faction-crowdstrike);
+}
+.faction-dancing-bears {
+  color: var(--faction-dancing-bears);
 }
 .suit-compute {
   --suit: var(--suit-compute);

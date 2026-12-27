@@ -1,5 +1,10 @@
 import { actionNames } from "../site/action-names.mjs";
 import { factions } from "../site/setup.mjs";
+import {
+  expansionRows,
+  expansionField,
+  expansionLabel,
+} from "./expansion-choices.mjs";
 export { actionNames } from "../site/action-names.mjs";
 // Candidate domains come from the seat projection. The engine checks whole
 // commands so a prefix is offered only when it has a legal completion.
@@ -303,7 +308,83 @@ function setupWitnesses(domains, prefix, distinct = false) {
   });
 }
 
+function compileRows(view, domain, prefix) {
+  const { nodes, hand, effects, possibilities, seats } = domain;
+  const owned = view.nodes.filter(
+    (node) =>
+      node.slots.some((s) => s?.owner === view.seat) ||
+      node.ruler === view.seat ||
+      view.players[view.seat - 1].pawn === node.id ||
+      node.tokens?.some(
+        (token) => token.faction === view.players[view.seat - 1].faction,
+      ) ||
+      view.spacex?.deployment === node.id,
+  );
+  const sites = [
+    ...new Set([
+      ...owned.map((node) => node.id),
+      ...view.nodes
+        .filter((n) => n.landmarks.includes("Compute Hub"))
+        .map((n) => n.id),
+    ]),
+  ];
+  const copies = sites.flatMap((site) => Array(4).fill(site));
+  return view.hand
+    .filter(
+      (card) =>
+        (!card.interrupt || card.suit === "Orbital") &&
+        (!prefix.length || String(card.id) === prefix[0]),
+    )
+    .flatMap((card) => {
+      const id = String(card.id);
+      const cost = card.cost ?? card.icons ?? 0;
+      const orbital = card.suit === "Orbital";
+      const sites = orbital
+        ? view.nodes
+            .filter((node) =>
+              node.tokens?.some(
+                ({ name }) => name === "StarLink" || name === "StarShield",
+              ),
+            )
+            .map(({ id }) => id)
+        : copies;
+      const lists = view.downlinkCard === card.id ? [[]] : choose(sites, cost);
+      if (card.name === "Process Fork")
+        return lists.flatMap((payment) =>
+          nodes.map((node) => [id, ...payment, "at", node]),
+        );
+      if (card.name === "Package Theft")
+        return lists.flatMap((payment) =>
+          product(hand, effects).map((trade) => [
+            id,
+            ...payment,
+            "trade",
+            ...trade,
+          ]),
+        );
+      if (card.name === "Phased Array")
+        return lists.flatMap((payment) =>
+          possibilities.map((move) => [id, ...payment, "move", ...move]),
+        );
+      if (card.name === "Global Coverage")
+        return lists.flatMap((payment) =>
+          product(
+            nodes,
+            seats.filter((seat) => Number(seat) !== view.seat),
+          ).map(([site, defender]) => [
+            id,
+            ...payment,
+            "battle",
+            site,
+            defender,
+          ]),
+        );
+      return lists.map((payment) => [id, ...payment]);
+    });
+}
+
 function candidates(command, view, prefix) {
+  const context = domain(view);
   const {
     nodes,
     seats,
@@ -313,7 +394,7 @@ function candidates(command, view, prefix) {
     publicCards,
     possibilities,
     routes,
-  } = domain(view);
+  } = context;
   const cards = [...new Set([...hand, ...effects])];
   const modules = Array.from({ length: view.wormModules ?? 0 }, (_, index) =>
     String(index + 1),
@@ -481,48 +562,8 @@ function candidates(command, view, prefix) {
           sizes(payments, 0, 4).map((payment) => [...row, ...payment]),
         );
     }
-    case "compile": {
-      const owned = view.nodes.filter(
-        (node) =>
-          node.slots.some((s) => s?.owner === view.seat) ||
-          node.ruler === view.seat ||
-          view.players[view.seat - 1].pawn === node.id,
-      );
-      const sites = [
-        ...new Set([
-          ...owned.map((node) => node.id),
-          ...view.nodes
-            .filter((n) => n.landmarks.includes("Compute Hub"))
-            .map((n) => n.id),
-        ]),
-      ];
-      const copies = sites.flatMap((site) => Array(4).fill(site));
-      return view.hand
-        .filter(
-          (card) =>
-            !card.interrupt &&
-            (!prefix.length || String(card.id) === prefix[0]),
-        )
-        .flatMap((card) => {
-          const id = String(card.id);
-          const cost = card.cost ?? card.icons ?? 0;
-          const lists = choose(copies, cost);
-          if (card.name === "Process Fork")
-            return lists.flatMap((payment) =>
-              nodes.map((node) => [id, ...payment, "at", node]),
-            );
-          if (card.name === "Package Theft")
-            return lists.flatMap((payment) =>
-              product(hand, effects).map((trade) => [
-                id,
-                ...payment,
-                "trade",
-                ...trade,
-              ]),
-            );
-          return lists.map((payment) => [id, ...payment]);
-        });
-    }
+    case "compile":
+      return compileRows(view, context, prefix);
     case "take-monopoly":
       return product(
         view.monopolies.map((card) => card.id),
@@ -541,7 +582,9 @@ function candidates(command, view, prefix) {
     case "interrupt":
       return one((view.interrupts ?? []).map((c) => c.id));
     case "exception":
-      return one(["spend", ...hand]);
+      return one(
+        view.response?.step === "Interrupt" ? ["spend", ...hand] : nodes,
+      );
     case "casualties":
       return fixedSizeChoices(
         view.lossChoices ?? [],
@@ -698,7 +741,9 @@ function candidates(command, view, prefix) {
         .flatMap((row) => variants.map((variant) => [...row, ...variant]));
     }
     default:
-      return [];
+      return expansionRows(command, view, prefix, context, (path) =>
+        compileRows(view, context, path),
+      );
   }
 }
 
@@ -718,12 +763,18 @@ function choiceField(view, command, prefix) {
       ? "Clearing"
       : "Payment clearing";
   }
-  return steps[command]?.[index] ?? "Next choice";
+  return (
+    expansionField(view, command, prefix) ??
+    steps[command]?.[index] ??
+    "Next choice"
+  );
 }
 
 function label(view, command, prefix, value) {
   const cards = [
     ...view.hand,
+    ...(view.att?.hand ?? []),
+    ...(view.crowdstrike?.review ?? []),
     ...(view.sources ?? []),
     ...view.monopolies,
     ...view.discard,
@@ -764,7 +815,13 @@ function label(view, command, prefix, value) {
         command === "network-hub"
           ? view.nodes.find((node) => node.landmarks.includes("Network Hub"))
               ?.id
-          : prefix.at(-1),
+          : command === "bears" && prefix[0] === "battle"
+            ? view.bears?.cells[view.bears.active - 1]?.site
+            : command === "spacex" && prefix[0] === "finish"
+              ? view.spacex?.deployment
+              : view.nodes.some(({ id }) => id === prefix.at(-1))
+                ? prefix.at(-1)
+                : undefined,
     };
   if (command === "replace" && field === "Service slot")
     return { value, label: "Slot " + value, anchor: prefix[0] };
@@ -801,7 +858,7 @@ function label(view, command, prefix, value) {
       ? `${value} · ${node.suit}`
       : region
         ? `${value} · Off-grid`
-        : value,
+        : (expansionLabel(view, command, prefix, field, value) ?? value),
     ...(node
       ? { site: value, suit: node.suit }
       : region

@@ -6,6 +6,11 @@ import {
   abendNotice,
   resultCue,
 } from "./results.mjs";
+import {
+  expansionHelp,
+  expansionPanel,
+  expansionTurnSheet,
+} from "./expansions.mjs";
 import { soundMixer } from "./cues.mjs";
 import { currentStep, info, operatorCards, turnSheet } from "./turn.mjs";
 import { button, element as h, field, panel, titleCase } from "./ui.mjs";
@@ -20,6 +25,7 @@ import {
 import { decorateMatchText, mapPanel, mark } from "./board.mjs";
 import {
   factionClass,
+  factionTone,
   moduleIcons,
   serviceIcons,
   suitIcons,
@@ -46,6 +52,13 @@ const names = {
   "setup-spacex": "Place SpaceX",
   "setup-crowdstrike": "Place CrowdStrike",
   "setup-bears": "Place Dancing Bears",
+  "aws-service": "Managed service",
+  "aws-outage": "Service outage",
+  "buy-att": "Buy AT&T service",
+  "support-losses": "Choose defense losses",
+  "fault-tolerance": "Fault Tolerance",
+  "open-access": "Open access",
+  "bears-battle": "Cell ability",
   "black-market": "Black Market",
   "network-hub": "Network Hub",
   "peering-hub": "Peering Hub",
@@ -86,7 +99,7 @@ function actionDescription(command, view, localCompile) {
   }
   if (command === "job" && view.ibm?.next)
     return `Resolve a queued ${view.ibm.next} job.`;
-  return rules[label(command)];
+  return expansionHelp[label(command)] ?? rules[label(command)];
 }
 
 const phases = ["Init", "Run", "Sync"];
@@ -571,6 +584,7 @@ function opponent(view, rival, choose) {
           )
         : null,
     ),
+    expansionPanel(view, player),
     player.faction === "IBM" ? queuePanel(view) : null,
     player.faction === "Microsoft"
       ? microsoftTracks(view.microsoftTracks)
@@ -977,7 +991,7 @@ export function createMatchScreen(root, submit, requestChoices) {
           response.step,
         )
         ? `Battle at ${response.node} · ${response.step}`
-        : `${response.step} at ${response.node}`
+        : response.step + (response.node ? " at " + response.node : "")
       : view.commands.startsWith("Waiting")
         ? view.commands.replace(/seat (\d+)/i, (_, seat) =>
             playerName(view, Number(seat)),
@@ -1524,7 +1538,7 @@ export function createMatchScreen(root, submit, requestChoices) {
           break;
         case "Faction":
           section = [
-            turnSheet(view),
+            expansionTurnSheet(view) ?? turnSheet(view),
             factionGuide(view.players[view.seat - 1].faction),
             view.players[view.seat - 1].faction === "IBM"
               ? queuePanel(view)
@@ -1654,7 +1668,7 @@ export function createMatchScreen(root, submit, requestChoices) {
     for (const player of view.players)
       main.style.setProperty(
         `--seat-${player.seat}`,
-        `var(--faction-${player.faction.toLowerCase()}, #ced8e4)`,
+        `var(--faction-${factionTone(player.faction)}, #ced8e4)`,
       );
     decorateMatchText(main, view.players);
     for (const summary of main.querySelectorAll("details > summary")) {
@@ -1744,7 +1758,7 @@ export function createMatchScreen(root, submit, requestChoices) {
         promptKey = key;
       } else if (key !== promptKey) {
         live.textContent = view.response
-          ? `${view.response.step} at ${view.response.node}. ${playerName(view, view.response.responder)} responds.`
+          ? `${view.response.step}${view.response.node ? " at " + view.response.node : ""}. ${playerName(view, view.response.responder)} responds.`
           : view.winner
             ? `Match complete. ${playerName(view, view.winner)} wins.`
             : view.phase

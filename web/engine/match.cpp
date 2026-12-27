@@ -77,6 +77,220 @@ void write_cards(std::ostream &out, const std::vector<Card> &cards) {
   out << ']';
 }
 
+template <typename Range, typename Write>
+void json_list(std::ostream &out, const Range &items, Write write) {
+  out << '[';
+  bool first = true;
+  for (const auto &item : items) {
+    if (!first)
+      out << ',';
+    first = false;
+    write(item);
+  }
+  out << ']';
+}
+
+void write_expansions(std::ostream &out, const PlayerView &view) {
+  const auto &map = view.map;
+  const auto bool_text = [](bool value) { return value ? "true" : "false"; };
+  const auto counts = [&](const auto &values) {
+    json_list(out, values, [&](auto value) { out << value; });
+  };
+  const auto nodes = [&](const auto &values) {
+    json_list(out, values,
+              [&](NodeId site) { json_text(out, map.node(site).name); });
+  };
+  const auto regions = [&](const auto &values) {
+    json_list(out, values, [&](RegionId region) {
+      json_text(out, map.location_name(region));
+    });
+  };
+  const auto modules = [&](const auto &values) {
+    json_list(out, values,
+              [&](Module type) { json_text(out, module_name(type)); });
+  };
+  const auto cards = [&](const auto &ids) {
+    std::vector<Card> definitions;
+    for (const auto id : ids)
+      definitions.push_back(card_by_id(id));
+    write_cards(out, definitions);
+  };
+  if (view.aws) {
+    const auto &aws = *view.aws;
+    out << ",\"aws\":{\"cloud\":" << aws.cloud_processes
+        << ",\"step\":" << static_cast<int>(aws.step) << ",\"quotas\":";
+    counts(aws.quotas);
+    out << ",\"revealed\":";
+    cards(aws.revealed);
+    out << ",\"outage\":[";
+    for (std::size_t i = 0; i < aws.outage.size(); ++i)
+      out << (i ? "," : "") << static_cast<std::size_t>(aws.outage[i]) + 1;
+    out << "],\"catalog\":[";
+    for (std::size_t i = 0; i < aws_catalog.size(); ++i) {
+      const auto &service = aws_catalog[i];
+      json_text(out << (i ? "," : "") << "{\"id\":" << i + 1 << ",\"name\":",
+                service.name)
+          << ",\"tier\":" << service.tier << ",\"reveals\":" << service.reveals
+          << ",\"enabled\":" << bool_text(aws.enabled[i])
+          << ",\"used\":" << bool_text(aws.used[i]) << '}';
+    }
+    out << ']';
+    if (aws.follow_up)
+      out << ",\"followUp\":{\"service\":"
+          << static_cast<std::size_t>(aws.follow_up->service) + 1
+          << ",\"battle\":" << bool_text(aws.follow_up->battle) << '}';
+    out << '}';
+  }
+  if (view.att) {
+    const auto &att = *view.att;
+    out << ",\"att\":{\"prices\":";
+    counts(att.prices);
+    out << ",\"payments\":";
+    counts(std::span{att.payments}.first(view.turn_order.count));
+    out << ",\"balance\":";
+    counts(std::span{att.balance}.first(view.turn_order.count));
+    out << ",\"committed\":";
+    counts(std::span{att.committed}.first(view.turn_order.count));
+    out << ",\"exchangeSupply\":";
+    counts(att.exchanges_left);
+    out << ",\"hand\":";
+    write_cards(out, att.hand);
+    out << ",\"purchases\":" << att.purchases_left.value_or(0)
+        << ",\"transit\":" << bool_text(att.transit)
+        << ",\"lease\":" << bool_text(att.lease) << '}';
+  }
+  if (view.botnet) {
+    const auto &botnet = *view.botnet;
+    out << ",\"botnet\":{\"supply\":" << botnet.supply
+        << ",\"step\":" << static_cast<int>(botnet.init);
+    if (botnet.payload_supply) {
+      out << ",\"ownSupply\":";
+      counts(*botnet.payload_supply);
+    }
+    out << '}';
+  }
+  if (view.swarm) {
+    const auto &swarm = *view.swarm;
+    json_text(out << ",\"swarm\":{\"objective\":",
+              swarm_objectives[static_cast<std::size_t>(swarm.objective)].name);
+    out << ",\"command\":";
+    modules(swarm.command);
+    out << ",\"capacity\":";
+    modules(swarm.capacity);
+    out << ",\"pending\":";
+    modules(swarm.pending_modules);
+    out << ",\"growth\":";
+    nodes(swarm.growth_sites);
+    if (swarm.rolled_suit)
+      json_text(out << ",\"roll\":", *swarm.rolled_suit);
+    if (swarm.loot)
+      out << ",\"loot\":" << number(*swarm.loot);
+    if (swarm.orchestrator)
+      json_text(out << ",\"orchestrator\":",
+                map.node(*swarm.orchestrator).name);
+    out << ",\"step\":" << static_cast<int>(swarm.step) << '}';
+  }
+  if (view.scale) {
+    const auto &scale = *view.scale;
+    out << ",\"scale\":{\"samples\":[";
+    for (std::size_t i = 0; i < scale.samples.size(); ++i) {
+      const auto &sample = scale.samples[i];
+      json_text(out << (i ? "," : "") << "{\"id\":" << i + 1 << ",\"type\":",
+                scale_sample_types[static_cast<std::size_t>(sample.type)]);
+      if (sample.location)
+        json_text(out << ",\"site\":", map.location_name(*sample.location));
+      if (sample.value)
+        out << ",\"value\":" << *sample.value;
+      out << '}';
+    }
+    out << "],\"centers\":[";
+    for (std::size_t i = 0; i < scale.centers.size(); ++i) {
+      const auto &center = scale.centers[i];
+      json_text(out << (i ? "," : "") << "{\"type\":",
+                scale_sample_types[static_cast<std::size_t>(
+                    scale_center_type(i, center.reverse))])
+          << ",\"reverse\":" << bool_text(center.reverse);
+      if (center.node)
+        json_text(out << ",\"site\":", map.node(*center.node).name);
+      out << '}';
+    }
+    out << "],\"workflow\":";
+    json_list(out, scale.workflow, [&](const auto &column) {
+      json_list(out, column, [&](const ScaleTask &task) {
+        const auto *card = std::get_if<CardId>(&task.card);
+        json_text(out << "{\"name\":",
+                  card ? card_by_id(*card).face.name
+                       : scale_starter_tasks[static_cast<std::size_t>(
+                             std::get<ScaleColumn>(task.card))]);
+        if (card)
+          out << ",\"card\":" << *card;
+        out << ",\"used\":" << bool_text(task.used) << '}';
+      });
+    });
+    out << ",\"training\":";
+    counts(scale.training);
+    if (scale.workflow_column)
+      out << ",\"column\":" << static_cast<int>(*scale.workflow_column);
+    out << '}';
+  }
+  if (view.spacex) {
+    const auto &space = *view.spacex;
+    out << ",\"spacex\":{\"constellation\":";
+    cards(space.constellation);
+    out << ",\"retaliation\":";
+    nodes(space.retaliation_sites);
+    out << ",\"drawConstellation\":" << bool_text(space.draw_constellation);
+    if (space.deployment)
+      json_text(out << ",\"deployment\":", map.node(*space.deployment).name);
+    out << '}';
+  }
+  if (view.crowdstrike) {
+    const auto &crowd = *view.crowdstrike;
+    out << ",\"crowdstrike\":{\"reserves\":" << crowd.reserves
+        << ",\"review\":";
+    cards(crowd.revealed);
+    out << '}';
+  }
+  if (view.defense_support) {
+    const auto &choice = *view.defense_support;
+    out << ",\"defenseSupport\":{\"hits\":" << choice.hits
+        << ",\"crowdstrike\":" << choice.crowdstrike
+        << ",\"orbital\":" << choice.orbital << '}';
+  }
+  if (view.bears) {
+    const auto &bears = *view.bears;
+    out << ",\"bears\":{\"cells\":";
+    json_list(out, bears.cells, [&](const BearsCell &cell) {
+      const auto &rule = cell_profiles[static_cast<std::size_t>(cell.profile)];
+      json_text(out << "{\"name\":", rule.name);
+      json_text(out << ",\"ability\":", rule.ability);
+      out << ",\"ready\":" << bool_text(cell.ready);
+      if (cell.site)
+        json_text(out << ",\"site\":", map.location_name(*cell.site));
+      out << '}';
+    });
+    out << ",\"arsenal\":";
+    json_list(out, bears.arsenal, [&](const ArsenalModule &module) {
+      json_text(out << "{\"name\":", module_name(module.type))
+          << ",\"ready\":" << bool_text(module.ready) << '}';
+    });
+    out << ",\"assets\":";
+    json_list(out, bears.assets, [&](const BearsAsset &asset) {
+      json_text(out << "{\"region\":", map.location_name(asset.region))
+          << ",\"owner\":" << number(asset.owner) << '}';
+    });
+    out << ",\"operators\":";
+    counts(std::span{bears.operators}.first(map.region_count()));
+    out << ",\"capture\":";
+    regions(bears.capture_regions);
+    out << ",\"disperse\":";
+    regions(bears.disperse_regions);
+    if (bears.active)
+      out << ",\"active\":" << *bears.active + 1;
+    out << '}';
+  }
+}
+
 void write_results(std::ostream &out, std::span<const LogEntry> events,
                    const BoardMap &map) {
   out << ",\"results\":[";
@@ -98,7 +312,7 @@ void write_results(std::ostream &out, std::span<const LogEntry> events,
     out << ",\"changes\":[";
     bool first_change = true;
     for (const auto &event : group) {
-      std::string_view kind;
+      std::string_view kind, label;
       switch (event.kind) {
       case EventKind::moved:
       case EventKind::worm_moved:
@@ -113,6 +327,58 @@ void write_results(std::ostream &out, std::span<const LogEntry> events,
       case EventKind::landmark_placed:
       case EventKind::landmark_used:
         kind = "place";
+        break;
+      case EventKind::aws_connected:
+        kind = "place";
+        label = "Gateway opened";
+        break;
+      case EventKind::aws_cloud_departure:
+        kind = "place";
+        label = "Cloud redeployment";
+        break;
+      case EventKind::att_exchange_opened:
+        kind = "place";
+        label = "Exchange opened";
+        break;
+      case EventKind::botnet_planted:
+        kind = "place";
+        label = "Payload planted";
+        break;
+      case EventKind::botnet_flipped:
+        kind = "place";
+        label = "Payload activated";
+        break;
+      case EventKind::swarm_overload:
+        kind = "place";
+        label = "Overload placed";
+        break;
+      case EventKind::scale_deployed:
+        kind = "place";
+        label = "Labeling Center deployed";
+        break;
+      case EventKind::scale_extracted:
+        kind = "place";
+        label = "Sample extracted";
+        break;
+      case EventKind::orbit_station:
+        kind = "place";
+        label = "Station updated";
+        break;
+      case EventKind::orbit_deployed:
+        kind = "place";
+        label = "Deployment complete";
+        break;
+      case EventKind::crowd_endpoint:
+        kind = "place";
+        label = "Endpoint updated";
+        break;
+      case EventKind::bears_persistence:
+        kind = "place";
+        label = "Persistence established";
+        break;
+      case EventKind::bears_capture:
+        kind = "place";
+        label = "Asset captured";
         break;
       case EventKind::battle_started:
         kind = "battle";
@@ -138,6 +404,8 @@ void write_results(std::ostream &out, std::span<const LogEntry> events,
       }
       json_text(out << (first_change ? "" : ",") << "{\"kind\":", kind);
       first_change = false;
+      if (!label.empty())
+        json_text(out << ",\"label\":", label);
       if (event.actor)
         out << ",\"seat\":" << number(*event.actor);
       if (event.move) {
@@ -211,6 +479,54 @@ void write_board(std::ostream &out, const PlayerView &view) {
       } else {
         out << "null";
       }
+    }
+    out << "],\"tokens\":[";
+    bool first_token = true;
+    const auto token = [&](std::string_view name, Faction faction) {
+      json_text(out << (first_token ? "" : ",") << "{\"name\":", name);
+      json_text(out << ",\"faction\":", faction_name(faction)) << '}';
+      first_token = false;
+    };
+    if (view.aws && view.aws->gateways[index])
+      token("Gateway", Faction::aws);
+    if (view.att && view.att->exchanges[index])
+      token("Exchange", Faction::att);
+    if (view.botnet && view.botnet->payloads[index]) {
+      const auto &payload = *view.botnet->payloads[index];
+      token(
+          payload.payload
+              ? botnet_payload_names[static_cast<std::size_t>(*payload.payload)]
+              : "Face-down Payload",
+          Faction::botnet);
+    }
+    if (view.swarm) {
+      if (view.swarm->orchestrator == node.id)
+        token("Orchestrator", Faction::swarm);
+      if (view.swarm->overloads[index])
+        token("Overload", Faction::swarm);
+    }
+    if (view.scale)
+      for (const auto &sample : view.scale->samples)
+        if (sample.location == CampusLocation{node.id})
+          token(scale_sample_types[static_cast<std::size_t>(sample.type)],
+                Faction::scale);
+    const auto station = map.stations[index];
+    if (station != GroundStation::none)
+      token(station == GroundStation::starlink ? "StarLink" : "StarShield",
+            Faction::spacex);
+    if (view.crowdstrike &&
+        view.crowdstrike->endpoints[index] != EndpointMode::none)
+      token(view.crowdstrike->endpoints[index] == EndpointMode::detection
+                ? "Detection Endpoint"
+                : "Prevention Endpoint",
+            Faction::crowdstrike);
+    if (view.bears) {
+      if (view.bears->persistence[index])
+        token("Persistence", Faction::bears);
+      for (const auto &cell : view.bears->cells)
+        if (cell.site == CampusLocation{node.id})
+          token(cell_profiles[static_cast<std::size_t>(cell.profile)].name,
+                Faction::bears);
     }
     out << "],\"landmarks\":[";
     bool landmark = false;
@@ -646,12 +962,34 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
       write_cards(out, interrupts);
     }
   }
-  const auto response_at = [&](NodeId site, Seat seat, std::string_view step) {
-    json_text(out << ",\"response\":{\"node\":", view.map.node(site).name)
-        << ",\"responder\":" << number(seat);
+  const auto response_at = [&](std::optional<NodeId> site, Seat seat,
+                               std::string_view step) {
+    out << ",\"response\":{\"responder\":" << number(seat);
+    if (site)
+      json_text(out << ",\"node\":", view.map.node(*site).name);
     json_text(out << ",\"step\":", step) << '}';
   };
-  if (view.battle)
+  if (view.bears && view.bears->choosing_battle_ability)
+    response_at({}, *view.standard->seat_for(Faction::bears), "Cell ability");
+  else if (view.bears && view.bears->disperse_responder)
+    response_at({}, *view.bears->disperse_responder, "Disperse");
+  else if (view.bears && !view.bears->capture_regions.empty())
+    response_at({}, *view.standard->seat_for(Faction::bears), "Capture");
+  else if (view.bears && view.bears->release)
+    response_at({}, *view.bears->release, "Asset recovery");
+  else if (view.crowdstrike && view.crowdstrike->exception)
+    response_at(view.crowdstrike->exception,
+                *view.standard->seat_for(Faction::crowdstrike), "Exception");
+  else if (view.defense_support)
+    response_at(view.defense_support->node, view.defense_support->defender,
+                "Choose defense losses");
+  else if (view.scale && view.scale->bounty_responder)
+    response_at({}, *view.scale->bounty_responder, "Bounty");
+  else if (view.swarm_fault_responder)
+    response_at({}, *view.swarm_fault_responder, "Fault Tolerance");
+  else if (view.aws && !view.aws->outage.empty())
+    response_at({}, *view.standard->seat_for(Faction::aws), "Service outage");
+  else if (view.battle)
     response_at(view.battle->node, view.battle->responder(),
                 view.battle->window == BattleWindow::defender_interrupt
                     ? "Interrupt"
@@ -853,6 +1191,14 @@ EMSCRIPTEN_KEEPALIVE const char *sudo_match_view_v1(unsigned seat) {
   write_cards(out, view.available_monopolies);
   write_results(out, events, view.map);
   write_board(out, view);
+  write_expansions(out, view);
+  if (view.downlink_card)
+    out << ",\"downlinkCard\":" << *view.downlink_card;
+  if (!view.onboard_suits.empty()) {
+    out << ",\"onboardSuits\":";
+    json_list(out, view.onboard_suits,
+              [&](auto suit) { json_text(out, suit); });
+  }
   write_placement(out, view);
   const auto commands = available_commands(view);
   if (commands.find("march FROM") != std::string::npos ||

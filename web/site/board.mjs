@@ -5,7 +5,9 @@ import { landscapes } from "./positions.mjs";
 import { rules, suitBadge, suitClass, suitIcons } from "./rules.mjs";
 
 import {
+  extraTokenIcons,
   factionClass,
+  factionTone,
   factionIcon,
   serviceIcons,
   tokenIcons,
@@ -46,10 +48,18 @@ const factionTerms = {
   ],
   Worm: ["Worm", "Worm pawn", "Thief", "Recycler", "Ranger", "Hideout"],
   Virus: ["Virus", "Infected Host", "Infected Hosts"],
+  AWS: ["AWS", "Gateway", "Data Center", "Billing Center"],
+  "AT&T": ["AT&T", "Exchange"],
+  Botnet: ["Botnet", "Payload", "DDoS", "Lockout", "Blackmail", "Phishing"],
+  "AI Swarm": ["AI Swarm", "Orchestrator", "Overload"],
+  "Scale AI": ["Scale AI", "Labeling Center"],
+  SpaceX: ["SpaceX", "StarLink", "StarShield", "Constellation"],
+  CrowdStrike: ["CrowdStrike", "Detection Endpoint", "Prevention Endpoint"],
+  "Dancing Bears": ["Dancing Bears", "Persistence"],
 };
 const factionForTerm = new Map(
   Object.entries(factionTerms).flatMap(([faction, terms]) =>
-    terms.map((term) => [term.toLowerCase(), faction.toLowerCase()]),
+    terms.map((term) => [term.toLowerCase(), factionTone(faction)]),
   ),
 );
 const factionPattern = new RegExp(
@@ -86,9 +96,10 @@ export function decorateMatchText(root, players) {
         offset = match.index + match[0].length;
         continue;
       }
+      const seatFaction = players[Number(word.at(-1)) - 1]?.faction;
       const faction =
         factionForTerm.get(word) ??
-        players[Number(word.at(-1)) - 1]?.faction.toLowerCase();
+        (seatFaction ? factionTone(seatFaction) : null);
       if (!faction || faction === "unassigned") continue;
       parts.push(
         node.data.slice(offset, match.index),
@@ -263,6 +274,20 @@ function clearing(view, node, selected, option, state, pending, pick, coords) {
       return count ? [{ glyph, name, faction, count }] : [];
     },
   );
+  for (const { name, faction } of node.tokens ?? []) {
+    const color = factionTone(faction);
+    const existing = tokens.find(
+      (token) => token.name === name && token.faction === color,
+    );
+    if (existing) ++existing.count;
+    else
+      tokens.push({
+        name,
+        faction: color,
+        count: 1,
+        glyph: extraTokenIcons[name] ?? factionIcon(1, faction).glyph,
+      });
+  }
   const tokenLabel = ({ count, name }) =>
     `${count} ${name}${count === 1 ? "" : "s"}`;
   const control = h(
@@ -575,6 +600,13 @@ function clearingInspector(view, node) {
     view.players.some((player) => player.pawn === node.id)
       ? h("p", {}, "Worm pawn · Can travel off-grid, scan, and battle.")
       : null,
+    ...(node.tokens ?? []).map(({ name, faction }) =>
+      h(
+        "p",
+        { class: "faction-" + factionTone(faction) },
+        (extraTokenIcons[name] ?? "◇") + " " + name,
+      ),
+    ),
     h("h3", {}, "Service slots"),
     h(
       "ul",

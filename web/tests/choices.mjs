@@ -316,3 +316,57 @@ for (const count of [3, 4]) {
 console.log(
   "Network Hub targeting and waiting seats passed with three and four players.",
 );
+
+const factionTurns = {
+  aws: ["aws-recruit", "aws-connect", "aws-enable"],
+  att: ["att"],
+  botnet: ["botnet"],
+  swarm: ["swarm"],
+  scale: ["scale"],
+  spacex: ["spacex"],
+  crowdstrike: ["crowd"],
+  bears: ["bears"],
+};
+for (const [faction, commands] of Object.entries(factionTurns)) {
+  const seats = faction === "bears" ? 3 : 2;
+  const roster = seats === 3 ? faction + " microsoft ibm" : faction + " microsoft";
+  assert.deepEqual(call("create", 42, "campus", "base", seats, "standard", roster, 0, 0), {});
+  const key = faction === "crowdstrike" ? "crowdstrike" : faction;
+  while (call("view", 1).placementSeat) {
+    const seat = call("view", 1).placementSeat;
+    chooseSetup(seat, "setup-" + roster.split(" ")[seat - 1]);
+  }
+  const phases = new Set();
+  const steps = new Set();
+  const used = new Set();
+  const performed = [];
+  for (let i = 0; i < 180 && !(phases.size === 3 && call("view", 1).active !== 1); i++) {
+    let view = call("view", 1);
+    assert(view[key], "Missing expansion view for " + faction);
+    const seat = view.response?.responder ?? view.active;
+    view = call("view", seat);
+    if (seat === 1) phases.add(view.phase);
+    const names = actionNames(view);
+    const ranked = seat === 1 ? [...commands, "end"] : ["end"];
+    const ordered = [...new Set([...ranked, ...names])].filter((name) => names.includes(name));
+    const state = [view.turn, view.phase, view[key]?.step, view.commands].join("/");
+    const available = ordered.find((name) =>
+      (name === "end" || !used.has(state + "/" + name) || !query(seat, "end").complete) &&
+      (query(seat, name).complete || query(seat, name).options.length));
+    assert(available, JSON.stringify({ faction, performed, seat, commands: view.commands, names }));
+    used.add(state + "/" + available);
+    if (seat === 1 && commands.includes(available)) steps.add(view.phase);
+    const choice = [];
+    while (!query(seat, available, choice).complete) {
+      const next = query(seat, available, choice).options[0];
+      assert(next);
+      choice.push(next.value);
+    }
+    performed.push([seat, available, ...choice]);
+    assert.deepEqual(call("action", seat, view.revision, actionText(available, choice)), {});
+  }
+  assert.deepEqual([...phases], ["Init", "Run", "Sync"], JSON.stringify({ faction, performed }));
+  assert(steps.size > 0, JSON.stringify({ faction, performed }));
+  assert.notEqual(call("view", 1).active, 1, JSON.stringify({ faction, performed }));
+  console.log("Full guided turn passed for " + faction + ".");
+}

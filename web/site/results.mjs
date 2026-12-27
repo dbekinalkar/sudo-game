@@ -217,7 +217,7 @@ export function animateResult(
       };
       marker(
         change.kind + "-marker",
-        message[change.kind],
+        change.label ?? message[change.kind],
         (site && center(clearing(root, site))) ?? area,
         null,
         1350,

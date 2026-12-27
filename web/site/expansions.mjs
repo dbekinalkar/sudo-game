@@ -1,0 +1,394 @@
+import { element as h, panel } from "./ui.mjs";
+import { factionClass, moduleIcons } from "./assets/icons.mjs";
+import { info } from "./turn.mjs";
+
+const moduleLabel = (name) => (moduleIcons[name] ?? "◇") + " " + name;
+const list = (rows) =>
+  h(
+    "ul",
+    { class: "compact-list" },
+    rows.map((row) => h("li", {}, row)),
+  );
+const cards = (items, empty) =>
+  items.length
+    ? list(items.map(({ name, suit }) => name + " · " + suit))
+    : h("p", {}, empty);
+const rack = (name, modules) =>
+  h(
+    "div",
+    {},
+    h("strong", {}, name),
+    h("p", {}, modules.length ? modules.map(moduleLabel).join(" / ") : "Empty"),
+  );
+
+export const expansionHelp = {
+  AWS: "Recruit in the Private Cloud, move through Gateways, and use cards to enable managed services.",
+  "AT&T":
+    "Commit a Credit to act with its owner's processes. Spend Credits and Exchanges to compile or sell.",
+  Botnet:
+    "Compile from ready Payloads, then flip or recruit through them. Their locations are public. Face-down types stay private.",
+  "AI Swarm":
+    "Cascade removes enemy infrastructure at Overloads. Choose an Objective, then use Command and Capacity modules to advance.",
+  "Scale AI":
+    "Deploy Labeling Centers and execute Workflow tasks in column order. Curate samples into Training Sets.",
+  SpaceX:
+    "StarLink adds Orbital to a clearing. StarShield replaces the printed suit. Orbital discards enter the Constellation.",
+  CrowdStrike:
+    "Install Detection Endpoints and flip ruled Endpoints to Prevention. Audit enemy infrastructure at Prevention Endpoints.",
+  "Dancing Bears":
+    "Ready one Cell at a time. Spend Arsenal modules for Operations. Reset after all three Cells retire.",
+  "Buy AT&T service":
+    "Data buys a public card. Transit lets you use a backbone. Lease lets you act with AT&T processes.",
+  "Managed service":
+    "Enabled AWS services offer additional actions. Revealing cards enables services and releases the next Quota.",
+  "Service outage":
+    "Choose a managed service to lose after an enemy removes an AWS center.",
+  "Choose defense losses":
+    "Choose how many hits are absorbed by CrowdStrike and Orbital support.",
+  Bounty: "Return the removed Data Sample to an off-grid region.",
+  "Fault Tolerance":
+    "Choose which adjacent Overloads to remove to recruit before battle.",
+  "Cell ability":
+    "Choose whether the active Cell uses its ability in this battle.",
+  Probe:
+    "Spend a matching card to check the type of a face-down Payload. The result is private to the probing player.",
+  "Open access":
+    "Flip a StarShield to StarLink. You may owe a card to the player who rules the station.",
+};
+
+export function expansionPanel(view, player) {
+  const { faction, seat } = player;
+  const { aws, att, botnet, swarm, scale, spacex, crowdstrike, bears } = view;
+  const boardTokens = (owner, prefix) =>
+    view.nodes.flatMap((node) =>
+      (node.tokens ?? [])
+        .filter(
+          (token) =>
+            token.faction === owner && (!prefix || token.name.includes(prefix)),
+        )
+        .map((token) => node.id + " · " + token.name),
+    );
+  const count = (value, name) =>
+    h("li", {}, h("strong", {}, value), " " + name);
+  const counts = (...items) =>
+    h(
+      "ul",
+      { class: "public-counts" },
+      items.map(([value, name]) => count(value, name)),
+    );
+  const section = (title, ...rows) => panel(title, ...rows);
+  switch (faction) {
+    case "AWS":
+      if (!aws) break;
+      return section(
+        "Private Cloud",
+        counts(
+          [aws.cloud, "processes in cloud"],
+          [aws.quotas.join(" / "), "remaining tier quotas"],
+        ),
+        h(
+          "h3",
+          {},
+          "Managed services",
+          info("Managed service", expansionHelp["Managed service"]),
+        ),
+        list(
+          aws.catalog.map((service) =>
+            h(
+              "span",
+              {},
+              h("strong", {}, service.name),
+              ` · Tier ${service.tier} · ${service.used ? "Used" : service.enabled ? "Ready" : "Reveal " + service.reveals}`,
+              aws.outage.includes(service.id) ? " · At risk of outage" : "",
+            ),
+          ),
+        ),
+        aws.revealed.length
+          ? h("div", {}, h("h3", {}, "Revealed cards"), cards(aws.revealed, ""))
+          : null,
+      );
+    case "AT&T":
+      if (!att) break;
+      return section(
+        "Carrier accounts",
+        list(
+          ["Data", "Transit", "Lease"].map(
+            (name, i) => name + " · Cost " + att.prices[i],
+          ),
+        ),
+        h(
+          "table",
+          {},
+          h(
+            "thead",
+            {},
+            h(
+              "tr",
+              {},
+              ["Faction", "Balance", "Committed", "Payments"].map((name) =>
+                h("th", { scope: "col" }, name),
+              ),
+            ),
+          ),
+          h(
+            "tbody",
+            {},
+            view.players.map((owner, i) =>
+              h(
+                "tr",
+                {},
+                h(
+                  "th",
+                  { scope: "row", class: factionClass(owner) },
+                  owner.faction,
+                ),
+                ...[att.balance, att.committed, att.payments].map((values) =>
+                  h("td", {}, values[i]),
+                ),
+              ),
+            ),
+          ),
+        ),
+        counts(
+          ...att.exchangeSupply.map((amount, i) => [
+            amount,
+            ["Compute Exchanges", "Storage Exchanges", "Network Exchanges"][i] +
+              " left",
+          ]),
+        ),
+        h("h3", {}, "Public Data cards"),
+        cards(att.hand, "No public cards available."),
+      );
+    case "Botnet":
+      if (!botnet) break;
+      return section(
+        "Payloads",
+        counts([botnet.supply, "Payloads in reserve"]),
+        list(boardTokens("Botnet")),
+        botnet.ownSupply
+          ? counts(
+              ...botnet.ownSupply.map((amount, i) => [
+                amount,
+                ["DDoS", "Lockout", "Blackmail", "Phishing"][i],
+              ]),
+            )
+          : null,
+      );
+    case "AI Swarm":
+      if (!swarm) break;
+      return section(
+        "Objective and Model Rack",
+        h("p", {}, h("strong", {}, swarm.objective)),
+        rack("Command", swarm.command),
+        rack("Capacity", swarm.capacity),
+        swarm.pending.length
+          ? rack("Awaiting a rack choice", swarm.pending)
+          : null,
+        swarm.roll ? h("p", {}, "Overload roll · " + swarm.roll) : null,
+        swarm.growth.length
+          ? h("p", {}, "Growth clearings · " + swarm.growth.join(", "))
+          : null,
+        swarm.loot
+          ? h(
+              "p",
+              {},
+              "Loot available from " + view.players[swarm.loot - 1].faction,
+            )
+          : null,
+      );
+    case "Scale AI":
+      if (!scale) break;
+      return section(
+        "Workflow and Training Sets",
+        h(
+          "div",
+          { class: "expansion-columns" },
+          scale.workflow.map((column, index) =>
+            h(
+              "section",
+              {},
+              h(
+                "h3",
+                {},
+                ["Move", "Battle then Extract", "Move or Curate"][index],
+              ),
+              list(
+                column.map((task) => task.name + (task.used ? " · Used" : "")),
+              ),
+            ),
+          ),
+        ),
+        counts(
+          ...scale.training.map((value, i) => [
+            value,
+            ["Text", "Image", "Audio"][i] + " training samples",
+          ]),
+        ),
+        h("h3", {}, "Labeling Centers"),
+        list(
+          scale.centers.map(
+            (center) =>
+              center.type +
+              " · " +
+              (center.site ?? "In reserve") +
+              (center.reverse ? " · Reverse" : ""),
+          ),
+        ),
+        h("h3", {}, "Data Samples"),
+        list(
+          scale.samples
+            .filter((sample) => sample.site)
+            .map(
+              (sample) =>
+                sample.type +
+                " · " +
+                sample.site +
+                (sample.value == null ? "" : " · Value " + sample.value),
+            ),
+        ),
+      );
+    case "SpaceX":
+      if (!spacex) break;
+      return section(
+        "Ground stations and Constellation",
+        list(boardTokens("SpaceX")),
+        spacex.deployment
+          ? h("p", {}, "Deploying at " + spacex.deployment)
+          : null,
+        h("h3", {}, "Constellation"),
+        cards(spacex.constellation, "No Orbital cards have been discarded."),
+        h(
+          "p",
+          {},
+          spacex.drawConstellation
+            ? "Your next draw prefers the Constellation."
+            : "Your draws use the regular Deck.",
+        ),
+      );
+    case "CrowdStrike":
+      if (!crowdstrike) break;
+      return section(
+        "Endpoints and Reserves",
+        counts(
+          [crowdstrike.reserves, "processes in Reserves"],
+          [boardTokens("CrowdStrike", "Endpoint").length, "Endpoints placed"],
+        ),
+        list(boardTokens("CrowdStrike", "Endpoint")),
+        h("h3", {}, "Cards in Review"),
+        cards(crowdstrike.review, "No cards awaiting Review."),
+      );
+    case "Dancing Bears":
+      if (!bears) break;
+      return section(
+        "Cells, Arsenal, and Assets",
+        list(
+          bears.cells.map((cell, index) =>
+            h(
+              "span",
+              {},
+              h("strong", {}, cell.name),
+              " · " + (cell.site ?? "Off the map"),
+              index + 1 === bears.active
+                ? " · Active"
+                : cell.ready
+                  ? " · Ready"
+                  : " · Retired",
+              info(cell.name, cell.ability),
+            ),
+          ),
+        ),
+        list(
+          bears.arsenal.map(
+            (module) =>
+              moduleLabel(module.name) +
+              (module.ready ? " · Ready" : " · Exhausted"),
+          ),
+        ),
+        counts(
+          [bears.assets.length, "Assets"],
+          [boardTokens("Dancing Bears", "Persistence").length, "Persistence"],
+        ),
+        list(
+          bears.assets.map(
+            (asset) =>
+              view.players[asset.owner - 1].faction + " · " + asset.region,
+          ),
+        ),
+        list(
+          bears.operators.flatMap((operators, i) =>
+            operators
+              ? [view.regions[i].id + " · " + operators + " Operators"]
+              : [],
+          ),
+        ),
+      );
+  }
+  return null;
+}
+
+const plans = {
+  AWS: [
+    "Recruit in the Private Cloud",
+    "Use the Console, Managed Services, then Enable",
+    "Compile or draw",
+  ],
+  "AT&T": [
+    "Open the carrier turn",
+    "Commit Credits, open Exchanges, and compile or sell",
+    "Set prices and receive revenue",
+  ],
+  Botnet: [
+    "Compile, flip a Payload, then recruit",
+    "Plant and swap Payloads, move, or battle",
+    "Choose Overtime or draw",
+  ],
+  "AI Swarm": [
+    "Resolve Cascade, place Overload, then select an Objective",
+    "Compile, use Command, then Advance",
+    "Place Overload and score",
+  ],
+  "Scale AI": [
+    "Deploy, Pack, then Recruit",
+    "Compile, then resolve Move, Extract, and Curate",
+    "Schedule and shift Workflow tasks",
+  ],
+  SpaceX: [
+    "Compile, then Reinforce or Reconnect",
+    "Deploy or Escalate",
+    "Retaliate, Uplink, then draw",
+  ],
+  CrowdStrike: [
+    "Move, recruit, battle, or install",
+    "Complete Stand Down",
+    "Review, Compile or Draw, Secure, then Audit",
+  ],
+  "Dancing Bears": [
+    "Ready a Cell",
+    "Move, battle, Acquire, and take Operations",
+    "Recruit, resolve Reset, then draw",
+  ],
+};
+
+export function expansionTurnSheet(view) {
+  const player = view.players[view.active - 1];
+  const plan = plans[player.faction];
+  if (!plan) return null;
+  return panel(
+    player.faction + " turn sheet",
+    h("p", {}, expansionHelp[player.faction]),
+    h(
+      "ol",
+      { class: "compact-list" },
+      plan.map((text, index) => {
+        const phase = ["Init", "Run", "Sync"][index];
+        return h(
+          "li",
+          { "aria-current": view.phase === phase ? "step" : null },
+          h("strong", {}, phase),
+          " · " + text,
+        );
+      }),
+    ),
+    expansionPanel(view, player),
+  );
+}

@@ -2420,7 +2420,9 @@ static std::string execute_request(MatchSession &match, Seat viewer,
     if (!home || !post || fields >> extra)
       return "Usage: setup-crowdstrike HOME POST\n";
     status = submit(SetupCommand{CrowdStrikeSetup{*home, *post}});
-  } else if (input.starts_with("exception ")) {
+  } else if (input.starts_with("exception ") &&
+             map.find_node(input.substr(10)) &&
+             !match.view_for(viewer).battle) {
     const auto site = map.find_node(input.substr(10));
     if (!site)
       return "Usage: exception NODE\n";

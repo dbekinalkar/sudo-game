@@ -33,10 +33,9 @@ body:not(:has(.match-app)) {
   font-weight: 500;
   text-decoration: none;
 }
-.masthead .wordmark {
-  font:
-    600 1.25rem/1 ui-monospace,
-    monospace;
+.wordmark img {
+  display: block;
+  filter: invert(1);
 }
 .site-nav,
 .site-tools {
@@ -118,8 +117,98 @@ body:not(:has(.match-app)) {
   background: var(--desk-panel);
   box-shadow: 0 8px 20px #0004;
 }
+.account-notice {
+  position: relative;
+  margin: 0;
+}
+.account-notice .notice-trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 6px;
+  list-style: none;
+}
+.notice-trigger::-webkit-details-marker {
+  display: none;
+}
+.site-tools .notice-trigger::after {
+  content: none;
+}
+.notice-badge {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding-inline: 3px;
+  text-align: center;
+  font:
+    600 10px/14px ui-monospace,
+    monospace;
+  border: 1px solid var(--desk-panel);
+  border-radius: 8px;
+  color: #171a19;
+  background: var(--desk-accent);
+}
+.account-notice[open] .notice-trigger,
+.notice-trigger:hover {
+  background: var(--desk-raised);
+}
+.notice-options h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.notice-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 12px;
+}
+.notice-count {
+  color: var(--desk-secondary);
+  font-size: 0.75rem;
+}
+.notice-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(20rem, 45dvh);
+  overflow: auto;
+}
+.notice-list li + li {
+  margin-block-start: 12px;
+  padding-block-start: 12px;
+  border-top: 1px solid var(--desk-line);
+}
 .notice-options p {
-  margin: 0 0 12px;
+  margin: 0;
+}
+.notice-options button {
+  margin-top: 12px;
+}
+.notice-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--desk-secondary);
+}
+.notice-sleep {
+  font:
+    0.75rem ui-monospace,
+    monospace;
+}
+.feedback-tools .account-notice {
+  margin-inline-start: auto;
+}
+.notice-trigger:focus-visible {
+  outline: 2px solid var(--desk-accent);
+  outline-offset: 2px;
 }
 .room-count,
 .hero-meta {
@@ -129,23 +218,6 @@ body:not(:has(.match-app)) {
 .discord-profile bdi {
   overflow-wrap: anywhere;
 }
-body:has(.match-app) .masthead:has(.account-notice) {
-  display: block;
-  position: fixed;
-  inset: 8px 12px auto auto;
-  z-index: 25;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: var(--desk-panel);
-}
-body:has(.match-app)
-  .masthead:has(.account-notice)
-  :is(.wordmark, .site-nav, #identity, .account-menu) {
-  display: none;
-}
-
 body:not(:has(.match-app)) :is(main, #status) {
   max-width: 76rem;
   box-sizing: content-box;

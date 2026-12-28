@@ -20,6 +20,135 @@ const outcomes = new Map([
   ["failed", "Discord authorization failed. Please try again."],
 ]);
 
+function createNotifications() {
+  const key = "sudo:account-notifications";
+  const url = new URL(location.href);
+  const outcome = outcomes.get(url.searchParams.get("discord"));
+  if (url.searchParams.has("discord")) {
+    url.searchParams.delete("discord");
+    history.replaceState(history.state, "", url);
+  }
+
+  let pending = [];
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key));
+    if (Array.isArray(saved))
+      pending = saved.filter((entry) => typeof entry === "string");
+  } catch {
+    // Keep notifications for the current screen when storage is unavailable.
+  }
+  function save() {
+    try {
+      if (pending.length) sessionStorage.setItem(key, JSON.stringify(pending));
+      else sessionStorage.removeItem(key);
+    } catch {
+      // Storage restrictions do not block the notification controls.
+    }
+  }
+  if (outcome) {
+    pending.unshift(outcome);
+    save();
+  }
+
+  const drawers = [];
+  function drawer() {
+    const badge = h("span", { class: "notice-badge", "aria-hidden": "true" });
+    const trigger = h(
+      "summary",
+      { class: "notice-trigger" },
+      h("img", {
+        src: "/assets/icons/ui/bell.svg",
+        alt: "",
+        width: 20,
+        height: 20,
+      }),
+      badge,
+    );
+    const content = h("div", { class: "notice-content" });
+    const count = h("span", { class: "notice-count" });
+    const details = h(
+      "details",
+      { class: "account-notice", open: Boolean(outcome) },
+      trigger,
+      h(
+        "div",
+        { class: "notice-options" },
+        h(
+          "div",
+          { class: "notice-heading" },
+          h("h2", {}, "Notifications"),
+          count,
+        ),
+        content,
+      ),
+    );
+    details.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !details.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      details.open = false;
+      trigger.focus();
+    });
+    drawers.push({ content, trigger, badge, count });
+    return details;
+  }
+
+  function render() {
+    for (const { content, trigger, badge, count } of drawers) {
+      trigger.setAttribute(
+        "aria-label",
+        `Notifications, ${pending.length} pending`,
+      );
+      badge.hidden = pending.length === 0;
+      badge.textContent = pending.length > 99 ? "99+" : String(pending.length);
+      count.textContent = `${pending.length} pending`;
+      content.replaceChildren(
+        pending.length
+          ? h(
+              "ul",
+              { class: "notice-list" },
+              pending.map((text, index) =>
+                h(
+                  "li",
+                  {},
+                  h("p", { role: "status" }, text),
+                  button(
+                    "Dismiss",
+                    () => {
+                      pending.splice(index, 1);
+                      save();
+                      render();
+                      const remaining = content.querySelectorAll("button");
+                      (
+                        remaining[Math.min(index, remaining.length - 1)] ??
+                        trigger
+                      ).focus();
+                    },
+                    { class: "quiet-button" },
+                  ),
+                ),
+              ),
+            )
+          : h(
+              "p",
+              { class: "notice-empty" },
+              h(
+                "span",
+                { class: "notice-sleep", "aria-hidden": "true" },
+                "Zzz",
+              ),
+              "No notifications",
+            ),
+      );
+    }
+  }
+
+  const headerNotice = drawer();
+  const matchNotice = drawer();
+  render();
+  return { headerNotice, matchNotice };
+}
+
 export function createAccountControls(room, message, checkSession = true) {
   const page = location.pathname.replace(/\/$/, "");
   const returnTo = room
@@ -30,35 +159,18 @@ export function createAccountControls(room, message, checkSession = true) {
   const menu = h("details", { class: "account-menu", hidden: true });
   const matchMenu = h("details", { class: "account-menu", hidden: true });
   const tools = document.querySelector(".site-tools");
-  tools.append(menu);
-  const url = new URL(location.href);
-  if (url.searchParams.has("discord")) {
-    const text = outcomes.get(url.searchParams.get("discord"));
-    url.searchParams.delete("discord");
-    history.replaceState(history.state, "", url);
-    if (text) {
-      const notice = h("details", { class: "account-notice", open: true });
-      notice.append(
-        h("summary", {}, "Notification"),
-        h(
-          "div",
-          { class: "notice-options" },
-          h("p", { role: "status" }, text),
-          button(
-            "Dismiss",
-            () => {
-              notice.remove();
-              (
-                document.querySelector(".match-app [aria-selected=true]") ??
-                menu.querySelector("summary")
-              )?.focus();
-            },
-            { class: "quiet-button" },
-          ),
-        ),
-      );
-      tools.prepend(notice);
-    }
+  const { headerNotice, matchNotice } = createNotifications();
+  tools.append(menu, headerNotice);
+  for (const [account, notifications] of [
+    [menu, headerNotice],
+    [matchMenu, matchNotice],
+  ]) {
+    account.addEventListener("toggle", () => {
+      if (account.open) notifications.open = false;
+    });
+    notifications.addEventListener("toggle", () => {
+      if (notifications.open) account.open = false;
+    });
   }
 
   async function request(path = "", data) {
@@ -166,6 +278,7 @@ export function createAccountControls(room, message, checkSession = true) {
     });
   return {
     matchMenu,
+    matchNotice,
     ready,
     signIn: () => control("Sign in with Discord", () => authorize()),
     signOut: () => control("Sign out", signOut),

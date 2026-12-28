@@ -184,6 +184,21 @@ try {
     if (response.status() >= 500) console.error(await response.text());
   });
   await page.goto(origin);
+  await page
+    .getByRole("img", { name: "SUDO" })
+    .evaluate((logo) => logo.decode());
+  const headerBell = page.locator(".site-tools .notice-trigger");
+  assert.equal(
+    await headerBell.getAttribute("aria-label"),
+    "Notifications, 0 pending",
+  );
+  await headerBell.click();
+  await page.getByText("No notifications", { exact: false }).waitFor();
+  await headerBell.press("Escape");
+  assert.equal(
+    await page.locator(".site-tools .account-notice[open]").count(),
+    0,
+  );
   await page.getByRole("button", { name: "Create room" }).click();
   await page
     .waitForURL("**/rooms/*", { timeout: 5000 })
@@ -355,6 +370,15 @@ try {
     .filter({ hasText: "Discord profile refreshed." })
     .waitFor();
   assert.equal(
+    await firstDesk.locator(".notice-badge:visible").textContent(),
+    "2",
+  );
+  await firstDesk.getByRole("button", { name: "Dismiss" }).first().click();
+  assert.equal(
+    await firstDesk.locator(".notice-badge:visible").textContent(),
+    "1",
+  );
+  assert.equal(
     (await (await api(firstTime, "/api/v1/auth")).json()).discordAvatar,
     `https://cdn.discordapp.com/embed/avatars/${(BigInt(unknownId) >> 22n) % 6n}.png`,
   );
@@ -384,7 +408,20 @@ try {
     .filter({ hasText: "Discord linked. Your seat stays yours." })
     .waitFor();
   await page.getByRole("button", { name: "Dismiss" }).click();
-  assert.equal(await page.locator(".account-notice").count(), 0);
+  const matchBell = page.locator(".match-nav .notice-trigger");
+  assert.equal(
+    await matchBell.getAttribute("aria-label"),
+    "Notifications, 0 pending",
+  );
+  await page
+    .locator(".match-nav")
+    .getByText("No notifications", { exact: false })
+    .waitFor();
+  await matchBell.press("Escape");
+  assert.equal(
+    await page.locator(".match-nav .account-notice[open]").count(),
+    0,
+  );
   assert.deepEqual(await view(guest), privateView);
   const namedSeats = (await (await api(guest, `${roomApi}/lobby`)).json())
     .seats;

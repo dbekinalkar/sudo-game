@@ -660,7 +660,12 @@ function outcome(view) {
   );
 }
 
-export function createMatchScreen(root, submit, requestChoices, accountMenu) {
+export function createMatchScreen(
+  root,
+  submit,
+  requestChoices,
+  { matchMenu, matchNotice },
+) {
   root.classList.add("match-app");
   const live = h("p", {
     class: "screen-reader",
@@ -789,6 +794,7 @@ export function createMatchScreen(root, submit, requestChoices, accountMenu) {
           ),
         ),
       ),
+      matchNotice,
     );
   let tab = "Board",
     mode = matchMedia("(max-width: 760px)").matches ? "list" : "graph",
@@ -1639,7 +1645,7 @@ export function createMatchScreen(root, submit, requestChoices, accountMenu) {
           section = panel(
             "Game reference",
             h("a", { href: "/" }, "Room home"),
-            accountMenu,
+            matchMenu,
             h(
               "p",
               {},
@@ -1769,7 +1775,9 @@ export function createMatchScreen(root, submit, requestChoices, accountMenu) {
     if (nextScroll)
       (nextScroll.querySelector(".decision-content") ?? nextScroll).scrollTop =
         actionTop;
-    if (restore) focus(restore);
+    if (matchNotice.contains(activeControl))
+      activeControl.focus({ preventScroll: true });
+    else if (restore) focus(restore);
     if (tab === "Board" && result) highlightResult(main, result);
     if (animateNext && !feedback.reduced()) {
       animateResult(main, effects, result, scoreChanges, changedPhase);

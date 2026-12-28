@@ -502,7 +502,7 @@ async function refresh() {
       const { data } = await request("/view");
       noteRevision(data.revision);
       if (!match) {
-        match = createMatchScreen(app, submit, matchChoices, account.matchMenu);
+        match = createMatchScreen(app, submit, matchChoices, account);
         identity.textContent = `Seat ${data.seat}`;
       }
       match.update(data, online);
@@ -517,7 +517,7 @@ async function refresh() {
       lobby = data;
       if (lobby.started && lobby.seat) {
         const { data: view } = await request("/view");
-        match = createMatchScreen(app, submit, matchChoices, account.matchMenu);
+        match = createMatchScreen(app, submit, matchChoices, account);
         noteRevision(view.revision);
         match.update(view);
       } else if (changed) {

@@ -8,7 +8,7 @@ import {
 } from "./ui.mjs";
 import { createMatchScreen } from "./match.mjs";
 import { createAccountControls } from "./account.mjs";
-import { requestApi } from "./api.mjs";
+import { activityClientId, requestApi } from "./api.mjs";
 import { renderDesk } from "./home.mjs";
 import {
   factionById,
@@ -436,16 +436,16 @@ function renderLobby() {
           disabled: !seats.every((entry) => entry.ready),
         })
       : null,
-    button("Copy invite", async () => {
+    button(activityClientId ? "Copy room code" : "Copy invite", async () => {
       try {
-        await navigator.clipboard.writeText(location.href);
-        message("Invite copied.");
+        await navigator.clipboard.writeText(activityClientId ? room : location.href);
+        message(activityClientId ? "Room code copied." : "Invite copied.");
       } catch {
-        message("Copy the invite from the address bar.");
+        message(activityClientId ? `Room code ${room}` : "Copy the invite from the address bar.");
       }
     }),
   );
-  if (seat) localStorage.setItem("sudo.lastRoom", room);
+  if (seat && !activityClientId) localStorage.setItem("sudo.lastRoom", room);
   const focused = document.activeElement;
   app.replaceChildren(
     ...[

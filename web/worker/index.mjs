@@ -1,5 +1,6 @@
 import { readPreview } from "../site/preview.mjs";
 import { loadEngine } from "./engine.mjs";
+import { activityConfiguration } from "./discord.mjs";
 import {
   accountRequest,
   authRoute,
@@ -111,9 +112,13 @@ export default {
     if (request.method !== method)
       return failure(`Use ${method}`, 405, { Allow: method });
 
-    if (!isDiscordCallback(url.pathname)) {
+    const activityRequest = request.headers.get("X-Sudo-Activity") === "1";
+    const activity = activityRequest ? activityConfiguration(env) : null;
+    if (activityRequest && !activity)
+      return failure("The Discord Activity is unavailable.", 404);
+    if (!isDiscordCallback(url.pathname) || activity) {
       const origin = request.headers.get("Origin");
-      if ((method === "POST" || origin) && origin !== url.origin)
+      if ((method === "POST" || origin) && origin !== (activity?.origin ?? url.origin))
         return failure("Origin mismatch.", 403);
       if (request.headers.get("Sec-Fetch-Site") === "cross-site")
         return failure("Cross-site API requests are blocked.", 403);
@@ -126,7 +131,9 @@ export default {
         "Retry-After": "60",
       });
 
-    const identity = auth ? null : await resolvePlayer(request, env);
+    const identity = auth ? null : await resolvePlayer(request, env, activity);
+    if (activity && !auth && !identity.subject)
+      return failure("Sign in through Discord to use the Activity.", 401);
     if (env.STAGING_DISCORD_ONLY === "true" && !auth) {
       if (!identity.subject)
         return failure("Sign in with Discord to use staging.", 401);
@@ -174,7 +181,7 @@ export default {
         return failure("Invalid request.", 400);
     }
 
-    if (auth) return accountRequest(request, env, url, body);
+    if (auth) return accountRequest(request, env, url, body, activity);
 
     const { player } = identity;
     if (list) {

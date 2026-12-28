@@ -1,14 +1,18 @@
-// Keep browser requests same-origin. A Discord Activity can route this same
-// API through its iframe's URL mapping without changing the game UI.
+export const activityClientId =
+  location.hostname.match(/^(\d{17,20})\.discordsays\.com$/)?.[1] ?? null;
+
 export async function requestApi(path, body) {
+  const headers = {};
+  if (activityClientId) headers["X-Sudo-Activity"] = "1";
+  if (body !== undefined) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {
     cache: "no-store",
     signal: AbortSignal.timeout(8000),
+    headers,
     ...(body === undefined
       ? {}
       : {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         }),
   });

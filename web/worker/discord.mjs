@@ -1,6 +1,43 @@
 const origin = "https://discord.com";
 export const discordProvider = "discord";
 
+export function activityConfiguration(env) {
+  if (
+    env.DISCORD_ACTIVITY_ENABLED !== "true" ||
+    !/^\d{17,20}$/.test(env.DISCORD_CLIENT_ID ?? "") ||
+    !env.DISCORD_CLIENT_SECRET ||
+    !env.DISCORD_ACTIVITY_BOT_TOKEN
+  )
+    return null;
+  return {
+    clientId: env.DISCORD_CLIENT_ID,
+    secret: env.DISCORD_CLIENT_SECRET,
+    botToken: env.DISCORD_ACTIVITY_BOT_TOKEN,
+    origin: `https://${env.DISCORD_CLIENT_ID}.discordsays.com`,
+  };
+}
+
+export async function activityIncludes(config, instance, userId) {
+  const url = new URL(
+    `/api/v10/applications/${config.clientId}/activity-instances/${instance}`,
+    origin,
+  );
+  const response = await fetch(url, {
+    headers: { Authorization: `Bot ${config.botToken}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(8000),
+  });
+  if (response.status === 404) return false;
+  if (!response.ok) throw new Error("Discord Activity lookup failed.");
+  const data = await response.json();
+  return (
+    data.application_id === config.clientId &&
+    data.instance_id === instance &&
+    Array.isArray(data.users) &&
+    data.users.includes(userId)
+  );
+}
+
 export function discordConfiguration(env, requestUrl, callbackPath) {
   if (
     !/^\d{17,20}$/.test(env.DISCORD_CLIENT_ID ?? "") ||
@@ -56,16 +93,13 @@ function defaultAvatar(id, discriminator) {
     : (BigInt(id) >> 22n) % 6n;
 }
 
-export function discordAvatarUrl({ id, avatar }) {
-  const cdn = "https://cdn.discordapp.com";
+export function discordAvatarUrl({ id, avatar }, cdn = "https://cdn.discordapp.com") {
   if (avatar && !avatar.startsWith("default:"))
     return `${cdn}/avatars/${id}/${avatar}.webp?size=64`;
   const index = avatar ? avatar.slice("default:".length) : defaultAvatar(id);
   return `${cdn}/embed/avatars/${index}.png`;
 }
 
-// The browser and a future Activity supply their own server-configured grant
-// parameters. Both identify the player through Discord's user endpoint.
 export async function exchangeDiscordCode(config, code, verifier) {
   const tokenResponse = await fetch(new URL("/api/v10/oauth2/token", origin), {
     method: "POST",
@@ -74,8 +108,8 @@ export async function exchangeDiscordCode(config, code, verifier) {
       client_id: config.clientId,
       client_secret: config.secret,
       grant_type: "authorization_code",
-      redirect_uri: config.redirectUri,
-      code_verifier: verifier,
+      ...(config.redirectUri ? { redirect_uri: config.redirectUri } : {}),
+      ...(verifier ? { code_verifier: verifier } : {}),
       code,
     }),
     redirect: "error",

@@ -14,6 +14,7 @@ From any directory inside the repository, use absolute paths to build the core a
 
 ```sh
 sudo_repo="$(git rev-parse --show-toplevel)"
+npm ci --prefix "$sudo_repo/web/activity"
 direnv allow "$sudo_repo" &&
   SUDO_CONAN_PROFILE=wasm direnv exec "$sudo_repo" emcmake cmake \
     -S "$sudo_repo/web" -B "$sudo_repo/web/build" -G Ninja -DCMAKE_BUILD_TYPE=Release &&
@@ -23,6 +24,7 @@ direnv allow "$sudo_repo" &&
 Direnv sources the WASM Conan script for these commands and sets `EMSDK_PYTHON` to the local uv environment. To build without direnv, go to the repository root and source `game/build/wasm/build/Release/generators/conanbuild.sh` in the build shell, then run the commands below. Set `EMSDK_PYTHON` to a Python 3 executable if the SDK cannot locate Python.
 
 ```sh
+npm ci --prefix web/activity
 emcmake cmake -S web -B web/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build web/build
 ```

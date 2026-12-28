@@ -17,6 +17,8 @@ const clientId = "123456789012345678";
 const accountId = "234567890123456789";
 const unknownId = "345678901234567890";
 const avatar = "a_1234567890abcdef1234567890abcdef";
+const activityOrigin = `https://${clientId}.discordsays.com`;
+const activityInstance = "i-test-activity";
 const avatars = new Map([
   [accountId, avatar],
   [unknownId, avatar],
@@ -31,7 +33,7 @@ let exchanges = 0;
 
 async function start(
   port,
-  { discordOnly = false, allowlist = "", localGuestHosts = false } = {},
+  { discordOnly = false, allowlist = "", localGuestHosts = false, activity = false } = {},
 ) {
   const wasm = (await readdir(directory)).find((file) =>
     file.endsWith(".wasm"),
@@ -71,6 +73,8 @@ async function start(
         DISCORD_CLIENT_ID: clientId,
         DISCORD_CLIENT_SECRET: "test-credential",
         DISCORD_REDIRECT_URI: origin + callback,
+        DISCORD_ACTIVITY_ENABLED: String(activity),
+        DISCORD_ACTIVITY_BOT_TOKEN: "test-bot",
         STAGING_DISCORD_ONLY: String(discordOnly),
         STAGING_DISCORD_IDS: allowlist,
         LOCAL_GUEST_HOSTS: String(localGuestHosts),
@@ -83,18 +87,33 @@ async function start(
           const body = new URLSearchParams(await request.text());
           assert.equal(body.get("client_id"), clientId);
           assert.equal(body.get("client_secret"), "test-credential");
-          assert.equal(body.get("redirect_uri"), origin + callback);
           assert.equal(body.get("grant_type"), "authorization_code");
           const grant = codes.get(body.get("code"));
           if (!grant) return new Response(null, { status: 400 });
           codes.delete(body.get("code"));
-          assert.equal(
-            createHash("sha256")
-              .update(body.get("code_verifier"))
-              .digest("base64url"),
-            grant.challenge,
-          );
+          if (grant.challenge) {
+            assert.equal(body.get("redirect_uri"), origin + callback);
+            assert.equal(
+              createHash("sha256")
+                .update(body.get("code_verifier"))
+                .digest("base64url"),
+              grant.challenge,
+            );
+          } else {
+            assert.equal(body.has("redirect_uri"), false);
+            assert.equal(body.has("code_verifier"), false);
+          }
           return Response.json({ access_token: grant.id });
+        }
+        if (url.pathname.startsWith(`/api/v10/applications/${clientId}/activity-instances/`)) {
+          assert.equal(request.headers.get("Authorization"), "Bot test-bot");
+          if (!url.pathname.endsWith(`/${activityInstance}`))
+            return new Response(null, { status: 404 });
+          return Response.json({
+            application_id: clientId,
+            instance_id: activityInstance,
+            users: [accountId],
+          });
         }
         assert.equal(url.pathname, "/api/v10/users/@me");
         const id = request.headers.get("Authorization").replace("Bearer ", "");
@@ -155,6 +174,75 @@ async function finish(context, authorization, id, outcome, returnTo = room) {
   assert.equal(response.status(), 303);
   assert.equal(response.headers().location, `${returnTo}?discord=${outcome}`);
   return response;
+}
+
+async function checkActivityIframe() {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  codes.set("iframe-code", { id: accountId });
+  await context.route(`${activityOrigin}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.startsWith("/discord-cdn/"))
+      return route.fulfill({ status: 404 });
+    const headers = await route.request().allHeaders();
+    // Forward the iframe browser request as Discord's proxy would.
+    delete headers.host;
+    const response = await fetch(origin + url.pathname + url.search, {
+      method: route.request().method(),
+      headers,
+      body: route.request().postDataBuffer() ?? undefined,
+    });
+    const forwarded = Object.fromEntries(response.headers);
+    for (const key of ["content-encoding", "content-length", "transfer-encoding"])
+      delete forwarded[key];
+    await route.fulfill({
+      status: response.status,
+      headers: forwarded,
+      body: Buffer.from(await response.arrayBuffer()),
+    });
+  });
+  await context.route("https://discord.com/sudo-activity-test", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<script>
+        window.addEventListener("message", (event) => {
+          if (event.origin !== ${JSON.stringify(activityOrigin)}) return;
+          const [opcode, frame] = event.data;
+          let reply;
+          if (opcode === 0) {
+            reply = { cmd: "DISPATCH", evt: "READY", nonce: null,
+              data: { v: 1, config: { api_endpoint: "", environment: "test" } } };
+          } else if (frame.cmd === "AUTHORIZE" && frame.args.scope.join() === "identify") {
+            reply = { cmd: frame.cmd, nonce: frame.nonce, evt: null, data: { code: "iframe-code" } };
+          } else if (frame.cmd === "AUTHENTICATE" && frame.args.access_token === "${accountId}") {
+            reply = { cmd: frame.cmd, nonce: frame.nonce, evt: null, data: {
+              access_token: "${accountId}",
+              user: { id: "${accountId}", username: "campus.host", discriminator: "0", public_flags: 0 },
+              scopes: ["identify"], expires: "2030-01-01T00:00:00Z",
+              application: { id: "${clientId}", name: "SUDO", description: "" },
+            } };
+          }
+          if (reply) event.source.postMessage([1, reply], event.origin);
+        });
+        </script>
+        <iframe src="${activityOrigin}/?frame_id=test-frame&instance_id=${activityInstance}&platform=desktop"></iframe>`,
+    }),
+  );
+  try {
+    await page.goto("https://discord.com/sudo-activity-test");
+    const frame = page.frameLocator("iframe");
+    const roomLink = frame.locator(`a.room-row[href="${room}"]`);
+    await roomLink.waitFor({ timeout: 12000 }).catch(async (error) => {
+      throw new Error(await frame.locator("body").innerText(), { cause: error });
+    });
+    await roomLink.click();
+    await frame
+      .getByRole("tab", { name: "Board", exact: true })
+      .waitFor({ timeout: 12000 });
+    assert.equal(codes.has("iframe-code"), false);
+  } finally {
+    await context.close();
+  }
 }
 
 try {
@@ -514,7 +602,7 @@ try {
   await worker.ready;
   assert.equal((await api(recovery, `${roomApi}/view`)).status(), 403);
   await worker.dispose();
-  worker = await start(port, { discordOnly: true, allowlist: accountId });
+  worker = await start(port, { discordOnly: true, allowlist: accountId, activity: true });
   await worker.ready;
   assert.equal((await api(firstTime, "/api/v1/rooms", {})).status(), 403);
   assert.equal((await api(firstTime, "/api/v1/rooms")).status(), 403);
@@ -556,8 +644,53 @@ try {
   );
   assert.deepEqual(await view(recovery), privateView);
   assert.equal((await api(recovery, "/api/v1/rooms", {})).status(), 201);
+  const activityApi = (path, { body, cookie, headers = {} } = {}) =>
+    fetch(origin + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: {
+        Origin: activityOrigin,
+        "X-Sudo-Activity": "1",
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(cookie ? { Cookie: cookie } : {}),
+        ...headers,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const exchange = (code, instance = activityInstance, headers) =>
+    activityApi("/api/v1/auth/discord/activity", { body: { code, instance }, headers });
+  codes.set("approved", { id: accountId });
+  codes.set("blocked", { id: unknownId });
+  codes.set("wrong-instance", { id: accountId });
+  assert.equal((await exchange("approved", activityInstance, { Origin: origin })).status, 403);
+  for (const response of [
+    await exchange("blocked"),
+    await exchange("wrong-instance", "another-instance"),
+  ]) {
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.has("Set-Cookie"), false);
+  }
+  const activityLogin = await exchange("approved");
+  assert.equal(activityLogin.status, 200, await activityLogin.clone().text());
+  assert.deepEqual(await activityLogin.json(), { accessToken: accountId });
+  const sessionCookie = activityLogin.headers.get("Set-Cookie");
+  assert.match(sessionCookie, /^sudo_activity=[0-9a-f]{64};/);
+  assert(sessionCookie.includes(`Domain=${new URL(activityOrigin).hostname}`));
+  assert.match(sessionCookie, /HttpOnly; Secure; SameSite=None; Partitioned/);
+  const cookie = sessionCookie.split(";")[0];
+  const activityProfile = await (await activityApi("/api/v1/auth", { cookie })).json();
+  assert.equal(activityProfile.discordAvatar, `/discord-cdn/avatars/${accountId}/${avatar}.webp?size=64`);
+  assert.equal(activityProfile.discord, false);
+  const activityView = await activityApi(`${roomApi}/view`, { cookie });
+  assert.equal(activityView.status, 200);
+  assert.deepEqual(await activityView.json(), privateView);
+  assert.equal((await exchange("approved")).status, 401);
+  assert.equal((await fetch(origin + `${roomApi}/view`, { headers: { Cookie: cookie } })).status, 401);
+  assert.equal((await activityApi("/api/v1/auth/signout", { body: {}, cookie })).status, 204);
+  assert.equal((await activityApi(`${roomApi}/view`, { cookie })).status, 401);
+  assert.deepEqual(await view(recovery), privateView);
+  await checkActivityIframe();
   console.log(
-    "Discord profiles, seat labels, guest invite-only access, and staging allowlist checks passed.",
+    "Discord browser and Activity sessions, seat recovery, and staging allowlist checks passed.",
   );
 } finally {
   await browser?.close();

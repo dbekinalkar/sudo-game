@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="6" fill="@desk_panel@"/>
+  <path d="M8 22 16 9l8 13H8" fill="none" stroke="@brand_outline@" stroke-width="2"/>
+  <g fill="@desk_accent@"><circle cx="8" cy="22" r="3"/><circle cx="16" cy="9" r="3"/><circle cx="24" cy="22" r="3"/></g>
+</svg>

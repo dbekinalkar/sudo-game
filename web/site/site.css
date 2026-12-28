@@ -1,14 +1,4 @@
 /* The lobby and match share the board's graphite surfaces and amber accent. */
-body {
-  --desk-background: #171a19;
-  --desk-panel: #202422;
-  --desk-raised: #292e2b;
-  --desk-line: #414943;
-  --desk-text: #eff2ea;
-  --desk-secondary: #bdc8bf;
-  --desk-accent: #f5d586;
-}
-
 body:not(:has(.match-app)) {
   min-height: 100dvh;
   color-scheme: dark;
@@ -115,7 +105,7 @@ body:not(:has(.match-app)) {
   border-radius: 12px;
   color: var(--desk-text);
   background: var(--desk-panel);
-  box-shadow: 0 8px 20px #0004;
+  box-shadow: 0 8px 20px var(--desk-shadow);
 }
 .account-notice {
   position: relative;
@@ -152,7 +142,7 @@ body:not(:has(.match-app)) {
     monospace;
   border: 1px solid var(--desk-panel);
   border-radius: 8px;
-  color: #171a19;
+  color: var(--desk-background);
   background: var(--desk-accent);
 }
 .account-notice[open] .notice-trigger,
@@ -253,11 +243,11 @@ body:not(:has(.match-app)) button.primary {
   padding: 8px 16px;
   border: 1px solid var(--desk-accent);
   background: var(--desk-accent);
-  color: #231b0b;
+  color: var(--desk-action-ink);
   font-weight: 600;
 }
 body:not(:has(.match-app)) button.primary:not(:disabled):hover {
-  background: #ffe3ab;
+  background: var(--desk-action-hover);
 }
 body:not(:has(.match-app)) label,
 body:not(:has(.match-app)) a {

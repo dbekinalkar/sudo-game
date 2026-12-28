@@ -116,6 +116,18 @@ function draw(canvas, view, layout) {
   canvas.width = width * scale;
   canvas.height = height * scale;
   const ctx = canvas.getContext("2d");
+  const palette = getComputedStyle(canvas);
+  const color = (name) => palette.getPropertyValue("--board-" + name).trim();
+  const routes = {
+    open: [color("route-open"), 2, []],
+    closed: [color("route-closed"), 2, [7, 5]],
+    backbone: [color("route-backbone"), 2, [2, 5]],
+    bridge: [color("route-bridge"), 4, []],
+    barrier: [color("route-barrier"), 4, [9, 3, 2, 3]],
+  };
+  const regionFill = color("region-fill");
+  const regionLine = color("region-line");
+  const regionLabel = color("region-label");
   ctx.scale(scale, scale);
   const point = (id) => [
     (layout.points[id][0] / 100) * width,
@@ -130,14 +142,14 @@ function draw(canvas, view, layout) {
       else ctx.lineTo(x, y);
     }
     ctx.closePath();
-    ctx.fillStyle = "#a2b2a112";
-    ctx.strokeStyle = "#a2b2a124";
+    ctx.fillStyle = regionFill;
+    ctx.strokeStyle = regionLine;
     ctx.fill();
     ctx.stroke();
     const points = boundary.map(point);
     const average = (axis) =>
       points.reduce((sum, xy) => sum + xy[axis], 0) / points.length;
-    ctx.fillStyle = "#a8b5a8";
+    ctx.fillStyle = regionLabel;
     ctx.font = "11px monospace";
     ctx.fillText(id, average(0), average(1));
   }
@@ -181,16 +193,9 @@ function draw(canvas, view, layout) {
         .map(([, box]) => box),
     );
     if (!path.length) continue;
-    const styles = {
-      open: ["#829084", 2, []],
-      closed: ["#ff9898", 2, [7, 5]],
-      backbone: ["#c4afff", 2, [2, 5]],
-      bridge: ["#72d9d5", 4, []],
-      barrier: ["#e5a679", 4, [9, 3, 2, 3]],
-    };
-    const [color, line, dash] = styles[kind];
+    const [stroke, line, dash] = routes[kind];
     ctx.beginPath();
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = stroke;
     ctx.lineWidth = line;
     ctx.setLineDash(dash);
     ctx.moveTo(...path[0]);

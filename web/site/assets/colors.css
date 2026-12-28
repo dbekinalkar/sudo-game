@@ -1,18 +1,140 @@
 :root {
-  --faction-microsoft: #80e0d4;
-  --faction-ibm: #c0ccff;
-  --faction-gnu: #f9da86;
-  --faction-worm: #c9ee95;
-  --faction-worm-2: #f3a7b9;
-  --faction-virus: #f3b5ff;
-  --faction-aws: #ffd195;
-  --faction-at-t: #8ad8fc;
-  --faction-botnet: #f49da7;
-  --faction-ai-swarm: #b8d48e;
-  --faction-scale-ai: #d9acee;
-  --faction-spacex: #d4d0fd;
-  --faction-crowdstrike: #eea28d;
-  --faction-dancing-bears: #b0d7b7;
+  /* Lobby and site */
+  --desk-background: #171a19;
+  --desk-panel: #202422;
+  --desk-raised: #292e2b;
+  --desk-line: #414943;
+  --desk-text: #eff2ea;
+  --desk-secondary: #bdc8bf;
+  --desk-accent: #f5d586;
+  --desk-shadow: #0004;
+  --desk-action-ink: #231b0b;
+  --desk-action-hover: #ffe3ab;
+  --brand-outline: #a89563;
+
+  /* Light surfaces and map keys */
+  --light-text: #16263a;
+  --light-background: #eef2f6;
+  --light-banner: #172c45;
+  --white: #ffffff;
+  --light-status: #7a3e0e;
+  --light-panel-line: #b6c2d2;
+  --light-control-ink: #192e49;
+  --light-control-line: #7489a4;
+  --light-control: #e5edf9;
+  --light-primary: #24558d;
+  --light-focus: #8d4200;
+  --light-link: #12498a;
+  --light-line: #bac6d6;
+  --light-cell: #e8eef8;
+  --light-board: #edf2fb;
+  --light-target-line: #006a68;
+  --light-target: #cdebe8;
+  --light-route-open: #4f6076;
+  --light-route-closed: #9d2432;
+  --light-route-backbone: #5f4193;
+  --light-popup-line: #879ab0;
+  --light-popup-shadow: #10223985;
+  --light-route-bridge: #16748a;
+  --light-route-barrier: #57402d;
+  --light-region: #dee8ef;
+  --light-secondary: #425d72;
+  --light-covered: #e6e5d3;
+  --light-covered-line: #776d41;
+
+  /* Match surfaces and controls */
+  --match-background: #181a1a;
+  --match-text: #ecefea;
+  --match-header: #1e2020;
+  --match-header-line: #343837;
+  --match-status-line: #866e49;
+  --match-status-surface: #2d2921;
+  --match-status-text: #ffcb8d;
+  --match-line: #3b403d;
+  --match-surface: #242826;
+  --match-muted: #b1b9b3;
+  --match-link: #e6dcae;
+  --match-control: #303632;
+  --match-control-line: #4e5650;
+  --match-control-hover-line: #919d94;
+  --match-action-accent: #eadbae;
+  --match-action-ink: #24251e;
+  --match-focus: #ffd18c;
+  --match-toolbar: #212523;
+  --phase-active-ink: #1a201d;
+  --match-raised: #343b35;
+  --match-tab-accent: #e5d49e;
+  --match-board: #1e2220;
+  --match-board-line: #364e69;
+  --match-card-line: #606b62;
+  --match-card: #242926;
+  --match-secondary: #c1c9c2;
+  --match-covered-ink: #ffce88;
+  --match-covered: #342e2f;
+  --match-popover: #292e2a;
+  --match-control-raised: #2a302c;
+  --match-control-raised-line: #404942;
+  --match-divider: #869289;
+  --match-suit-fallback: #c5e4ff;
+  --match-help: #becfe3;
+  --match-info-line: #79877d;
+  --match-attention-text: #fff5d8;
+  --match-selected-line: #e8ede8;
+  --match-unavailable-line: #9ca79d;
+  --match-service: #392d24;
+  --match-build-line: #85743b;
+  --match-build: #363122;
+  --match-confirm: #292923;
+  --match-confirm-hover: #38382f;
+  --match-confirm-disabled: #282b28;
+  --match-confirm-disabled-line: #69736a;
+
+  /* Board and feedback */
+  --board-region-fill: #a2b2a112;
+  --board-region-line: #a2b2a124;
+  --board-region-label: #a8b5a8;
+  --board-route-open: #829084;
+  --board-route-closed: #ff9898;
+  --board-route-backbone: #c4afff;
+  --board-route-bridge: #72d9d5;
+  --board-route-barrier: #e5a679;
+  --result-outline: #8cedc8;
+  --result-text: #bcebdc;
+  --result-site: #2c3932;
+  --response-site-line: #e99fa0;
+  --cue-line: #a7e8d1;
+  --cue-background: #164c49;
+  --cue-victory-line: #ffe49d;
+  --cue-victory-background: #3e315a;
+  --cue-warn-line: #ffa1a8;
+  --cue-warn-background: #573041;
+  --abend-line: #ff9dac;
+  --abend-ink: #fff0f1;
+  --abend-background: #551e35;
+
+  /* Unassigned seats */
+  --seat-default: #ced8e4;
+  --seat-default-1: #f3b5ff;
+  --seat-default-2: #80e0d4;
+  --seat-default-3: #c0ccff;
+  --seat-default-4: #c9ee95;
+
+  /* Factions, node suits, and selection */
+  --faction-microsoft: #ff9d58;
+  --faction-ibm: #8bb5ff;
+  --faction-gnu: #70d99b;
+  --faction-worm: #b9bbbd;
+  --faction-worm-2: #97afbe;
+  --faction-virus: #e0ec65;
+  --faction-aws: #edca98;
+  --faction-at-t: #66dee6;
+  --faction-botnet: #c9a0f5;
+  --faction-ai-swarm: #ff858e;
+  --faction-scale-ai: #f4f5f7;
+  --faction-spacex: #aac275;
+  --faction-crowdstrike: #d09b7f;
+  --faction-dancing-bears: #101114;
+  --faction-dancing-bears-ink: #e6ddd7;
   --suit-compute: #ff989f;
   --suit-storage: #ffb989;
   --suit-network: #fce082;
@@ -22,46 +144,60 @@
 }
 
 .faction-microsoft {
-  color: var(--faction-microsoft);
+  --faction-ink: var(--faction-microsoft);
+  color: var(--faction-ink);
 }
 .faction-ibm {
-  color: var(--faction-ibm);
+  --faction-ink: var(--faction-ibm);
+  color: var(--faction-ink);
 }
 .faction-gnu {
-  color: var(--faction-gnu);
+  --faction-ink: var(--faction-gnu);
+  color: var(--faction-ink);
 }
 .faction-worm {
-  color: var(--faction-worm);
+  --faction-ink: var(--faction-worm);
+  color: var(--faction-ink);
 }
 .faction-worm-2 {
-  color: var(--faction-worm-2);
+  --faction-ink: var(--faction-worm-2);
+  color: var(--faction-ink);
 }
 .faction-virus {
-  color: var(--faction-virus);
+  --faction-ink: var(--faction-virus);
+  color: var(--faction-ink);
 }
 .faction-aws {
-  color: var(--faction-aws);
+  --faction-ink: var(--faction-aws);
+  color: var(--faction-ink);
 }
 .faction-at-t {
-  color: var(--faction-at-t);
+  --faction-ink: var(--faction-at-t);
+  color: var(--faction-ink);
 }
 .faction-botnet {
-  color: var(--faction-botnet);
+  --faction-ink: var(--faction-botnet);
+  color: var(--faction-ink);
 }
 .faction-ai-swarm {
-  color: var(--faction-ai-swarm);
+  --faction-ink: var(--faction-ai-swarm);
+  color: var(--faction-ink);
 }
 .faction-scale-ai {
-  color: var(--faction-scale-ai);
+  --faction-ink: var(--faction-scale-ai);
+  color: var(--faction-ink);
 }
 .faction-spacex {
-  color: var(--faction-spacex);
+  --faction-ink: var(--faction-spacex);
+  color: var(--faction-ink);
 }
 .faction-crowdstrike {
-  color: var(--faction-crowdstrike);
+  --faction-ink: var(--faction-crowdstrike);
+  color: var(--faction-ink);
 }
 .faction-dancing-bears {
-  color: var(--faction-dancing-bears);
+  --faction-ink: var(--faction-dancing-bears-ink);
+  color: var(--faction-ink);
 }
 .suit-compute {
   --suit: var(--suit-compute);

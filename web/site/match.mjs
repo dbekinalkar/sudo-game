@@ -6,6 +6,8 @@ import {
   wormPanel,
 } from "./worms.mjs";
 import { actionNames } from "./action-names.mjs";
+import { activityClientId } from "./api.mjs";
+import { activityHref } from "./activity.mjs";
 import {
   feedbackSettings,
   highlightResult,
@@ -1644,7 +1646,9 @@ export function createMatchScreen(
         case "Help":
           section = panel(
             "Game reference",
-            h("a", { href: "/" }, "Room home"),
+            activityClientId
+              ? h("a", { href: activityHref("/my-rooms") }, "My rooms")
+              : h("a", { href: "/" }, "Room home"),
             matchMenu,
             h(
               "p",

@@ -15,6 +15,12 @@ const maps = [
 ];
 const decks = ["base", "extensions", "automation"];
 const roomLifetime = 7 * 24 * 60 * 60 * 1000;
+export function roomLifetimeMs(env) {
+  const ttl = Number(env.ROOM_TTL_SECONDS);
+  return Number.isSafeInteger(ttl) && ttl > 0
+    ? Math.min(ttl * 1000, roomLifetime)
+    : roomLifetime;
+}
 const defaultConfig = {
   players: 2,
   map: "campus",
@@ -109,11 +115,7 @@ function createMatch(engine, seed, config) {
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    const ttl = Number(env.ROOM_TTL_SECONDS);
-    this.lifetime =
-      Number.isSafeInteger(ttl) && ttl > 0
-        ? Math.min(ttl * 1000, roomLifetime)
-        : roomLifetime;
+    this.lifetime = roomLifetimeMs(env);
     this.sql = ctx.storage.sql;
     this.accounts = env.ACCOUNTS.getByName("accounts");
     this.sql.exec(
@@ -219,13 +221,21 @@ export class Room extends DurableObject {
 
   async dispatch({ operation, session, body }) {
     let room = this.read();
-    if (operation === "create") {
-      if (room) return failure("Room ID already used.", 409);
+    if (operation === "create" || operation === "activity-open") {
       if (!session) return failure("Guest session required.", 401);
+      const shared = operation === "activity-open";
+      if (shared && body.expiresAt <= Date.now())
+        return failure("The Activity room expired. Open it again.", 409);
+      if (room) {
+        if (!shared) return failure("Room ID already used.", 409);
+        return response(await this.lobby(room, session, false));
+      }
       room = {
-        config: defaultConfig,
+        config: shared
+          ? { ...defaultConfig, players: 4, factions: defaultRoster.slice(0, 4) }
+          : defaultConfig,
         members: [{ session, ready: false }],
-        expires: Date.now() + this.lifetime,
+        expires: shared ? body.expiresAt : Date.now() + this.lifetime,
         revision: 0,
         record: null,
         receipts: {},

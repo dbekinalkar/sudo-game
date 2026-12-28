@@ -1,5 +1,7 @@
 const origin = "https://discord.com";
 export const discordProvider = "discord";
+export const validActivityInstance = (instance) =>
+  typeof instance === "string" && /^[\w-]{1,160}$/.test(instance);
 
 export function activityConfiguration(env) {
   if (
@@ -28,6 +30,12 @@ export async function activityIncludes(config, instance, userId) {
     signal: AbortSignal.timeout(8000),
   });
   if (response.status === 404) return false;
+  if (response.status === 429) {
+    const seconds = Math.ceil(Number(response.headers.get("Retry-After")));
+    throw Object.assign(new Error("Discord Activity lookup was rate limited."), {
+      retryAfter: Number.isFinite(seconds) && seconds > 0 ? seconds : 60,
+    });
+  }
   if (!response.ok) throw new Error("Discord Activity lookup failed.");
   const data = await response.json();
   return (

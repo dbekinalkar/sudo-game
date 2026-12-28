@@ -56,7 +56,16 @@ npx --no-install wrangler secret put DISCORD_ACTIVITY_BOT_TOKEN --env staging
 npx --no-install wrangler secret put DISCORD_ACTIVITY_ENABLED --env staging
 ```
 
-Launch SUDO with an allowlisted tester. Open **My rooms** and verify that a browser-created room shows the same seat and Discord avatar inside Discord. Test sign-out and relaunch. The Worker verifies the OAuth profile and active instance membership before issuing a partitioned Activity session. The browser and Activity share the same internal player ID. The Activity SDK uses the access token for its handshake and SUDO stores only its own session credential. Automatic room creation and joining by Activity instance are tracked in the [Activity milestone](TODO.md#8-play-sudo-as-a-discord-activity). [Discord setup](https://docs.discord.com/developers/activities/building-an-activity) · [Proxy and cookies](https://docs.discord.com/developers/activities/development-guides/networking)
+### Playtest inside Discord
+
+1. Launch SUDO from Discord’s App Launcher with an allowlisted account. In **My rooms**, choose **Open Activity room**. The first player to open it hosts a four-seat lobby. The host can change the player count and setup before starting.
+2. Choose **Invite in Discord** and have the other testers join that running Activity. Each tester chooses **Open Activity room**, claims a seat, and marks ready. Use **Copy room code** as a fallback. A teammate launching a different instance can paste the code into the browser app and sign in with their staging Discord account.
+3. Start a four-player match. Check the board, action panel, hand, and log at normal and narrow widths on Discord desktop and web. Finish setup, resolve a turn response, then continue to victory or turn 20.
+4. Rejoin after closing the Activity. When everyone leaves, Discord generates a new instance. Use **My rooms** to reopen the previous match for up to seven days. A browser signed into the same Discord account should show the same seat, hand, and log. Check profile pictures, signing out, and an account outside the allowlist.
+
+The Worker verifies the OAuth profile before issuing its partitioned Activity session. It checks Discord instance membership before opening the shared room and when an Activity player claims a seat. The existing SQLite stores retain the instance-to-room binding and each player’s room membership until expiry. The Activity SDK uses the Discord access token for its handshake. SUDO stores its own session credential. [Discord setup](https://docs.discord.com/developers/activities/building-an-activity) · [Proxy and cookies](https://docs.discord.com/developers/activities/development-guides/networking) · [Instance membership](https://docs.discord.com/developers/activities/development-guides/multiplayer-experience)
+
+Use the [release runbook](RELEASE.md) to promote the tested build. Enable Activities and configure the corresponding URL mappings and credentials in the separate production Discord app. Keep the Activity private while testing production launch. To disable the Activity Worker routes, set `DISCORD_ACTIVITY_ENABLED` to `false`. Existing room records remain available through browser sign-in. Enable public discovery after both environments pass. [Discord discovery](https://docs.discord.com/developers/discovery/enabling-discovery)
 
 ## Verify on staging
 

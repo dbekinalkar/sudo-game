@@ -1757,11 +1757,15 @@ export function createMatchScreen(
     // including an unchanged control that was just recreated or revealed.
     for (const animation of main.getAnimations({ subtree: true }))
       if (animation.animationName === "action-ripple") animation.startTime = 0;
-    for (const player of view.players)
+    for (const player of view.players) {
+      const faction = factionTone(player.faction);
       main.style.setProperty(
         `--seat-${player.seat}`,
-        `var(--faction-${factionTone(player.faction)}, #ced8e4)`,
+        faction === "dancing-bears"
+          ? "var(--faction-dancing-bears-ink)"
+          : `var(--faction-${faction}, var(--seat-default))`,
       );
+    }
     decorateMatchText(main, view.players);
     for (const summary of main.querySelectorAll("details > summary")) {
       if (

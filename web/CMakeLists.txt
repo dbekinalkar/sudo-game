@@ -26,6 +26,23 @@ foreach(asset IN ITEMS index.html entry.mjs preview.html browser.mjs preview.mjs
   configure_file("site/${asset}" "${site_dir}/${asset}" COPYONLY)
 endforeach()
 
+# SVGs loaded as standalone images need their palette baked in at build time.
+set(color_file "${CMAKE_CURRENT_SOURCE_DIR}/site/assets/colors.css")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${color_file}")
+file(STRINGS "${color_file}" color_lines REGEX "^  --")
+foreach(token IN ITEMS desk-text desk-panel brand-outline desk-accent desk-background)
+  string(REGEX MATCH "--${token}: (#[0-9a-fA-F]+)" color_match "${color_lines}")
+  if(NOT color_match)
+    message(FATAL_ERROR "Missing ${token} in ${color_file}")
+  endif()
+  string(REPLACE "-" "_" variable "${token}")
+  set("${variable}" "${CMAKE_MATCH_1}")
+endforeach()
+foreach(icon IN ITEMS bell sudo sudo-wordmark)
+  configure_file("site/assets/icons/ui/${icon}.svg.in"
+    "${site_dir}/assets/icons/ui/${icon}.svg" @ONLY)
+endforeach()
+
 file(GLOB_RECURSE icon_assets CONFIGURE_DEPENDS
   RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/site" "site/assets/icons/*.svg")
 foreach(asset IN LISTS icon_assets)

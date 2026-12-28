@@ -21,7 +21,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 execute_process(COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/engine/card-text.mjs"
   OUTPUT_VARIABLE card_text COMMAND_ERROR_IS_FATAL ANY)
 configure_file(site/cards.mjs.in "${site_dir}/cards.mjs" @ONLY)
-foreach(asset IN ITEMS index.html preview.html browser.mjs preview.mjs game.mjs match.mjs game.css ui.mjs board.mjs rules.mjs turn.mjs routes.mjs cues.mjs results.mjs
+foreach(asset IN ITEMS index.html entry.mjs preview.html browser.mjs preview.mjs game.mjs match.mjs game.css ui.mjs board.mjs rules.mjs turn.mjs routes.mjs cues.mjs results.mjs
     action-names.mjs setup.mjs expansions.mjs worms.mjs account.mjs api.mjs home.mjs site.css assets/colors.css assets/icons.mjs assets/sound.mjs assets/campus-in-play.webp)
   configure_file("site/${asset}" "${site_dir}/${asset}" COPYONLY)
 endforeach()
@@ -55,3 +55,13 @@ set_target_properties(sudo_web_core PROPERTIES
   SUFFIX ".mjs"
   RUNTIME_OUTPUT_DIRECTORY "${site_dir}/engine"
 )
+
+find_program(NPM_EXECUTABLE npm REQUIRED)
+add_custom_command(
+  OUTPUT "${site_dir}/discord-sdk.mjs"
+  COMMAND "${NPM_EXECUTABLE}" --prefix "${CMAKE_CURRENT_SOURCE_DIR}/activity"
+    run build -- --outfile=${site_dir}/discord-sdk.mjs
+  DEPENDS activity/sdk.mjs activity/package.json activity/package-lock.json
+  VERBATIM
+)
+add_custom_target(sudo_discord_sdk ALL DEPENDS "${site_dir}/discord-sdk.mjs")

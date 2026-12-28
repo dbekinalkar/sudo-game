@@ -45,11 +45,18 @@ Staging requires this secret. An empty list blocks room access. The public envir
 
 The account store retains the Discord user ID, the username and avatar identifier returned at sign-in, the corresponding internal player ID, and expiring hashed session tokens. Discord access and refresh tokens are discarded after identity verification. Room storage continues to use internal player IDs and never receives Discord credentials or profile details. Signing out keeps the provider association. Invite holders can see seat names. Production and staging use separate account stores.
 
-## Discord Activities foundation
+## Configure the staging Activity
 
-The room API accepts the same internal player identity for guest and account credentials. The account store accepts a provider and a verified external ID. The Discord adapter handles code exchange and identifies the user through Discord. These boundaries let the existing game UI and room API serve a future Discord Activity.
+1. In the staging Discord application’s **Activities → URL Mappings**, map `/` to `sudo-web-staging.dbekinalkar.workers.dev` and `/discord-cdn` to `cdn.discordapp.com`.
+2. Under **Activities → Settings**, enable Activities. Use the default **Launch** command in a private Discord server. Use the same Discord application as staging browser OAuth.
+3. Deploy the build to staging and add the staging application's bot token and Activity flag from `web/`. Enter the bot token at the first prompt and `true` at the second. Both are separate from the existing OAuth secrets.
 
-An Activity integration will load the Embedded App SDK in the iframe, obtain an authorization code through the SDK, and send it to a dedicated server exchange endpoint. Have that endpoint issue an application session backed by the same account store. Validate the iframe proxy origin and browser storage behavior before enabling it. Keep Activity instance and channel identifiers as launch context. Seat access still requires the authenticated player's room membership. [How Discord Activities work](https://docs.discord.com/developers/activities/how-activities-work)
+```sh
+npx --no-install wrangler secret put DISCORD_ACTIVITY_BOT_TOKEN --env staging
+npx --no-install wrangler secret put DISCORD_ACTIVITY_ENABLED --env staging
+```
+
+Launch SUDO with an allowlisted tester. Open **My rooms** and verify that a browser-created room shows the same seat and Discord avatar inside Discord. Test sign-out and relaunch. The Worker verifies the OAuth profile and active instance membership before issuing a partitioned Activity session. The browser and Activity share the same internal player ID. The Activity SDK uses the access token for its handshake and SUDO stores only its own session credential. Automatic room creation and joining by Activity instance are tracked in the [Activity milestone](TODO.md#8-play-sudo-as-a-discord-activity). [Discord setup](https://docs.discord.com/developers/activities/building-an-activity) · [Proxy and cookies](https://docs.discord.com/developers/activities/development-guides/networking)
 
 ## Verify on staging
 

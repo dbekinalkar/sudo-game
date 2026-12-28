@@ -1,4 +1,4 @@
-import { requestApi } from "./api.mjs";
+import { activityClientId, requestApi } from "./api.mjs";
 import { button, element as h, field, titleCase } from "./ui.mjs";
 
 const roomsApi = "/api/v1/rooms";
@@ -7,7 +7,7 @@ function inviteForm(message) {
   const input = h("input", {
     required: true,
     name: "invite",
-    placeholder: "Paste an invite link",
+    placeholder: activityClientId ? "Paste a room code or invite link" : "Paste an invite link",
   });
   return h(
     "form",
@@ -19,10 +19,10 @@ function inviteForm(message) {
           .trim()
           .match(/(?:^|\/rooms\/)([a-f0-9]{32})\/?$/)?.[1];
         if (id) location.assign(`/rooms/${id}`);
-        else message("Enter a valid SUDO room link.");
+        else message(activityClientId ? "Enter a valid room code or link." : "Enter a valid SUDO room link.");
       },
     },
-    field("Room link", input),
+    field(activityClientId ? "Room code or link" : "Room link", input),
     h("button", {}, "Join room"),
   );
 }
@@ -185,7 +185,7 @@ export function renderDesk(app, path, account, message, signIn) {
     );
     return;
   }
-  const resume = localStorage.getItem("sudo.lastRoom");
+  const resume = activityClientId ? null : localStorage.getItem("sudo.lastRoom");
   const hasResume = /^[a-f0-9]{32}$/.test(resume ?? "");
   const hostAction = account?.canCreateRoom
     ? createRoom(message)

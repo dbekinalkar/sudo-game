@@ -1,0 +1,14 @@
+{
+  "name": "sudo-discord-activity",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild sdk.mjs --bundle --format=esm --minify"
+  },
+  "dependencies": {
+    "@discord/embedded-app-sdk": "2.5.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

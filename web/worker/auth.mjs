@@ -1,5 +1,6 @@
 import { accountLifetime, attemptLifetime } from "./accounts.mjs";
 import {
+  activityIncludes,
   discordAuthorization,
   discordAvatarUrl,
   discordConfiguration,
@@ -11,8 +12,10 @@ import {
 
 const prefix = "/api/v1/auth";
 const callbackPath = `${prefix}/discord/callback`;
+const activityPath = `${prefix}/discord/activity`;
 const guestCookie = "sudo_guest";
 const accountCookie = "sudo_account";
+const activityCookie = "sudo_activity";
 const attemptCookie = "sudo_discord_state";
 const stageHint = "sudo_stage";
 const guestSeconds = 7 * 24 * 60 * 60;
@@ -68,6 +71,10 @@ function cookie(url, name, value, seconds, path = "/") {
   return `${name}=${value}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure}`;
 }
 
+function activitySession(config, value, seconds) {
+  return `${activityCookie}=${value}; Domain=${new URL(config.origin).hostname}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${seconds}`;
+}
+
 export function issueGuest(url, guest) {
   return cookie(url, guestCookie, guest, guestSeconds);
 }
@@ -92,9 +99,13 @@ async function digest(value) {
 
 // Room membership has one stable subject, with either a legacy guest cookie
 // or a separately revocable application session as its credential.
-export async function resolvePlayer(request, env) {
-  const guest = readCookie(request, guestCookie, 32);
-  const token = readCookie(request, accountCookie, 64);
+export async function resolvePlayer(request, env, activity) {
+  const guest = activity ? null : readCookie(request, guestCookie, 32);
+  const token = readCookie(
+    request,
+    activity ? activityCookie : accountCookie,
+    64,
+  );
   const tokenHash = token ? await digest(token) : null;
   const subject = tokenHash
     ? await env.ACCOUNTS.getByName("accounts").resolve(tokenHash)
@@ -123,6 +134,7 @@ const routes = new Map([
   [callbackPath, "GET"],
   [prefix, "GET"],
   [`${prefix}/discord/start`, "POST"],
+  [activityPath, "POST"],
   [`${prefix}/signout`, "POST"],
 ]);
 
@@ -134,10 +146,14 @@ export function isDiscordCallback(path) {
   return path === callbackPath;
 }
 
-export async function accountRequest(request, env, url, body) {
-  const config = discordConfiguration(env, url, callbackPath);
+export async function accountRequest(request, env, url, body, activity) {
+  const config = activity ? null : discordConfiguration(env, url, callbackPath);
   const staging = env.STAGING_DISCORD_ONLY === "true";
-  const { guest, tokenHash, subject } = await resolvePlayer(request, env);
+  const { guest, tokenHash, subject } = await resolvePlayer(
+    request,
+    env,
+    activity,
+  );
   const accounts = env.ACCOUNTS.getByName("accounts");
   const headers = new Headers({ "Cache-Control": "no-store" });
   if (url.pathname === prefix) {
@@ -157,7 +173,9 @@ export async function accountRequest(request, env, url, body) {
         stagingAllowed,
         discordId: profile?.id ?? null,
         discordUsername: profile?.username ?? null,
-        discordAvatar: profile ? discordAvatarUrl(profile) : null,
+        discordAvatar: profile
+          ? discordAvatarUrl(profile, activity ? "/discord-cdn" : undefined)
+          : null,
         guest: Boolean(guest),
         linked,
       },
@@ -166,9 +184,58 @@ export async function accountRequest(request, env, url, body) {
   }
   if (url.pathname === `${prefix}/signout`) {
     if (tokenHash) await accounts.signOut(tokenHash);
-    headers.append("Set-Cookie", cookie(url, accountCookie, "", 0));
-    if (staging) headers.append("Set-Cookie", browserStageHint(url, 0));
+    headers.append(
+      "Set-Cookie",
+      activity
+        ? activitySession(activity, "", 0)
+        : cookie(url, accountCookie, "", 0),
+    );
+    if (staging && !activity)
+      headers.append("Set-Cookie", browserStageHint(url, 0));
     return new Response(null, { status: 204, headers });
+  }
+  if (url.pathname === activityPath) {
+    if (!activity) return failure("Discord Activity sign-in is unavailable.", 404);
+    const { code, instance } = body;
+    if (
+      typeof code !== "string" ||
+      !code ||
+      code.length > 512 ||
+      typeof instance !== "string" ||
+      !/^[\w-]{1,160}$/.test(instance)
+    )
+      return failure("Invalid Discord Activity sign-in request.", 400);
+    let accessToken, profile;
+    try {
+      accessToken = await exchangeDiscordCode(activity, code);
+      profile = await discordUser(accessToken);
+    } catch {
+      return failure("Discord Activity sign-in failed. Try opening SUDO again.", 401);
+    }
+    if (!stagingAllows(env, profile.id))
+      return failure("This Discord account is not on the staging allowlist.", 403);
+    try {
+      if (!(await activityIncludes(activity, instance, profile.id)))
+        return failure("Join the SUDO Activity in Discord to continue.", 403);
+    } catch {
+      return failure("Discord Activity membership could not be verified. Try again.", 503);
+    }
+    const token = secretToken();
+    await accounts.complete(
+      discordProvider,
+      profile.id,
+      "signin",
+      null,
+      await digest(token),
+      profile.username,
+      profile.avatar,
+    );
+    if (tokenHash) await accounts.signOut(tokenHash);
+    headers.append(
+      "Set-Cookie",
+      activitySession(activity, token, accountLifetime / 1000),
+    );
+    return Response.json({ accessToken }, { headers });
   }
   if (url.pathname === callbackPath) {
     const state = url.searchParams.get("state");

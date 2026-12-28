@@ -187,6 +187,11 @@ export function renderDesk(app, path, account, message, signIn) {
   }
   const resume = localStorage.getItem("sudo.lastRoom");
   const hasResume = /^[a-f0-9]{32}$/.test(resume ?? "");
+  const hostAction = account?.canCreateRoom
+    ? createRoom(message)
+    : account?.discord
+      ? signIn()
+      : null;
   app.append(
     h(
       "section",
@@ -201,51 +206,32 @@ export function renderDesk(app, path, account, message, signIn) {
           { class: "desk-muted" },
           "Choose a faction, compete for control of the map, and play a turn-based match with friends.",
         ),
-        h(
-          "div",
-          { class: "desk-actions" },
-          account?.canCreateRoom
-            ? createRoom(message)
-            : account?.discord
-              ? signIn()
-              : null,
-          h("a", { href: "#join-invite" }, "Join by invite"),
-        ),
+        hostAction,
+        inviteForm(message),
+        hasResume
+          ? h(
+              "a",
+              { class: "hero-resume", href: `/rooms/${resume}` },
+              "Resume your previous room",
+            )
+          : null,
       ),
       h(
         "figure",
         { class: "campus-preview" },
         h("img", {
-          src: "/assets/campus.svg",
-          alt: "Campus map showing twelve nodes and the four-span backbone",
-          width: 760,
-          height: 346,
+          src: "/assets/campus-in-play.webp",
+          alt: "Four-player SUDO match on Campus during turn 10, showing occupied nodes, the hand, and available actions",
+          width: 1440,
+          height: 890,
         }),
         h(
           "figcaption",
           {},
-          h("span", {}, "Campus"),
-          h("span", {}, "12 nodes · Standard map"),
+          h("span", {}, "Campus in play"),
+          h("span", {}, "Turn 10 · 4 players"),
         ),
       ),
-    ),
-    h(
-      "div",
-      { class: "arrival-dock" },
-      h(
-        "section",
-        { id: "join-invite" },
-        h("h2", {}, "Join by invite"),
-        inviteForm(message),
-      ),
-      hasResume
-        ? h(
-            "section",
-            {},
-            h("h2", {}, "Keep playing"),
-            h("a", { href: `/rooms/${resume}` }, "Resume your previous room"),
-          )
-        : null,
     ),
   );
 }

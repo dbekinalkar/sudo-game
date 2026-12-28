@@ -185,8 +185,19 @@ try {
   });
   await page.goto(origin);
   await page
-    .getByRole("img", { name: "SUDO" })
+    .getByRole("img", { name: "SUDO", exact: true })
     .evaluate((logo) => logo.decode());
+  await page
+    .getByRole("img", { name: /Four-player SUDO match on Campus/ })
+    .evaluate((preview) => preview.decode());
+  assert.equal(
+    await page.getByRole("button", { name: "Join room" }).count(),
+    1,
+  );
+  assert.equal(
+    await page.getByRole("link", { name: "Join by invite" }).count(),
+    0,
+  );
   const headerBell = page.locator(".site-tools .notice-trigger");
   assert.equal(
     await headerBell.getAttribute("aria-label"),

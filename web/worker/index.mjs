@@ -1,6 +1,11 @@
 import { readPreview } from "../site/preview.mjs";
 import { loadEngine } from "./engine.mjs";
-import { activityConfiguration } from "./discord.mjs";
+import {
+  activityConfiguration,
+  discordProvider,
+  validActivityInstance,
+} from "./discord.mjs";
+import { roomLifetimeMs } from "./room.mjs";
 import {
   accountRequest,
   authRoute,
@@ -9,6 +14,7 @@ import {
   isDiscordCallback,
   issueGuest,
   randomId,
+  requireActivityMembership,
   resolvePlayer,
   stagingAllows,
 } from "./auth.mjs";
@@ -41,6 +47,14 @@ function roomRequest(env, id, operation, session, body) {
     method: "POST",
     body: JSON.stringify({ operation, session, body }),
   });
+}
+
+async function rememberRoom(env, subject, room, result) {
+  const { seat, expiresAt } = await result.clone().json();
+  if (seat)
+    await env.ACCOUNTS.getByName("accounts")
+      .rememberRoom(subject, room, expiresAt)
+      .catch(() => console.warn("Could not index the player's room."));
 }
 
 async function playerRooms(env, player, after) {
@@ -93,6 +107,7 @@ export default {
     }
 
     const collection = url.pathname === "/api/v1/rooms";
+    const sharedRoom = url.pathname === "/api/v1/activity/room";
     const list = collection && request.method === "GET";
     const create = collection && !list;
     const route = url.pathname.match(
@@ -102,7 +117,7 @@ export default {
     const auth = authRoute(url.pathname);
     const roomMethod = list
       ? "GET"
-      : create
+      : create || sharedRoom
         ? "POST"
         : Object.hasOwn(operations, operation)
           ? operations[operation]
@@ -114,7 +129,7 @@ export default {
 
     const activityRequest = request.headers.get("X-Sudo-Activity") === "1";
     const activity = activityRequest ? activityConfiguration(env) : null;
-    if (activityRequest && !activity)
+    if ((activityRequest || sharedRoom) && !activity)
       return failure("The Discord Activity is unavailable.", 404);
     if (!isDiscordCallback(url.pathname) || activity) {
       const origin = request.headers.get("Origin");
@@ -134,11 +149,13 @@ export default {
     const identity = auth ? null : await resolvePlayer(request, env, activity);
     if (activity && !auth && !identity.subject)
       return failure("Sign in through Discord to use the Activity.", 401);
-    if (env.STAGING_DISCORD_ONLY === "true" && !auth) {
+    const staging = env.STAGING_DISCORD_ONLY === "true";
+    let discordId;
+    if (!auth && (staging || sharedRoom || (activity && operation === "join"))) {
       if (!identity.subject)
         return failure("Sign in with Discord to use staging.", 401);
-      const discordId = await env.ACCOUNTS.getByName("accounts").linked(
-        "discord",
+      discordId = await env.ACCOUNTS.getByName("accounts").linked(
+        discordProvider,
         identity.subject,
       );
       if (!stagingAllows(env, discordId))
@@ -184,6 +201,41 @@ export default {
     if (auth) return accountRequest(request, env, url, body, activity);
 
     const { player } = identity;
+    if (sharedRoom) {
+      if (!validActivityInstance(body.instance))
+        return failure("Invalid Discord Activity instance.", 400);
+      const limit = await env.ROOM_CREATION_LIMIT.limit({
+        key: `activity:${player}`,
+      });
+      if (!limit.success)
+        return failure(
+          "Too many Activity room requests. Try again in a minute.",
+          429,
+          { "Retry-After": "60" },
+        );
+      const denied = await requireActivityMembership(
+        activity,
+        body.instance,
+        discordId,
+      );
+      if (denied) return denied;
+      const { room, expires } = await env.ACCOUNTS.getByName("accounts")
+        .bindActivityRoom(
+          activity.clientId,
+          body.instance,
+          randomId(),
+          roomLifetimeMs(env),
+        );
+      const result = await roomRequest(env, room, "activity-open", player, {
+        expiresAt: expires,
+      });
+      if (!result.ok) return result;
+      await rememberRoom(env, player, room, result);
+      return Response.json(
+        { room },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
     if (list) {
       const after = url.searchParams.get("after") ?? "";
       if (after && !/^[a-f0-9]{32}$/.test(after))
@@ -193,6 +245,14 @@ export default {
     const issueSession = !player && (create || operation === "join");
     const session = issueSession ? randomId() : player;
     const room = create ? randomId() : route[1];
+    if (activity && operation === "join") {
+      const instance = await env.ACCOUNTS.getByName("accounts")
+        .activityInstance(activity.clientId, room);
+      if (instance) {
+        const denied = await requireActivityMembership(activity, instance, discordId);
+        if (denied) return denied;
+      }
+    }
     const result = await roomRequest(env, room, operation, session, body);
     if (
       session &&
@@ -200,15 +260,8 @@ export default {
       (create ||
         operation === "join" ||
         (operation === "lobby" && url.searchParams.has("remember")))
-    ) {
-      const { seat, expiresAt } = await result.clone().json();
-      if (seat)
-        await env.ACCOUNTS.getByName("accounts")
-          .rememberRoom(session, room, expiresAt)
-          .catch(() => {
-            console.warn("Could not index the player's room.");
-          });
-    }
+    )
+      await rememberRoom(env, session, room, result);
     if (!result.ok || (!create && !issueSession)) return result;
     const headers = new Headers(result.headers);
     if (issueSession) headers.set("Set-Cookie", issueGuest(url, session));

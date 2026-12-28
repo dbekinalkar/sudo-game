@@ -32,6 +32,14 @@ export class Accounts extends DurableObject {
       subject TEXT NOT NULL, room TEXT NOT NULL, expires INTEGER NOT NULL,
       PRIMARY KEY (subject, room)
     )`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS activity_room (
+      application TEXT NOT NULL, instance TEXT NOT NULL,
+      room TEXT NOT NULL UNIQUE, expires INTEGER NOT NULL,
+      PRIMARY KEY (application, instance)
+    )`);
+    this.sql.exec(
+      "CREATE INDEX IF NOT EXISTS activity_room_expiry ON activity_room (expires)",
+    );
     this.sql.exec(
       "CREATE INDEX IF NOT EXISTS membership_expiry ON room_membership (expires)",
     );
@@ -58,17 +66,59 @@ export class Accounts extends DurableObject {
       this.sql.exec("DELETE FROM auth_attempt WHERE expires <= ?", now);
       this.sql.exec("DELETE FROM account_session WHERE expires <= ?", now);
       this.sql.exec("DELETE FROM room_membership WHERE expires <= ?", now);
+      this.sql.exec("DELETE FROM activity_room WHERE expires <= ?", now);
       const { next } = this.sql
         .exec(
           `SELECT MIN(expires) AS next FROM (
         SELECT MIN(expires) AS expires FROM auth_attempt UNION ALL
         SELECT MIN(expires) AS expires FROM account_session UNION ALL
-        SELECT MIN(expires) AS expires FROM room_membership
+        SELECT MIN(expires) AS expires FROM room_membership UNION ALL
+        SELECT MIN(expires) AS expires FROM activity_room
       )`,
         )
         .one();
       if (next !== null) await this.ctx.storage.setAlarm(next);
     });
+  }
+
+  bindActivityRoom(application, instance, candidate, lifetime) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const now = Date.now();
+      const existing = this.activityRoom(application, instance, now);
+      if (existing) return existing;
+      const expires = now + lifetime;
+      await this.scheduleCleanup(expires);
+      this.sql.exec(
+        "INSERT OR REPLACE INTO activity_room VALUES (?, ?, ?, ?)",
+        application,
+        instance,
+        candidate,
+        expires,
+      );
+      return { room: candidate, expires };
+    });
+  }
+
+  activityRoom(application, instance, now = Date.now()) {
+    return this.sql
+      .exec(
+        "SELECT room, expires FROM activity_room WHERE application = ? AND instance = ? AND expires > ?",
+        application,
+        instance,
+        now,
+      )
+      .toArray()[0] ?? null;
+  }
+
+  activityInstance(application, room) {
+    return this.sql
+      .exec(
+        "SELECT instance FROM activity_room WHERE application = ? AND room = ? AND expires > ?",
+        application,
+        room,
+        Date.now(),
+      )
+      .toArray()[0]?.instance ?? null;
   }
 
   begin(state, attempt) {

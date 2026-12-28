@@ -9,6 +9,11 @@ import {
 import { createMatchScreen } from "./match.mjs";
 import { createAccountControls } from "./account.mjs";
 import { activityClientId, requestApi } from "./api.mjs";
+import {
+  activityHref,
+  canInviteToActivity,
+  openDiscordInvite,
+} from "./activity.mjs";
 import { renderDesk } from "./home.mjs";
 import {
   factionById,
@@ -50,9 +55,10 @@ const account = createAccountControls(
 const path = location.pathname.replace(/\/$/, "") || "/";
 
 function showNavigation(current, signedIn) {
-  document.querySelector(".wordmark").href = signedIn ? "/my-rooms" : "/";
+  document.querySelector(".wordmark").href = activityHref(signedIn ? "/my-rooms" : "/");
   for (const link of document.querySelectorAll(".site-nav a")) {
     const destination = link.getAttribute("href");
+    link.href = activityHref(destination);
     link.hidden = signedIn && destination === "/";
     if (destination === current) link.setAttribute("aria-current", "page");
   }
@@ -381,7 +387,7 @@ function renderLobby() {
   const { config, seats, seat, host } = lobby;
   identity.textContent = seat
     ? `Seat ${seat}${host ? " · Host" : ""}`
-    : "Guest invite";
+    : activityClientId ? "Activity lobby" : "Guest invite";
   const settingsKey = JSON.stringify(config);
   const settings = document.querySelector("[data-settings]");
   const existingSettings =
@@ -420,7 +426,9 @@ function renderLobby() {
       ? h(
           "p",
           {},
-          "This match has started. Reopen the invite in your guest browser or sign in to a linked account.",
+          activityClientId
+            ? "This match has started. Go to My rooms to resume a match you joined."
+            : "This match has started. Reopen the invite in your guest browser or sign in to a linked account.",
         )
       : null,
     seat
@@ -434,6 +442,18 @@ function renderLobby() {
       ? button("Start match", () => update("start", {}), {
           class: "primary",
           disabled: !seats.every((entry) => entry.ready),
+        })
+      : null,
+    canInviteToActivity(room)
+      ? button("Invite in Discord", async ({ currentTarget }) => {
+          currentTarget.disabled = true;
+          try {
+            await openDiscordInvite();
+          } catch {
+            message("Discord couldn’t open the invite. You can share the room code.");
+          } finally {
+            currentTarget.disabled = false;
+          }
         })
       : null,
     button(activityClientId ? "Copy room code" : "Copy invite", async () => {
@@ -543,7 +563,7 @@ async function refresh() {
       lobby = null;
       app.classList.remove("match-app");
       app.inert = false;
-      app.replaceChildren(h("a", { href: "/" }, "Return home"));
+      app.replaceChildren(h("a", { href: activityHref("/") }, "Return home"));
       identity.textContent = "";
       message(error.message);
     } else {
@@ -600,7 +620,7 @@ if (staging && !stagingSession?.stagingAllowed) {
   const session = await account.ready;
   const signedIn = Boolean(session?.signedIn);
   const current = path === "/" && signedIn ? "/my-rooms" : path;
-  if (current !== path) history.replaceState(history.state, "", current);
+  if (current !== path) history.replaceState(history.state, "", activityHref(current));
   showNavigation(current, signedIn);
   renderDesk(app, current, session, message, account.signIn);
 }

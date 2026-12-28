@@ -57,11 +57,19 @@ set_target_properties(sudo_web_core PROPERTIES
 )
 
 find_program(NPM_EXECUTABLE npm REQUIRED)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  activity/package-lock.json activity/sdk.mjs)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/activity/package-lock.json" activity_lock_hash)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/activity/sdk.mjs" activity_source_hash)
+string(SHA256 activity_hash "${activity_lock_hash}${activity_source_hash}")
+string(SUBSTRING "${activity_hash}" 0 12 activity_version)
+set(activity_sdk "discord-sdk-${activity_version}.mjs")
+configure_file(site/activity.mjs.in "${site_dir}/activity.mjs" @ONLY)
 add_custom_command(
-  OUTPUT "${site_dir}/discord-sdk.mjs"
+  OUTPUT "${site_dir}/${activity_sdk}"
   COMMAND "${NPM_EXECUTABLE}" --prefix "${CMAKE_CURRENT_SOURCE_DIR}/activity"
-    run build -- --outfile=${site_dir}/discord-sdk.mjs
+    run build -- --outfile=${site_dir}/${activity_sdk}
   DEPENDS activity/sdk.mjs activity/package.json activity/package-lock.json
   VERBATIM
 )
-add_custom_target(sudo_discord_sdk ALL DEPENDS "${site_dir}/discord-sdk.mjs")
+add_custom_target(sudo_discord_sdk ALL DEPENDS "${site_dir}/${activity_sdk}")

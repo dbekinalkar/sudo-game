@@ -1,4 +1,5 @@
 import { activityClientId, requestApi } from "./api.mjs";
+import { activityHref, hasLaunch, openSharedRoom } from "./activity.mjs";
 import { button, element as h, field, titleCase } from "./ui.mjs";
 
 const roomsApi = "/api/v1/rooms";
@@ -18,7 +19,7 @@ function inviteForm(message) {
         const id = input.value
           .trim()
           .match(/(?:^|\/rooms\/)([a-f0-9]{32})\/?$/)?.[1];
-        if (id) location.assign(`/rooms/${id}`);
+        if (id) location.assign(activityHref(`/rooms/${id}`));
         else message(activityClientId ? "Enter a valid room code or link." : "Enter a valid SUDO room link.");
       },
     },
@@ -28,15 +29,23 @@ function inviteForm(message) {
 }
 
 function createRoom(message) {
+  const shared = activityClientId && hasLaunch;
   return button(
-    "Create room",
+    shared ? "Open Activity room" : "Create room",
     async ({ currentTarget }) => {
       currentTarget.disabled = true;
       try {
-        const { response } = await requestApi(roomsApi, {});
-        location.assign(response.headers.get("Location"));
+        if (shared) await openSharedRoom();
+        else {
+          const { response } = await requestApi(roomsApi, {});
+          location.assign(response.headers.get("Location"));
+        }
       } catch (error) {
-        message(error.message);
+        message(
+          shared && error.status === 429
+            ? `Try opening the Activity room again in ${error.retryAfter} seconds.`
+            : error.message,
+        );
         currentTarget.disabled = false;
       }
     },
@@ -69,7 +78,7 @@ function roomIndex() {
             {},
             h(
               "a",
-              { href: `/rooms/${room.id}`, class: "room-row" },
+              { href: activityHref(`/rooms/${room.id}`), class: "room-row" },
               h(
                 "span",
                 { class: "room-name" },
@@ -161,7 +170,9 @@ export function renderDesk(app, path, account, message, signIn) {
             "p",
             { class: "desk-muted" },
             account?.signedIn
-              ? "Resume a match or set up your next one"
+              ? activityClientId && hasLaunch
+                ? "Open your Discord lobby or resume a saved match."
+                : "Resume a match or set up your next one"
               : "Active rooms for this browser. Guests can join by invite.",
           ),
         ),

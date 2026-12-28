@@ -8,6 +8,7 @@ import {
   discordProvider,
   discordUser,
   exchangeDiscordCode,
+  validActivityInstance,
 } from "./discord.mjs";
 
 const prefix = "/api/v1/auth";
@@ -39,6 +40,21 @@ export function stagingAllows(env, discordId) {
     typeof env.STAGING_DISCORD_IDS === "string" &&
     env.STAGING_DISCORD_IDS.split(/[\s,]+/).includes(discordId),
   );
+}
+
+export async function requireActivityMembership(config, instance, discordId) {
+  try {
+    if (discordId && (await activityIncludes(config, instance, discordId)))
+      return null;
+    return failure("Join this SUDO Activity in Discord to continue.", 403);
+  } catch (error) {
+    if (error.retryAfter) {
+      return failure("Discord is busy. Try again shortly.", 429, {
+        "Retry-After": String(error.retryAfter),
+      });
+    }
+    return failure("Discord Activity membership could not be verified. Try again.", 503);
+  }
 }
 
 export function canCreateRoom(env, url, subject) {
@@ -201,8 +217,7 @@ export async function accountRequest(request, env, url, body, activity) {
       typeof code !== "string" ||
       !code ||
       code.length > 512 ||
-      typeof instance !== "string" ||
-      !/^[\w-]{1,160}$/.test(instance)
+      !validActivityInstance(instance)
     )
       return failure("Invalid Discord Activity sign-in request.", 400);
     let accessToken, profile;
@@ -214,12 +229,8 @@ export async function accountRequest(request, env, url, body, activity) {
     }
     if (!stagingAllows(env, profile.id))
       return failure("This Discord account is not on the staging allowlist.", 403);
-    try {
-      if (!(await activityIncludes(activity, instance, profile.id)))
-        return failure("Join the SUDO Activity in Discord to continue.", 403);
-    } catch {
-      return failure("Discord Activity membership could not be verified. Try again.", 503);
-    }
+    const denied = await requireActivityMembership(activity, instance, profile.id);
+    if (denied) return denied;
     const token = secretToken();
     await accounts.complete(
       discordProvider,
@@ -235,7 +246,11 @@ export async function accountRequest(request, env, url, body, activity) {
       "Set-Cookie",
       activitySession(activity, token, accountLifetime / 1000),
     );
-    return Response.json({ accessToken }, { headers });
+    const sharedRoom = await accounts.activityRoom(activity.clientId, instance);
+    return Response.json(
+      { accessToken, room: sharedRoom?.room ?? null },
+      { headers },
+    );
   }
   if (url.pathname === callbackPath) {
     const state = url.searchParams.get("state");

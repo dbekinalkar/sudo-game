@@ -3,6 +3,7 @@ import { readPreview } from "../site/preview.mjs";
 
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8787");
 const local = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname);
+const activityProxy = /^\d{17,20}\.discordsays\.com$/.test(base.hostname);
 const asset = await fetch(new URL("/engine/sudo_core.wasm", base));
 assert.equal(asset.status, 200);
 assert.match(asset.headers.get("content-type") ?? "", /^application\/wasm\b/);
@@ -27,6 +28,31 @@ if (local) {
       const engine = await createEngine();
       return JSON.parse(engine.UTF8ToString(engine._sudo_preview()));
     });
+    if (activityProxy) {
+      const proxy = await page.evaluate(async () => {
+        const headers = { "X-Sudo-Activity": "1" };
+        const [avatar, rooms, exchange] = await Promise.all([
+          fetch("/discord-cdn/embed/avatars/0.png"),
+          fetch("/api/v1/rooms", { headers }),
+          fetch("/api/v1/auth/discord/activity", {
+            method: "POST",
+            headers: { ...headers, "Content-Type": "application/json" },
+            body: "{}",
+          }),
+        ]);
+        return {
+          avatar: avatar.headers.get("Content-Type"),
+          rooms: rooms.status,
+          exchange: exchange.status,
+          exchangeError: (await exchange.json()).error,
+        };
+      });
+      assert.match(proxy.avatar ?? "", /^image\/png\b/);
+      assert.equal(proxy.rooms, 401);
+      // The request must pass the proxy-origin check and reach JSON validation.
+      assert.equal(proxy.exchange, 400);
+      assert.equal(proxy.exchangeError, "Invalid Discord Activity sign-in request.");
+    }
   } finally {
     await browser.close();
   }
@@ -67,6 +93,21 @@ if (process.argv.includes("--invite-only")) {
   });
   assert.equal(create.status, 401);
   assert.match((await create.json()).error, /Sign in with Discord/);
+}
+
+if (activityProxy) {
+  const rejected = await fetch(new URL("/api/v1/auth/discord/activity", base), {
+    method: "POST",
+    headers: {
+      Origin: "https://example.invalid",
+      "X-Sudo-Activity": "1",
+      "Content-Type": "application/json",
+    },
+    body: "{}",
+  });
+  assert.equal(rejected.status, 403);
+  assert.equal((await rejected.json()).error, "Origin mismatch.");
+  console.log("Discord avatar mapping, anonymous room gate, and API write origin passed.");
 }
 
 console.log(

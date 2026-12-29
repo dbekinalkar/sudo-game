@@ -586,11 +586,20 @@ function moduleMarket(view) {
   );
 }
 
-function virusGarden(view) {
+function virusGarden(view, showTarget = false) {
   if (!view.virusGarden) return null;
-  const { hosts, points, targetSuit } = view.virusGarden;
+  const { hosts, points, targetSuit, exposed, matchingClearings } = view.virusGarden;
   return panel("Virus garden",
-    h("p", {}, "Target suit ", suitBadge(targetSuit)),
+    showTarget ? h(
+      "dl",
+      { class: "player-summary virus-target" },
+      h("dt", {}, "Target suit"),
+      h("dd", {}, suitBadge(targetSuit)),
+      h("dt", {}, "Status"),
+      h("dd", {}, exposed ? "Exposed" : "Target"),
+      h("dt", {}, "Matching clearings"),
+      h("dd", {}, matchingClearings?.join(", ") || "None"),
+    ) : null,
     h("div", { class: "service-tracks" },
       ["Compute", "Storage", "Network"].map((suit, index) =>
         h("div", { class: "service-track" },
@@ -607,27 +616,54 @@ function virusGarden(view) {
   );
 }
 
-function opponent(view, rival, choose) {
+function factionTabs(view, group, seat, choose, content) {
+  const id = `faction-${group}`;
+  const label = group === "players" ? "Public information by faction" : "Turn sheets by faction";
+  return h("div", { class: "faction-browser" },
+    h("div", {
+      class: "faction-tabs",
+      role: "tablist",
+      "aria-label": label,
+      onkeydown: (event) => {
+        const last = view.players.length;
+        const next = {
+          ArrowLeft: seat === 1 ? last : seat - 1,
+          ArrowRight: seat === last ? 1 : seat + 1,
+          Home: 1,
+          End: last,
+        }[event.key];
+        if (!next) return;
+        event.preventDefault();
+        choose(next);
+      },
+    }, view.players.map((player) =>
+      button(
+        [factionIcon(player.seat, player.faction), playerName(view, player.seat)],
+        () => choose(player.seat),
+        {
+          id: `${id}-${player.seat}`,
+          class: factionClass(player),
+          role: "tab",
+          "data-rival": group === "players" ? player.seat : null,
+          "aria-controls": `${id}-panel`,
+          "aria-selected": String(seat === player.seat),
+          tabindex: seat === player.seat ? 0 : -1,
+        },
+      ),
+    )),
+    h("div", {
+      id: `${id}-panel`,
+      class: "faction-subpanel",
+      role: "tabpanel",
+      "aria-labelledby": `${id}-${seat}`,
+      tabindex: 0,
+    }, content),
+  );
+}
+
+function opponent(view, rival) {
   const player = view.players[rival - 1];
   return [
-    panel(
-      "Players",
-      h(
-        "div",
-        { class: "choice-row" },
-        view.players.map((p) =>
-          button(
-            [factionIcon(p.seat, p.faction), " " + p.faction],
-            () => choose(p.seat),
-            {
-              class: factionClass(p),
-              "data-rival": p.seat,
-              "aria-pressed": String(p.seat === rival),
-            },
-          ),
-        ),
-      ),
-    ),
     panel(
       h("span", { class: factionClass(player) },
         factionIcon(player.seat, player.faction), " ", wormName(player), " · Public information"),
@@ -663,7 +699,7 @@ function opponent(view, rival, choose) {
     wormPanel(view, player),
     view.worms?.[player.seat - 1] ? subroutineMarket(view) : null,
     player.faction === "IBM" ? queuePanel(view) : null,
-    player.faction === "Virus" ? virusGarden(view) : null,
+    player.faction === "Virus" ? virusGarden(view, true) : null,
     player.faction === "Microsoft"
       ? microsoftTracks(view.microsoftTracks)
       : null,
@@ -702,7 +738,7 @@ export function createMatchScreen(
   const main = h("div", { class: "match-shell" });
   const effects = h("div", { class: "match-effects", "aria-hidden": "true" });
   root.replaceChildren(live, main, effects);
-  let view, selected, rival, draft, boardObserver, notice;
+  let view, selected, rival, sheetSeat, draft, boardObserver, notice;
   let actionsLoaded = false;
   const setupDraftKey = () =>
     "sudo:placement:" + location.pathname + ":" + view.seat;
@@ -1832,32 +1868,36 @@ export function createMatchScreen(
           section = hand();
           break;
         case "Players":
-          section = opponent(view, rival, (seat) => {
+          section = factionTabs(view, "players", rival, (seat) => {
             rival = seat;
             render();
-            focus(`[data-rival="${seat}"]`);
-          });
+            focus(`#faction-players-${seat}`);
+          }, opponent(view, rival));
           break;
-        case "Faction":
-          section = [
-            ...(expansionTurnSheet(view) ?? [turnSheet(view)]),
-            wormPanel(view, view.players[view.seat - 1], {
+        case "Faction": {
+          const seat = sheetSeat ?? view.seat;
+          const player = view.players[seat - 1];
+          const own = seat === view.seat;
+          section = factionTabs(view, "sheet", seat, (next) => {
+            sheetSeat = next;
+            render();
+            focus(`#faction-sheet-${next}`);
+          }, [
+            expansionTurnSheet(view, player) ?? turnSheet(view, player) ??
+              panel("Turn sheet", h("p", {}, "Available once this seat has a faction.")),
+            own ? expansionPanel(view, player, true) : null,
+            own ? wormPanel(view, player, {
               options: draft?.choices?.options,
               pending: draft?.loading || sending,
               choose: chooseOption,
-            }),
-            factionGuide(view.players[view.seat - 1].faction),
-            view.players[view.seat - 1].faction === "Virus"
-              ? virusGarden(view)
-              : null,
-            view.players[view.seat - 1].faction === "IBM"
-              ? queuePanel(view)
-              : null,
-            diagnostics
-              ? panel("Faction state", h("pre", {}, view.details))
-              : null,
-          ];
+            }) : null,
+            factionGuide(player.faction),
+            own && player.faction === "Virus" ? virusGarden(view) : null,
+            own && player.faction === "IBM" ? queuePanel(view) : null,
+            own && diagnostics ? panel("Faction state", h("pre", {}, view.details)) : null,
+          ]);
           break;
+        }
         case "Modules":
           section = moduleMarket(view);
           break;

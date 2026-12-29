@@ -1524,11 +1524,70 @@ body:has(.match-app) .masthead {
   padding-inline: 12px;
 }
 .service-heading,
-.managed-service {
+.managed-service-name {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
+}
+.managed-services {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.managed-service {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--match-control-line);
+  border-radius: 8px;
+  background: var(--match-surface);
+}
+.managed-service[data-enabled="true"] {
+  border-color: var(--faction-aws);
+  background: color-mix(in srgb, var(--faction-aws) 12%, var(--match-surface));
+}
+.managed-service-name {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  min-block-size: 24px;
+  line-height: 1.2;
+}
+.faction-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--match-control-line);
+}
+.match-app .faction-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  border-color: transparent;
+  border-bottom-width: 2px;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+}
+.match-app .faction-tabs button:hover {
+  background: var(--match-control);
+}
+.match-app .faction-tabs button[aria-selected="true"] {
+  border-color: var(--match-control-line);
+  border-bottom-color: var(--match-tab-accent);
+  background: var(--match-raised);
+}
+.match-app .faction-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+.faction-subpanel > .panel:first-child {
+  margin-top: 0;
+  border-top: 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
 }
 .player-summary {
   display: grid;
@@ -1739,10 +1798,13 @@ body:has(.match-app) .masthead {
 }
 .match-chrome .match-scores {
   display: grid;
-  grid-template-columns: repeat(var(--score-columns, 4), minmax(0, 1fr));
+  grid-template-columns: repeat(var(--score-columns, 4), minmax(0, max-content));
+  justify-content: start;
+  justify-self: start;
   align-items: start;
   gap: 0.2rem;
   min-inline-size: 0;
+  max-inline-size: 100%;
 }
 .match-scores[data-player-count="2"] {
   --score-columns: 2;

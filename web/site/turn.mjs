@@ -366,12 +366,11 @@ export function currentStep(view) {
   ]?.find(([step]) => step === view.step)?.[1];
 }
 
-export function turnSheet(view, suppliedPlan, overview) {
-  const faction = view.players[view.seat - 1].faction;
+export function turnSheet(view, { seat, faction }, suppliedPlan, overview) {
   const plan = suppliedPlan ?? plans[faction === "Worm 2" ? "Worm" : faction];
   if (!plan) return null;
   const current =
-    view.seat === view.active && !view.winner ? phases.indexOf(view.phase) : -1;
+    seat === view.active && !view.winner ? phases.indexOf(view.phase) : -1;
   const response =
     view.response &&
     h(

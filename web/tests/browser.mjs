@@ -210,6 +210,11 @@ try {
   assert.deepEqual(await current(host), before);
   const top = host.locator(".match-chrome");
   assert.match(await top.getByRole("link", { name: "Home" }).locator("img").getAttribute("src"), /sudo\.svg$/);
+  const scoreGutter = await top.evaluate((node) => {
+    const lastScore = node.querySelector(".match-scores li:last-child").getBoundingClientRect();
+    return node.querySelector(".feedback-tools").getBoundingClientRect().left - lastScore.right;
+  });
+  if (!mobile) assert(scoreGutter > 100, "Desktop scores should stay compact near Home");
   if (mobile) {
     await top.getByRole("button", { name: /^Match menu/ }).tap();
     assert.equal(await host.getByRole("tab").first().textContent(), "Actions");
@@ -229,6 +234,11 @@ try {
     assert.deepEqual(header.rows, [header.rows[0], header.rows[0], header.rows[2], header.rows[2]]);
     assert(header.rows[0] < header.rows[2]);
     await openSection(host, "Players");
+    const factions = host.getByRole("tablist", { name: "Public information by faction" });
+    const virus = factions.getByRole("tab", { name: "Virus", exact: true });
+    await virus.tap();
+    assert.equal(await virus.getAttribute("aria-selected"), "true");
+    await host.getByRole("heading", { name: "Virus · Public information" }).waitFor();
     assert.deepEqual(await host.evaluate(() => {
       const outer = document.scrollingElement;
       const panel = document.querySelector(".board-workspace");

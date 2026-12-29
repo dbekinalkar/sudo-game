@@ -1549,6 +1549,9 @@ body:has(.match-app) .masthead {
 .keep-controls p {
   margin: 0;
 }
+.aws-map-selection {
+  padding-inline: 12px;
+}
 .service-heading,
 .managed-service {
   display: flex;

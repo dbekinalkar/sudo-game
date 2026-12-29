@@ -852,6 +852,10 @@ export function createMatchScreen(
   const focus = (selector) =>
     main.querySelector(selector)?.focus({ preventScroll: true });
   const mapOption = (option) => Boolean(option.site || option.anchor);
+  const awsSplit = ({ neighbors, minimum }) =>
+    `2 at ${draft.prefix[0]} · ${neighbors.map((site) =>
+      `${minimum + Number(draft.prefix.slice(1).includes(site))} at ${site}`,
+    ).join(" · ")}`;
 
   function selectTab(name) {
     tab = name;
@@ -868,6 +872,32 @@ export function createMatchScreen(
 
   function selectNode(id) {
     selected = id;
+    if (draft?.awsExtras?.some((option) => option.value === id)) {
+      if (draft.loading || sending) return;
+      selected = null;
+      const index = draft.prefix.indexOf(id, 1);
+      const { extras } = awsSetupDistribution(view, draft.prefix[0]);
+      if (index >= 1) {
+        for (const list of [draft.prefix, draft.sites, draft.labels])
+          list.splice(index, 1);
+      } else if (draft.prefix.length <= extras) {
+        const option = draft.awsExtras.find((entry) => entry.value === id);
+        draft.prefix.push(id);
+        draft.sites.push(id);
+        draft.labels.push(option.label);
+      }
+      const complete = draft.prefix.length === extras + 1;
+      draft.choices = {
+        ...draft.choices,
+        complete,
+        options: complete
+          ? []
+          : draft.awsExtras.filter(({ value }) => !draft.prefix.includes(value)),
+      };
+      render();
+      focus(`[data-node="${id}"]`);
+      return;
+    }
     const option = draft?.choices?.options.find((option) => option.site === id);
     if (option && !draft.loading) chooseOption(option.value);
     else {
@@ -894,15 +924,22 @@ export function createMatchScreen(
         prefix.pop();
         reply = await query(prefix);
       }
+      const awsMultiselect =
+        activeDraft.command === "setup-aws" && view.draftPlacement && prefix.length;
+      // Keep the homeland's legal options available when a completed split is edited.
+      const awsExtras = awsMultiselect
+        ? (prefix.length === 1 ? reply : await query(prefix.slice(0, 1))).options
+        : null;
       if (id !== epoch || view.revision !== revision || draft !== activeDraft)
         return;
       activeDraft.prefix = prefix;
       activeDraft.labels.length = prefix.length;
       activeDraft.sites.length = prefix.length;
       activeDraft.choices = reply;
+      activeDraft.awsExtras = awsExtras;
       for (const option of reply.options)
         if (option.site) activeDraft.offeredSites.add(option.site);
-      if (reply.options.some(mapOption)) tab = "Board";
+      if (awsExtras || reply.options.some(mapOption)) tab = "Board";
       else if (phone.matches && activeDraft.command !== "keep") tab = "Actions";
       const march = activeDraft.command === "march" && prefix.length >= 3;
       if (!march) activeDraft.firstMove = null;
@@ -1171,9 +1208,7 @@ export function createMatchScreen(
               "div",
               { class: "build-quote" },
               h("p", {}, `${awsPlacement.extras - draft.prefix.length + 1} extra processes left to place.`),
-              h("p", {}, `2 at ${draft.prefix[0]} · ${awsPlacement.neighbors.map((site) =>
-                `${awsPlacement.minimum + Number(draft.prefix.slice(1).includes(site))} at ${site}`,
-              ).join(" · ")}`),
+              h("p", {}, awsSplit(awsPlacement)),
             )
           : null,
         draft.command === "end" && view.phase === "Run"
@@ -1404,11 +1439,14 @@ export function createMatchScreen(
             : null,
           draft.prefix.length
             ? button(
-                "Back",
+                draft.awsExtras ? "Change homeland" : "Back",
                 () => {
-                  draft.prefix.pop();
-                  draft.labels.pop();
-                  draft.sites.pop();
+                  if (draft.awsExtras) draft.offeredSites.clear();
+                  for (const list of [draft.prefix, draft.labels, draft.sites]) {
+                    if (draft.awsExtras) list.length = 0;
+                    else list.pop();
+                  }
+                  draft.awsExtras = null;
                   void queryDraft();
                 },
                 { id: "back-draft", disabled: sending || draft.loading },
@@ -1736,8 +1774,30 @@ export function createMatchScreen(
           : h("span", { class: "muted" }, "Empty"),
       );
       board.append(peek);
+      const mapTools = board.querySelector(".board-tools");
+      const boardHeader = h("div", { class: "board-header" });
+      mapTools.replaceWith(boardHeader);
+      boardHeader.append(mapTools);
+      if (draft?.awsExtras) {
+        const distribution = awsSetupDistribution(view, draft.prefix[0]);
+        const { extras } = distribution;
+        const count = draft.prefix.length - 1;
+        boardHeader.prepend(h(
+          "div",
+          { class: "keep-controls aws-map-selection" },
+          h("p", { role: "status" },
+            extras
+              ? `${count} of ${extras} extra-process clearings selected. Tap or click a selected clearing to remove it.`
+              : "The five processes divide evenly. Review the split and confirm."),
+          phone.matches ? h("p", {}, awsSplit(distribution)) : null,
+          phone.matches ? button("Confirm AWS placement",
+            () => play(draft.command, draft.prefix),
+            { class: "primary", disabled: sending || draft.loading || !draft.choices?.complete },
+          ) : null,
+        ));
+      }
       if (phone.matches)
-        board.prepend(button(
+        boardHeader.prepend(button(
           draft ? label(draft.command) + " · Actions" : "Actions",
           () => selectTab("Actions"),
           { class: "phone-actions-link" },

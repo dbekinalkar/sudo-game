@@ -10,6 +10,12 @@ struct AwsSetup {
   bool operator==(const AwsSetup &) const = default;
 };
 
+struct AwsDraftSetup {
+  AwsSetup placement;
+  std::vector<NodeId> extras;
+  bool operator==(const AwsDraftSetup &) const = default;
+};
+
 enum class AwsRunStep { console, services, enable };
 enum class AwsCenter { data, billing };
 enum class AwsService {

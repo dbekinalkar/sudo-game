@@ -1,4 +1,5 @@
 import { info } from "./turn.mjs";
+import { factionForTerm, factionPattern } from "./assets/phrases.mjs";
 import { routeBetween } from "./routes.mjs";
 import { button, element as h } from "./ui.mjs";
 import { landscapes } from "./positions.mjs";
@@ -12,60 +13,16 @@ import {
   tokenIcon,
 } from "./assets/icons.mjs";
 
-const factionTerms = {
-  Microsoft: [
-    "Microsoft",
-    "Microsoft HQ",
-    "Deployment Server",
-    "License Generator",
-    "Build Server",
-    "System Restore",
-    "Run as Administrator",
-  ],
-  IBM: [
-    "IBM",
-    "Mainframe",
-    "Mainframes",
-    "System ABEND",
-    "Cold Start",
-    "System Operator",
-    "System Operators",
-    "System Job",
-    "System Jobs",
-  ],
-  GNU: [
-    "GNU",
-    "Copyleft",
-    "Clean Install",
-    "Distribution",
-    "Distributions",
-    "Maintainer",
-    "Maintainers",
-    "Repo",
-  ],
-  Worm: ["Worm", "Worm pawn"],
-  "Worm 2": ["Worm 2"],
-  Virus: ["Virus", "Infected Host", "Infected Hosts"],
-  AWS: ["AWS", "Gateway", "Data Center", "Billing Center"],
-  "AT&T": ["AT&T", "Exchange"],
-  Botnet: ["Botnet", "Payload", "DDoS", "Lockout", "Blackmail", "Phishing"],
-  "AI Swarm": ["AI Swarm", "Orchestrator", "Overload"],
-  "Scale AI": ["Scale AI", "Labeling Center"],
-  SpaceX: ["SpaceX", "StarLink", "StarShield", "Constellation"],
-  CrowdStrike: ["CrowdStrike", "Detection Endpoint", "Prevention Endpoint"],
-  "Dancing Bears": ["Dancing Bears", "Persistence"],
-};
-const factionForTerm = new Map(
-  Object.entries(factionTerms).flatMap(([faction, terms]) =>
-    terms.map((term) => [term.toLowerCase(), factionTone(faction)]),
-  ),
-);
-const factionPattern = new RegExp(
-  "\\b(?:" +
-    [...factionForTerm.keys()].sort((a, b) => b.length - a.length).join("|") +
-    "|seat [1-4])\\b",
-  "gi",
-);
+function regionPosition(layout, id, boundary) {
+  // Campus F1's centroid lands inside the B1 clearing control.
+  if (layout === landscapes.campus && id === "F1") return [34, 17];
+  const points = boundary.map((site) => layout.points[site]).filter(Boolean);
+  return points.length
+    ? [0, 1].map(
+        (axis) => points.reduce((sum, point) => sum + point[axis], 0) / points.length,
+      )
+    : [50, 50];
+}
 
 export function decorateMatchText(root, players) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -85,7 +42,7 @@ export function decorateMatchText(root, players) {
     const parts = [];
     let offset = 0;
     for (const match of matches) {
-      const word = match[0].toLowerCase();
+      const word = match[0].toLowerCase().replace(/\s+/g, " ");
       if (["Init", "Run", "Sync"].includes(match[0])) {
         parts.push(
           node.data.slice(offset, match.index),
@@ -146,12 +103,10 @@ function draw(canvas, view, layout) {
     ctx.strokeStyle = regionLine;
     ctx.fill();
     ctx.stroke();
-    const points = boundary.map(point);
-    const average = (axis) =>
-      points.reduce((sum, xy) => sum + xy[axis], 0) / points.length;
     ctx.fillStyle = regionLabel;
     ctx.font = "11px monospace";
-    ctx.fillText(id, average(0), average(1));
+    const [x, y] = regionPosition(layout, id, boundary);
+    ctx.fillText(id, x * width / 100, y * height / 100);
   }
   const origin = canvas.getBoundingClientRect();
   for (const control of canvas.parentElement.querySelectorAll(".clearing")) {
@@ -451,13 +406,7 @@ export function mapPanel(view, selected, options, mode, callbacks) {
     const option = legal.get(region.id);
     const boundary =
       layout.regions.find(([id]) => id === region.id)?.[1] ?? region.adjacent;
-    const nearby = boundary.map((id) => layout.points[id]).filter(Boolean);
-    const coords = nearby.length
-      ? [0, 1].map(
-          (axis) =>
-            nearby.reduce((sum, point) => sum + point[axis], 0) / nearby.length,
-        )
-      : [50, 50];
+    const coords = regionPosition(layout, region.id, boundary);
     coordinates[region.id] = coords;
     const occupants = view.players.filter(({ pawn }) => pawn === region.id);
     graph.append(

@@ -403,7 +403,8 @@ TEST_CASE(
     play(match, draft->seat, DraftFaction{faction});
     return draft->seat;
   };
-  play(match, choose(Faction::aws), SetupCommand{AwsSetup{NodeId::a1}});
+  play(match, choose(Faction::aws),
+       SetupCommand{AwsDraftSetup{{NodeId::a1}, {NodeId::b1, NodeId::b2}}});
   play(match, choose(Faction::gnu), SetupCommand{GnuSetup{}});
   const auto setup_worm = [&](Faction faction) {
     const auto seat = choose(faction);

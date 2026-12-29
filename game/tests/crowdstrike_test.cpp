@@ -336,7 +336,8 @@ TEST_CASE("CrowdStrike Advanced setup places four home processes and a "
     if (first == Faction::spacex)
       play(match, picker, SetupCommand{SpaceXSetup{NodeId::b1}});
     else if (first == Faction::aws)
-      play(match, picker, SetupCommand{AwsSetup{NodeId::d3}});
+      play(match, picker,
+           SetupCommand{AwsDraftSetup{{NodeId::d3}, {NodeId::c2, NodeId::d2}}});
     else
       play(match, picker,
            SetupCommand{IbmSetup{NodeId::d3, IbmOperator::compiler}});

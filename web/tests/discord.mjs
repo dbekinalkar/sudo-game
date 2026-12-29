@@ -281,12 +281,17 @@ async function checkActivityIframe() {
       });
     for (const width of [1360, 740]) {
       await page.setViewportSize({ width, height: 900 });
-      await frame.getByLabel("Match actions").waitFor({ state: "visible" });
+      if (width > 760)
+        await frame.getByLabel("Match actions").waitFor({ state: "visible" });
       for (const label of ["Board", "Hand", "Log", "Help"]) {
+        if (width <= 760)
+          await frame.getByRole("button", { name: /^Match menu/ }).click();
         const tab = frame.getByRole("tab", { name: label, exact: true });
         await tab.focus({ timeout: 12000 });
         await tab.press("Enter");
-        assert.equal(await tab.getAttribute("aria-selected"), "true");
+        if (width <= 760)
+          await frame.getByRole("button", { name: "Match menu · " + label }).waitFor();
+        else assert.equal(await tab.getAttribute("aria-selected"), "true");
       }
     }
     await frame.getByRole("link", { name: "My rooms" }).click();

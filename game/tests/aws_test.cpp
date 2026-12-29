@@ -210,14 +210,44 @@ TEST_CASE("Two-seat Advanced draft offers exactly three militants with AWS") {
   }));
   const auto picker = offered.draft->seat;
   accept(session, picker, DraftFaction{Faction::aws});
-  accept(session, picker, SetupCommand{AwsSetup{home}});
+  auto legacy_record = session.record();
+  legacy_record.version = 60;
+  auto legacy = MatchSession::replay(legacy_record);
+  REQUIRE(legacy);
+  accept(*legacy, picker, SetupCommand{AwsSetup{home}});
+  CHECK(legacy->view_for(picker)
+            .board[node_index(NodeId::a2)]
+            .processes[seat_index(picker)] == 2);
+  replay_equal(*legacy);
+  CHECK_FALSE(session.valid_setup(picker, SetupCommand{AwsSetup{home}}));
+  CHECK_FALSE(session.valid_setup(
+      picker, SetupCommand{AwsDraftSetup{{home}, {NodeId::b1, NodeId::b1}}}));
+  CHECK_FALSE(session.valid_setup(
+      picker, SetupCommand{AwsDraftSetup{{home}, {NodeId::b1, NodeId::d3}}}));
+  auto alternate = session;
+  auto exactly_even = session;
+  accept(alternate, picker,
+         SetupCommand{AwsDraftSetup{{home}, {NodeId::a2, NodeId::b1}}});
+  accept(exactly_even, picker, SetupCommand{AwsSetup{NodeId::b3}});
+  accept(session, picker,
+         SetupCommand{AwsDraftSetup{{home}, {NodeId::b1, NodeId::b2}}});
   const auto placed = session.view_for(picker);
   std::size_t total = 0;
   for (const auto &node : placed.board)
     total += node.processes[seat_index(picker)];
   CHECK(total == 7);
   CHECK(placed.aws->gateways[node_index(home)]);
+  CHECK(placed.board[node_index(NodeId::a2)].processes[seat_index(picker)] ==
+        1);
+  CHECK(alternate.view_for(picker)
+            .board[node_index(NodeId::a2)]
+            .processes[seat_index(picker)] == 2);
+  CHECK(exactly_even.view_for(picker)
+            .board[node_index(NodeId::a2)]
+            .processes[seat_index(picker)] == 1);
   replay_equal(session);
+  replay_equal(alternate);
+  replay_equal(exactly_even);
 }
 
 TEST_CASE("AWS Service Outage removes a Quota and repeats the seeded discard") {

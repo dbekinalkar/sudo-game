@@ -67,3 +67,13 @@ export function rosterError({
     ? ""
     : "A draft needs at least one militant and one more faction than seats.";
 }
+export function awsSetupDistribution(view, home) {
+  const neighbors = [...new Set(view.links.flatMap(({ from, to, kind }) =>
+    kind !== "open" ? [] : from === home ? [to] : to === home ? [from] : [],
+  ))].filter((id) => !view.nodes.find((node) => node.id === id)?.headquarters);
+  return {
+    neighbors,
+    minimum: neighbors.length ? Math.floor(5 / neighbors.length) : 0,
+    extras: neighbors.length ? 5 % neighbors.length : 0,
+  };
+}

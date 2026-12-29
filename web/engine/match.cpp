@@ -155,6 +155,14 @@ void write_expansions(std::ostream &out, const PlayerView &view) {
   const auto counts = [&](const auto &values) {
     json_list(out, values, [&](auto value) { out << value; });
   };
+  if (view.virus) {
+    out << ",\"virusGarden\":{\"hosts\":";
+    counts(view.virus->hosts);
+    out << ",\"points\":";
+    counts(virus_host_points);
+    json_text(out << ",\"targetSuit\":", virus_suit_name(view.virus->target));
+    out << '}';
+  }
   const auto nodes = [&](const auto &values) {
     json_list(out, values,
               [&](NodeId site) { json_text(out, map.node(site).name); });

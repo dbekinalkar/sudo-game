@@ -3,6 +3,17 @@ import { factionClass, moduleIcons } from "./assets/icons.mjs";
 import { info } from "./turn.mjs";
 
 const moduleLabel = (name) => (moduleIcons[name] ?? "◇") + " " + name;
+const managedServiceRules = {
+  CloudFormation: "Reveal any card to place a Data Center or Billing Center in any clearing you rule.",
+  Security: "Initiate a battle.",
+  "Transit Gateway": "Take a move.",
+  ECS: "Take up to two moves or initiate up to two battles.",
+  "AWS Marketplace": "Spend one or more cards of the same suit. Score one point per card.",
+  Lambda: "Take the action of an enabled Tier 1 or Tier 2 Managed Service.",
+  "Direct Connect": "Score two points if all three Gateways are on the map.",
+  "AWS Billing": "Score one point per Billing Center on the map.",
+  EC2: "Score one point per Data Center on the map.",
+};
 const list = (rows) =>
   h(
     "ul",
@@ -186,7 +197,7 @@ export function expansionPanel(view, player) {
         ),
         h(
           "h3",
-          {},
+          { class: "service-heading" },
           "Managed services",
           info("Managed service", expansionHelp["Managed service"]),
         ),
@@ -194,10 +205,16 @@ export function expansionPanel(view, player) {
           aws.catalog.map((service) =>
             h(
               "span",
-              {},
-              h("strong", {}, service.name),
-              ` · Tier ${service.tier} · ${service.used ? "Used" : service.enabled ? "Ready" : "Reveal " + service.reveals}`,
-              aws.outage.includes(service.id) ? " · At risk of outage" : "",
+              { class: "managed-service" },
+              h("strong", { class: "faction-text faction-aws" }, service.name),
+              info(service.name, managedServiceRules[service.name]),
+              h(
+                "span",
+                { class: "muted" },
+                `Tier ${service.tier} · Reveal ${service.reveals}`,
+                service.used ? " · Used" : service.enabled ? " · Ready" : "",
+                aws.outage.includes(service.id) ? " · At risk of outage" : "",
+              ),
             ),
           ),
         ),

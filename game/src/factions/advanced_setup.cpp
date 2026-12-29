@@ -137,7 +137,7 @@ std::vector<NodeId> preferred_homelands(const BoardMap &map,
 
 bool StandardSetup::apply_advanced(Seat actor, const SetupCommand &command,
                                    CampusBoard &board, const BoardMap &map,
-                                   const SeatOrder &order) {
+                                   const SeatOrder &order, bool legacy_aws) {
   if (waiting != actor)
     return false;
   const auto faction = faction_for(actor);
@@ -340,7 +340,10 @@ bool StandardSetup::apply_advanced(Seat actor, const SetupCommand &command,
     return place_botnet(actor, *choice, board, map, true);
   if (const auto *choice = std::get_if<AttSetup>(&command))
     return place_att(actor, *choice, board, map);
-  if (const auto *choice = std::get_if<AwsSetup>(&command)) {
+  const auto *distribution = std::get_if<AwsDraftSetup>(&command);
+  const auto *aws =
+      distribution ? &distribution->placement : std::get_if<AwsSetup>(&command);
+  if (aws) {
     if (faction != Faction::aws || aws_home)
       return false;
     const auto neighbors = [&](NodeId home) {
@@ -359,14 +362,35 @@ bool StandardSetup::apply_advanced(Seat actor, const SetupCommand &command,
         candidates.push_back(node.id);
     }
     const auto allowed = preferred_homelands(map, candidates, homelands, 1);
-    if (std::ranges::find(allowed, choice->home) == allowed.end())
+    if (std::ranges::find(allowed, aws->home) == allowed.end())
       return false;
-    const auto adjacent = neighbors(choice->home);
-    board[node_index(choice->home)].processes[seat] = 2;
-    for (std::size_t process = 0; process < 5; ++process)
-      ++board[node_index(adjacent[process % adjacent.size()])].processes[seat];
-    aws_home = choice->home;
-    homelands.push_back(choice->home);
+    const auto adjacent = neighbors(aws->home);
+    constexpr std::size_t extra_processes = 5;
+    const auto remainder = extra_processes % adjacent.size();
+    std::vector<NodeId> extras;
+    if (distribution) {
+      extras = distribution->extras;
+      if (extras.size() != remainder)
+        return false;
+      std::ranges::sort(extras);
+      if (std::ranges::adjacent_find(extras) != extras.end() ||
+          std::ranges::any_of(extras, [&](NodeId node) {
+            return std::ranges::find(adjacent, node) == adjacent.end();
+          }))
+        return false;
+    } else if (legacy_aws) {
+      extras.assign(adjacent.begin(), adjacent.begin() + remainder);
+    } else if (remainder) {
+      return false;
+    }
+    board[node_index(aws->home)].processes[seat] = 2;
+    for (const auto node : adjacent)
+      board[node_index(node)].processes[seat] +=
+          extra_processes / adjacent.size();
+    for (const auto node : extras)
+      ++board[node_index(node)].processes[seat];
+    aws_home = aws->home;
+    homelands.push_back(aws->home);
     return true;
   }
   return apply(actor, command, board, map, order, false);

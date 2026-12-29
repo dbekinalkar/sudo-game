@@ -76,7 +76,7 @@ async function attach(context, seat, debug = false, project = (view) => view) {
     await page.goto(base + room + (debug ? "?debug=1" : ""));
   }
   try {
-    await page.getByRole("tab", { name: "Board", exact: true }).waitFor();
+    await page.locator(".match-shell[data-revision]").waitFor();
   } catch (error) {
     const status = await page
       .locator("#status")
@@ -595,6 +595,19 @@ async function reconnectBattle() {
     const ibm = await attach(ibmContext, 3);
     const virus = await attach(virusContext, 1);
     const observer = await attach(bystander, 4);
+    const region = observer.locator('button[data-node="F1"]');
+    const clearing = observer.locator('button[data-node="B1"]');
+    const regionBounds = await region.boundingBox();
+    const clearingBounds = await clearing.boundingBox();
+    assert(regionBounds && clearingBounds);
+    assert(
+      regionBounds.x + regionBounds.width <= clearingBounds.x ||
+        clearingBounds.x + clearingBounds.width <= regionBounds.x ||
+        regionBounds.y + regionBounds.height <= clearingBounds.y ||
+        clearingBounds.y + clearingBounds.height <= regionBounds.y,
+    );
+    await region.click();
+    await clearing.click();
     const boardGeometry = () =>
       ibm.evaluate(() =>
         [".network-map", ".map-dock"].map((selector) =>
@@ -640,7 +653,7 @@ async function reconnectBattle() {
     );
     assert(
       await ibm
-        .getByText(/3 cards in hand/)
+        .getByText("Cards in hand", { exact: true })
         .first()
         .isVisible(),
     );
@@ -684,7 +697,14 @@ async function reconnectBattle() {
         .locator(".faction-ibm")
         .first()
         .evaluate((node) => getComputedStyle(node).color),
-      "rgb(192, 204, 255)",
+      await ibm.evaluate(() => {
+        const sample = document.createElement("span");
+        sample.style.color = "var(--faction-ibm)";
+        document.body.append(sample);
+        const color = getComputedStyle(sample).color;
+        sample.remove();
+        return color;
+      }),
     );
     await ibm.getByRole("tab", { name: "Board" }).press("Enter");
     await open(ibm, "job");
@@ -699,9 +719,13 @@ async function reconnectBattle() {
       await observer.getByRole("button", { name: "Pass", exact: true }).count(),
       0,
     );
+    await virus.setViewportSize({ width: 390, height: 860 });
+    await virus.getByRole("button", { name: /^Match menu/ }).click();
+    await virus.getByRole("tab", { name: "Actions" }).click();
     await open(virus, "interrupt");
     await pick(virus, "2");
     await confirm(virus);
+    assert.equal(await virus.evaluate(() => document.documentElement.scrollWidth), 390);
     await ibm.reload();
     await ibm
       .getByRole("heading", { name: "Battle at D2 · Counter" })
@@ -1221,7 +1245,7 @@ async function matchInformation() {
     const licenseIcon = graph
       .getByTitle("1 License token")
       .locator(".game-icon");
-    const iconSource = (node) => getComputedStyle(node).maskImage;
+    const iconSource = (node) => getComputedStyle(node, "::before").maskImage;
     assert.match(
       await hqIcon.evaluate(iconSource),
       /icons\/tokens\/microsoft-hq-token\.svg/,
@@ -1248,7 +1272,7 @@ async function matchInformation() {
     const scoreIcons = await owner
       .locator(".match-scores .game-icon")
       .evaluateAll((icons) =>
-        icons.map((icon) => getComputedStyle(icon).maskImage),
+        icons.map((icon) => getComputedStyle(icon, "::before").maskImage),
       );
     assert.equal(new Set(scoreIcons).size, before.players.length);
     assert.match(
@@ -1528,6 +1552,13 @@ async function moduleOwnership() {
         .allTextContents(),
       ["0", "—", "Worm · Thief ×1"],
     );
+    await page.getByRole("button", { name: "Info: Compiler" }).click();
+    await page.locator(":popover-open").getByText(/repair a damaged module/).waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("tab", { name: "Players" }).click();
+    await page.getByRole("heading", { name: /Worm · Thief · Public information/ }).waitFor();
+    await page.getByRole("heading", { name: "Shared Subroutines" }).waitFor();
+    assert.equal(await page.locator(".trust-track").count(), 1);
     await page.getByRole("tab", { name: "Hand" }).click();
     assert.equal(
       await page.locator("[data-card]").count(),
@@ -1573,14 +1604,15 @@ async function privateKeep() {
     const original = call("view", 4);
     const otherHand = call("view", 2).hand;
     await player.reload();
-    await player.getByRole("button", { name: "Keep three" }).press("Enter");
-
-    for (const card of original.hand.slice(0, 3))
-      await player.locator(`[data-next-option="${card.id}"]`).press("Enter");
+    for (const [index, card] of original.hand.slice(0, 3).entries()) {
+      if (index)
+        await player.locator("#phone-hand").press("ArrowRight");
+      await player.locator(`#keep-card-${card.id}`).press("Enter");
+    }
     const response = player.waitForResponse((item) =>
       item.url().endsWith("/action"),
     );
-    await player.locator("[data-submit-choice]").press("Enter");
+    await player.getByRole("button", { name: "Confirm starting hand" }).press("Enter");
     assert((await response).ok());
     await other.locator(`[data-revision="${original.revision + 1}"]`).waitFor();
     assert.deepEqual(call("view", 4).hand, original.hand.slice(0, 3));
@@ -1691,9 +1723,14 @@ async function replayExpansion(
         await help.press("Escape");
       }
       for (const arg of args) {
-        const option = page.locator(
+        let option = page.locator(
           `button[data-next-option="${arg}"]:enabled`,
         );
+        if (command === "worm-damage") {
+          await option.waitFor();
+          await page.getByRole("tab", { name: "Turn sheet" }).click();
+          option = page.locator(`button[data-module-slot="${arg}"]:enabled`);
+        }
         await option.press("Enter");
       }
       const confirm = page.locator("[data-submit-choice]:enabled");

@@ -216,7 +216,11 @@ std::string render_view(const PlayerView &view) {
                  "with backbone nodes and prices from 1 to 4.\n";
           break;
         case Faction::aws:
-          out << "Choose setup-aws NODE for the first Gateway.\n";
+          out << "Choose setup-aws NODE for the first Gateway.";
+          if (view.draft)
+            out << " Append one distinct adjacent node for each extra process "
+                   "after dividing five evenly among eligible neighbors.";
+          out << '\n';
           break;
         case Faction::count:
           break;
@@ -1350,8 +1354,18 @@ std::optional<SetupCommand> parse_setup(std::string_view input,
   const auto node = map.find_node(home);
   if (!node)
     return std::nullopt;
-  if (command == "setup-aws" && !(fields >> extra))
-    return AwsSetup{*node};
+  if (command == "setup-aws") {
+    if (!(fields >> extra))
+      return AwsSetup{*node};
+    AwsDraftSetup result{{*node}, {}};
+    do {
+      const auto site = map.find_node(extra);
+      if (!site || result.extras.size() == 5)
+        return std::nullopt;
+      result.extras.push_back(*site);
+    } while (fields >> extra);
+    return result;
+  }
   if (command == "setup-virus") {
     std::string name;
     if (!(fields >> name) || fields >> extra)
@@ -1472,6 +1486,11 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
             << map.node(virus->home).name;
       } else if (const auto *aws = std::get_if<AwsSetup>(&*entry.setup)) {
         out << "AWS placed a Gateway at " << map.node(aws->home).name;
+      } else if (const auto *aws = std::get_if<AwsDraftSetup>(&*entry.setup)) {
+        out << "AWS placed a Gateway at " << map.node(aws->placement.home).name
+            << " and assigned extra processes to";
+        for (const auto site : aws->extras)
+          out << ' ' << map.node(site).name;
       } else if (std::holds_alternative<BearsSetup>(*entry.setup)) {
         out << "Dancing Bears placed three Cells and their Operators";
       } else if (const auto *crowd =

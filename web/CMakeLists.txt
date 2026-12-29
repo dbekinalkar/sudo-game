@@ -21,8 +21,14 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 execute_process(COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/engine/card-text.mjs"
   OUTPUT_VARIABLE card_text COMMAND_ERROR_IS_FATAL ANY)
 configure_file(site/cards.mjs.in "${site_dir}/cards.mjs" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/../design/game/LAW.md"
+  "${CMAKE_CURRENT_SOURCE_DIR}/engine/worm-profile-text.mjs")
+execute_process(COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/engine/worm-profile-text.mjs"
+  OUTPUT_VARIABLE worm_profile_text COMMAND_ERROR_IS_FATAL ANY)
+configure_file(site/worm-profiles.mjs.in "${site_dir}/worm-profiles.mjs" @ONLY)
 foreach(asset IN ITEMS index.html entry.mjs preview.html browser.mjs preview.mjs game.mjs match.mjs game.css ui.mjs board.mjs rules.mjs turn.mjs routes.mjs cues.mjs results.mjs
-    action-names.mjs setup.mjs expansions.mjs worms.mjs account.mjs api.mjs home.mjs site.css assets/colors.css assets/icons.mjs assets/sound.mjs assets/campus-in-play.webp)
+    action-names.mjs setup.mjs expansions.mjs worms.mjs account.mjs api.mjs home.mjs site.css assets/colors.css assets/phrases.mjs assets/icons.mjs assets/sound.mjs assets/campus-in-play.webp)
   configure_file("site/${asset}" "${site_dir}/${asset}" COPYONLY)
 endforeach()
 

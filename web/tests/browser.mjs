@@ -3,6 +3,11 @@ import { chromium } from "playwright-core";
 
 const base = process.argv[2] ?? "http://127.0.0.1:8787";
 const mobile = process.env.SUDO_MOBILE === "1";
+async function openSection(page, name) {
+  if (mobile)
+    await page.getByRole("button", { name: /^Match menu/ }).tap();
+  await page.getByRole("tab", { name, exact: true }).click();
+}
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
   args: ["--no-sandbox"],
@@ -57,7 +62,7 @@ try {
   await activate(host.getByRole("button", { name: "Start match" }));
   const clients = [host, ...guests];
   for (const page of clients)
-    await page.getByRole("tab", { name: "Board", exact: true }).waitFor();
+    await page.locator(".match-shell[data-revision]").waitFor();
   const current = async (page) => {
     const id = new URL(url).pathname.split("/").at(-1);
     return (await page.request.get(`${base}/api/v1/rooms/${id}/view`)).json();
@@ -69,6 +74,7 @@ try {
     const page = clients[index];
     await page.bringToFront();
     const command = views[index].commands.split(" ")[0];
+    if (mobile) await openSection(page, "Actions");
     const action = page.locator(`[data-open-action="${command}"]:enabled`);
     await action.waitFor();
     if (!mobile) {
@@ -123,6 +129,7 @@ try {
   await actor
     .locator(`.match-shell[data-revision="${start.revision}"]`)
     .waitFor();
+  if (mobile) await openSection(actor, "Actions");
   const legal = actor.locator("[data-open-action]:enabled");
   await legal.first().waitFor();
   const end = actor.locator('[data-open-action="end"]:enabled');
@@ -164,6 +171,7 @@ try {
   }
   await host.bringToFront();
   await host.locator(`[data-revision="${start.revision + 1}"]`).waitFor();
+  if (mobile) await openSection(host, "Board");
 
   if (mobile) await host.locator(".clearing-list").waitFor();
   else await submitChoice(host.getByRole("button", { name: "Show node list" }));
@@ -179,6 +187,7 @@ try {
   else await host.keyboard.press("Escape");
   await host.locator(":popover-open").waitFor({ state: "hidden" });
   if (!mobile) await host.setViewportSize({ width: 1280, height: 800 });
+  if (mobile) await openSection(host, "Actions");
   const rail = host.locator(".map-dock");
   const railBounds = () =>
     rail.evaluate((node) => node.getBoundingClientRect().toJSON());
@@ -197,9 +206,25 @@ try {
   if (!mobile) await host.setViewportSize({ width: 1440, height: 850 });
   const before = await current(host);
   await host.reload();
-  await host.getByRole("tab", { name: "Board", exact: true }).waitFor();
+  await host.locator(".match-shell[data-revision]").waitFor();
   assert.deepEqual(await current(host), before);
-  await submitChoice(host.getByRole("tab", { name: "Hand", exact: true }));
+  await openSection(host, "Hand");
+  if (mobile) {
+    await host.getByRole("button", { name: "Settings", exact: true }).tap();
+    await host.getByText("Feedback settings", { exact: true }).waitFor();
+    await host.getByRole("button", { name: "Settings", exact: true }).tap();
+    if (before.hand.length > 1) {
+      const carousel = host.locator("#phone-hand");
+      assert.match(await carousel.getAttribute("aria-label"), /^Card 1 of/);
+      await carousel.evaluate((node) => {
+        for (const [type, clientX] of [["touchstart", 225], ["touchend", 120]])
+          node.dispatchEvent(new TouchEvent(type, { changedTouches: [
+            new Touch({ identifier: 1, target: node, clientX }),
+          ] }));
+      });
+      assert.match(await carousel.getAttribute("aria-label"), /^Card 2 of/);
+    }
+  }
   const foreign = (await Promise.all(guests.map(current))).flatMap(
     ({ hand }) => hand,
   );

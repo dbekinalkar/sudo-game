@@ -391,7 +391,11 @@ async function checkActivityMatch(port, browserAccount) {
     const seat = table.placementSeat ?? table.response?.responder ?? table.active;
     const revision = table.revision;
     const available = await callSeat(seat, "choices", { revision });
-    const command = priority.find((item) => available.actions.includes(item));
+    // The live room uses a random deal. Battles can require a loss assignment
+    // or another mandatory response outside the normal turn shortcuts.
+    const command =
+      priority.find((item) => available.actions.includes(item)) ??
+      available.actions[0];
     assert(command, available.actions.join(" "));
     const args = [];
     for (;;) {

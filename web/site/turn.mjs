@@ -192,6 +192,23 @@ const plans = {
       ],
     ],
   ],
+  SpaceX: [
+    [
+      [null, "Compile", "Optional", "Activate ground stations to pay matching compile costs."],
+      [null, "Reinforce", "Choose one", "Place one process at each StarShield station."],
+      [null, "Reconnect", "Choose one", "Flip any number of StarShield stations to StarLink. The faction that rules each flipped station draws a card."],
+    ],
+    [
+      [null, "Take up to 3 actions", null, "Combine Deploy and Escalate in any order."],
+      [null, "Deploy", "Optional", "Move into a clearing from any number of adjacent clearings, once each. Then you may battle there or place a StarLink if you rule the clearing and it has no station."],
+      [null, "Escalate", "Optional", "Flip a StarLink to StarShield or place a StarShield on the backbone or at a SpaceX process. Recruit at each StarShield, then discard a random card if you have one."],
+    ],
+    [
+      [null, "Retaliate", "Required", "Battle at each StarShield station where you can start a battle."],
+      [null, "Uplink", "Optional", "Spend one card to score one point per StarLink matching its suit. You cannot score the Orbital suit."],
+      [null, "Draw and discard", "Required", "Draw one card plus one more with 2–3 StarLinks, two more with 4–7, or three more with 8 or more. Discard down to five cards."],
+    ],
+  ],
   Virus: [
     [
       [

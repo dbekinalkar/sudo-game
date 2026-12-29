@@ -88,6 +88,7 @@ struct AwsView {
   std::array<bool, campus_node_count> gateways{};
   std::vector<CardId> revealed;
   std::array<bool, aws_catalog.size()> enabled{};
+  std::array<bool, aws_catalog.size()> broken{};
   std::array<std::size_t, 3> quotas{3, 3, 3};
   std::array<bool, aws_catalog.size()> used{};
   std::optional<AwsFollowUp> follow_up;

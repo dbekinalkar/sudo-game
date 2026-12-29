@@ -42,7 +42,7 @@ export const moduleRules = {
 const trust = ["Neutral", "First aid", "Second aid", "Allied", "Hostile"];
 const trackNames = ["CPU", "Data Cache", "RAM"];
 
-export function wormPanel(view, player, choice = {}) {
+export function wormPanel(view, player, choice = {}, showProfile = true) {
   const worm = view.worms?.[player.seat - 1];
   if (!worm) return null;
   const tracks = new Map(trackNames.map((name) => [name, []]));
@@ -77,8 +77,9 @@ export function wormPanel(view, player, choice = {}) {
     h("ul", { class: "worm-rack" }, modules.length ? modules.map(tile) : h("li", { class: "muted" }, "Empty")),
   );
   return panel(
-    wormName(player),
-    h("p", {}, worm.pawn, " ", profileInfo(worm.profile)),
+    showProfile
+      ? h("span", { class: "faction-detail-row" }, wormName(player), profileInfo(worm.profile))
+      : "Worm modules",
     worm.damage ? h("p", {}, "Pending module damage · " + worm.damage) : null,
     rack("Inventory", inventory),
     h("div", { class: "worm-tracks" }, [...tracks].map(([name, items]) => rack(name + " track", items))),

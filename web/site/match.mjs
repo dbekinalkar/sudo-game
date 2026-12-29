@@ -665,8 +665,12 @@ function opponent(view, rival) {
   const player = view.players[rival - 1];
   return [
     panel(
-      h("span", { class: factionClass(player) },
-        factionIcon(player.seat, player.faction), " ", wormName(player), " · Public information"),
+      h("span", { class: factionClass(player) + " faction-detail-row" },
+        factionIcon(player.seat, player.faction),
+        wormName(player),
+        player.profile ? profileInfo(player.profile) : null,
+        " · Public information",
+      ),
       h(
         "dl",
         { class: "player-summary" },
@@ -696,7 +700,7 @@ function opponent(view, rival) {
         : null,
     ),
     expansionPanel(view, player),
-    wormPanel(view, player),
+    wormPanel(view, player, undefined, false),
     view.worms?.[player.seat - 1] ? subroutineMarket(view) : null,
     player.faction === "IBM" ? queuePanel(view) : null,
     player.faction === "Virus" ? virusGarden(view, true) : null,

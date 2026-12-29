@@ -90,6 +90,7 @@ MatchSession::Frame::choose_aws_outage(Seat actor,
     return CommandStatus::aws_outage_required;
   const auto index = static_cast<std::size_t>(choice.service);
   aws.enabled[index] = false;
+  aws.broken[index] = true;
   aws.outage.clear();
   events.push_back({.kind = EventKind::aws_outage,
                     .actor = actor,
@@ -328,6 +329,7 @@ CommandStatus MatchSession::Frame::aws_action(Seat actor,
       reveal(card);
     --aws.quotas[entry.tier - 1];
     aws.enabled[service] = true;
+    aws.broken[service] = false;
     ++turn.actions_spent;
     SeatCounts points{};
     points[seat_index(actor)] = entry.tier;

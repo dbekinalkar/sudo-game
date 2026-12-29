@@ -301,6 +301,27 @@ body:not(:has(.match-app)) :focus-visible,
   gap: 12px;
   flex-wrap: wrap;
 }
+.copy-invite-control {
+  display: inline-block;
+}
+.copy-invite-feedback {
+  position: fixed;
+  z-index: 2;
+  inset-inline: 12px;
+  inset-block-end: 12px;
+  margin-inline: auto;
+  inline-size: max-content;
+  max-inline-size: calc(100% - 24px);
+}
+.copy-invite-feedback:not(:empty) {
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border: 1px solid var(--desk-line);
+  border-radius: 6px;
+  background: var(--desk-panel);
+  color: var(--desk-text);
+  overflow-wrap: anywhere;
+}
 .hero-copy .invite-form {
   margin-block-start: 24px;
 }

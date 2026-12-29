@@ -158,14 +158,14 @@ void write_expansions(std::ostream &out, const PlayerView &view) {
   const auto counts = [&](const auto &values) {
     json_list(out, values, [&](auto value) { out << value; });
   };
-  if (view.virus) {
+  if (view.virus && view.standard && view.standard->virus) {
     out << ",\"virusGarden\":{\"hosts\":";
     counts(view.virus->hosts);
     out << ",\"points\":";
     counts(virus_host_points);
     const auto target = virus_suit_name(view.virus->target);
     json_text(out << ",\"targetSuit\":", target);
-    out << ",\"exposed\":" << bool_text(view.virus->exposed)
+    out << ",\"exposed\":" << bool_text(view.turn && view.virus->exposed)
         << ",\"matchingClearings\":";
     std::vector<std::string_view> matching;
     for (const auto &node : map.nodes)
@@ -210,6 +210,7 @@ void write_expansions(std::ostream &out, const PlayerView &view) {
                 service.name)
           << ",\"tier\":" << service.tier << ",\"reveals\":" << service.reveals
           << ",\"enabled\":" << bool_text(aws.enabled[i])
+          << ",\"broken\":" << bool_text(aws.broken[i])
           << ",\"used\":" << bool_text(aws.used[i]) << '}';
     }
     out << ']';

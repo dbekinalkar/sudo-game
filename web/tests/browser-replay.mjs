@@ -1671,9 +1671,6 @@ async function replayExpansion(
       const [command, ...args] = action.split(" ");
       const page = pages[seat - 1];
       const view = call("view", seat);
-      const watcher = page.waitForResponse((item) =>
-        item.url().endsWith("/action"),
-      );
       await page
         .locator(`.match-shell[data-revision="${view.revision}"]`)
         .waitFor();
@@ -1697,6 +1694,23 @@ async function replayExpansion(
         }
       }
       const control = page.locator(`[data-open-action="${command}"]:enabled`);
+      if (
+        command === "end" &&
+        name === "botnet" &&
+        view.players[seat - 1].faction === "Botnet" &&
+        view.phase === "Init" &&
+        !view.response
+      ) {
+        if (view.botnet.step === 0)
+          await control.getByText("Begin Flip", { exact: true }).waitFor();
+        if (view.botnet.step === 1)
+          await control.getByText("Begin Recruit", { exact: true }).waitFor();
+      }
+      const watcher = page.waitForResponse((item) =>
+        item.url().endsWith("/action"),
+      );
+      // The guided control checks below may fail before we await the response.
+      void watcher.catch(() => {});
       await control.press("Enter");
       if (command === "att" && args[0] === "exchange") {
         const operation = page.locator(

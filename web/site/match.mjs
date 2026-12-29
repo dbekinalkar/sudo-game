@@ -49,7 +49,6 @@ import { cues } from "./assets/sound.mjs";
 
 const tabs = ["Board", "Faction", "Hand", "Players", "Modules", "Log", "Help"];
 const names = {
-  end: "Finish phase",
   march: "March",
   job: "Run IBM job",
   submit: "Queue a job",
@@ -99,6 +98,22 @@ const simple = new Set([
   "retry-attack",
   "storage-hub",
 ]);
+function continueLabel(view, localCompile) {
+  if (localCompile) return "Pass compile";
+  const next = view.commands
+    .split(/\n|\s+\|\s+/)
+    .map((prompt) => prompt.trim())
+    .find((prompt) => prompt.startsWith("end to "));
+  if (next) return titleCase(next.slice("end to ".length));
+  const faction = view.players[view.active - 1].faction;
+  if (view.phase === "Run" && faction === "IBM" && view.ibm?.running)
+    return "Finish queue";
+  if (view.phase === "Run" && faction === "AWS" && view.aws?.step === 0)
+    return "Advance to Managed Services";
+  if (view.phase === "Run" && faction === "Microsoft") return "Finish Run";
+  return view.phase ? "Continue " + view.phase : "Continue";
+}
+
 function actionDescription(command, view, localCompile) {
   if (command === "open-link")
     return "Spend a card to open a closed Firewall route and score one point.";
@@ -111,11 +126,12 @@ function actionDescription(command, view, localCompile) {
       view.players[view.active - 1].faction === "IBM"
     )
       return "Finish the queue and enter Sync.";
-    return {
-      Init: "Start Run.",
-      Run: "End Run and enter Sync.",
-      Sync: "Complete this Sync step.",
-    }[view.phase];
+    if (
+      view.phase === "Run" &&
+      view.players[view.active - 1].faction === "Microsoft"
+    )
+      return "End Run and enter Sync.";
+    return null;
   }
   if (command === "job" && view.ibm?.next)
     return `Resolve a queued ${view.ibm.next} job.`;
@@ -1179,6 +1195,13 @@ export function createMatchScreen(
           ? h("p", {}, `Waiting for ${playerName(view, response.responder)}`)
           : null;
     if (draft) {
+      const advance =
+        draft.command === "end" ? continueLabel(view, localCompile) : null;
+      const advancement =
+        advance &&
+        (view.phase === "Run" && view.players[view.active - 1].faction === "Microsoft"
+          ? `Continue to Sync · ${Math.max(0, view.actionLimit - view.actionsSpent)} unused actions.`
+          : actionDescription("end", view, localCompile));
       const answer = draft.choices;
       const setupTerm =
         draft.command === "setup-microsoft"
@@ -1198,9 +1221,7 @@ export function createMatchScreen(
       const awsPlacement = draft.command === "setup-aws" && view.draftPlacement &&
         draft.prefix.length ? awsSetupDistribution(view, draft.prefix[0]) : null;
       return draftPanel(
-        localCompile && draft.command === "end"
-          ? "Pass compile"
-          : label(draft.command),
+        advance ?? label(draft.command),
         abend,
         description,
         job,
@@ -1213,18 +1234,7 @@ export function createMatchScreen(
               h("p", {}, awsSplit(awsPlacement)),
             )
           : null,
-        draft.command === "end" && view.phase === "Run"
-          ? h(
-              "p",
-              {},
-              view.ibm?.running &&
-                view.players[view.active - 1].faction === "IBM"
-                ? "Finish the queue and continue to Sync."
-                : localCompile
-                  ? "Pass optional compilation and start Run Jobs."
-                  : `Continue to Sync · ${Math.max(0, view.actionLimit - view.actionsSpent)} unused actions.`,
-            )
-          : null,
+        advancement ? h("p", {}, advancement) : null,
         actionDescription(draft.command, view, localCompile) &&
           draft.command !== "end" &&
           !(draft.command === "build" && !draft.prefix.length)
@@ -1420,8 +1430,10 @@ export function createMatchScreen(
           { class: "action-footer" },
           answer?.complete
             ? button(
-                localCompile && draft.command === "end"
-                  ? "Start Run Jobs"
+                advance
+                  ? localCompile
+                    ? "Start Run Jobs"
+                    : advance
                   : draft.command === "march"
                     ? draft.prefix.length === 3
                       ? "Confirm one move"
@@ -1493,6 +1505,7 @@ export function createMatchScreen(
         { class: "action-list" },
         visibleActions().map((command) => {
           const legal = actions.includes(command);
+          const effect = actionDescription(command, view, localCompile);
           return button(
             h(
               "span",
@@ -1500,12 +1513,11 @@ export function createMatchScreen(
               h(
                 "strong",
                 { id: "action-name-" + command },
-                localCompile && command === "end"
-                  ? "Pass compile"
+                command === "end"
+                  ? continueLabel(view, localCompile)
                   : label(command),
               ),
-              (!legal && !loadingActions) ||
-                actionDescription(command, view, localCompile)
+              (!legal && !loadingActions) || effect
                 ? h(
                     "small",
                     { id: "action-effect-" + command },
@@ -1521,7 +1533,7 @@ export function createMatchScreen(
                         ].includes(command)
                         ? "Action limit reached."
                         : "No legal choices right now."
-                      : actionDescription(command, view, localCompile),
+                      : effect,
                   )
                 : null,
             ),
@@ -1543,8 +1555,7 @@ export function createMatchScreen(
               disabled: sending || loadingActions || !legal,
               "aria-labelledby": "action-name-" + command,
               "aria-describedby":
-                (!legal && !loadingActions) ||
-                actionDescription(command, view, localCompile)
+                (!legal && !loadingActions) || effect
                   ? "action-effect-" + command
                   : null,
             },
@@ -1829,7 +1840,7 @@ export function createMatchScreen(
           break;
         case "Faction":
           section = [
-            expansionTurnSheet(view) ?? turnSheet(view),
+            ...(expansionTurnSheet(view) ?? [turnSheet(view)]),
             wormPanel(view, view.players[view.seat - 1], {
               options: draft?.choices?.options,
               pending: draft?.loading || sending,

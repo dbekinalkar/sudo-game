@@ -41,9 +41,9 @@ import {
   factionIcon,
   factionTone,
   moduleIcon,
-  moduleIcons,
   serviceIcon,
   suitIcons,
+  uiIcon,
 } from "./assets/icons.mjs";
 import { cues } from "./assets/sound.mjs";
 
@@ -365,7 +365,7 @@ function turnProgress(view) {
 function scores(view) {
   return h(
     "ul",
-    { class: "match-scores", "aria-label": "Scores" },
+    { class: "match-scores", "aria-label": "Scores", "data-player-count": view.players.length },
     view.players.map((player) =>
       h(
         "li",
@@ -504,83 +504,69 @@ function microsoftTracks(tracks) {
 
 function moduleMarket(view) {
   if (!view.moduleMarket) return null;
+  const copies = [];
+  const starters = [];
+  for (const { name, available, owners } of view.moduleMarket) {
+    for (let index = 0; index < available; index++)
+      copies.push({ name, location: "Available to compile" });
+    for (const [index, count] of owners.entries()) {
+      for (let copy = 0; copy < count; copy++)
+        copies.push({ name, owner: view.players[index], location: "Compiled" });
+    }
+  }
+  for (const [index, player] of view.players.entries()) {
+    for (const module of view.worms?.[index]?.modules ?? []) {
+      const group = module.starting ? starters : copies;
+      group.push({
+        name: module.name,
+        owner: player,
+        location: module.starting ? "Worm starting module" : "Worm modules",
+        state: module.damaged ? "Damaged" : module.ready ? "Ready" : "Exhausted",
+      });
+    }
+    if (player.faction === "AI Swarm" && view.swarm) {
+      for (const track of ["command", "capacity"])
+        for (const name of view.swarm[track])
+          copies.push({ name, owner: player, location: titleCase(track) + " rack" });
+    }
+    if (player.faction === "Dancing Bears" && view.bears) {
+      for (const module of view.bears.arsenal)
+        copies.push({
+          name: module.name,
+          owner: player,
+          location: "Arsenal",
+          state: module.ready ? "Ready" : "Exhausted",
+        });
+    }
+  }
+  const tiles = (items) =>
+    h("ul", { class: "module-grid" }, items.map(({ name, owner, location, state }) =>
+      h(
+        "li",
+        {
+          class: "module-tile" + (owner ? " " + factionClass(owner) : ""),
+          "data-module": name,
+          "data-owner": owner?.faction,
+        },
+        h("div", { class: "module-tile-face" },
+          moduleIcon(name),
+          info(name, h("div", {},
+            h("p", {}, moduleRules[name]),
+            h("dl", { class: "player-summary" },
+              h("dt", {}, "Owner"), h("dd", {}, owner ? wormName(owner) : "Unclaimed"),
+              h("dt", {}, "Location"), h("dd", {}, location),
+              state ? [h("dt", {}, "State"), h("dd", {}, state)] : null,
+            ),
+          )),
+        ),
+        h("span", { class: "screen-reader" }, name + " · " + (owner?.faction ?? location)),
+        owner ? factionIcon(owner.seat, owner.faction) : null,
+      ),
+    ));
   return panel(
     "Modules",
-    h(
-      "table",
-      { class: "module-market" },
-      h(
-        "thead",
-        {},
-        h(
-          "tr",
-          {},
-          ["Module", "To compile", "Compiled owners", "Worm inventory"].map(
-            (name) => h("th", { scope: "col" }, name),
-          ),
-        ),
-      ),
-      h(
-        "tbody",
-        {},
-        view.moduleMarket.map((module) =>
-          h(
-            "tr",
-            {},
-            h(
-              "th",
-              { scope: "row" },
-              h(
-                "span",
-                { class: "module-icon", "aria-hidden": "true" },
-                moduleIcon(module.name),
-              ),
-              h("span", { class: "screen-reader" }, module.name),
-              info(module.name, moduleRules[module.name]),
-            ),
-            h("td", {}, module.available),
-            h(
-              "td",
-              {},
-              module.owners.some(Boolean)
-                ? module.owners.flatMap((count, index) =>
-                    count
-                      ? [
-                          h(
-                            "span",
-                            { class: "module-owner " + factionClass(view.players[index]) },
-                            factionIcon(view.players[index].seat, view.players[index].faction),
-                            `${view.players[index].faction} ×${count}`,
-                          ),
-                        ]
-                      : [],
-                  )
-                : "—",
-            ),
-            h(
-              "td",
-              {},
-              Array.isArray(module.wormInventories)
-                ? module.wormInventories.some(Boolean)
-                  ? module.wormInventories.flatMap((count, i) =>
-                      count
-                        ? [
-                            h(
-                              "span",
-                              { class: "module-owner " + factionClass(view.players[i]) },
-                              factionIcon(view.players[i].seat, view.players[i].faction),
-                              wormName(view.players[i]) + " ×" + count,
-                            ),
-                          ]
-                        : [],
-                    )
-                  : "—"
-                : module.wormInventory || "—",
-            ),
-          ),
-        ),
-      ),
-    ),
+    copies.length ? tiles(copies) : h("p", { class: "muted" }, "No modules in play."),
+    starters.length ? h("section", {}, h("h3", {}, "Worm starting modules"), tiles(starters)) : null,
   );
 }
 
@@ -722,7 +708,7 @@ export function createMatchScreen(
   });
   let audition = "response";
   let phoneMenu = false;
-  let phoneSettings = false;
+  let settingsOpen = false;
   let handIndex = 0;
   for (const event of ["pointerdown", "keydown"])
     root.addEventListener(event, () => {
@@ -731,46 +717,58 @@ export function createMatchScreen(
   const preferences = () =>
     h(
       "div",
-      { class: "feedback-tools", "data-settings-open": phoneSettings ? "yes" : "no" },
-      phone.matches
-        ? button("⚙", () => {
-            phoneSettings = !phoneSettings;
-            render();
-          }, {
-            id: "phone-settings",
-            "aria-label": "Settings",
-            "aria-expanded": String(phoneSettings),
-          })
-        : null,
-      button(
-        feedback.values.audio ? "Sound on" : "Sound muted",
-        async () => {
-          if (feedback.values.audio) {
-            mixer.stop();
-            feedback.update({ audio: false });
-          } else {
-            try {
-              if (!(await mixer.enable())) return;
-              feedback.update({ audio: true });
-              mixer.play("response", feedback.values.volume);
-            } catch {
-              return;
-            }
-          }
-          render();
-        },
-        {
-          id: "sound-toggle",
-          "aria-label": feedback.values.audio
-            ? "Mute game sounds"
-            : "Enable game sounds",
-          "aria-pressed": String(feedback.values.audio),
-        },
-      ),
+      { class: "feedback-tools" },
+      button(uiIcon("settings"), () => {
+        settingsOpen = !settingsOpen;
+        if (settingsOpen) matchNotice.open = false;
+        render();
+      }, {
+        id: "match-settings",
+        "aria-label": "Settings",
+        "aria-controls": "match-feedback",
+        "aria-expanded": String(settingsOpen),
+      }),
+      matchNotice,
       h(
-        "details",
-        { class: "feedback-settings" },
-        h("summary", {}, "Feedback settings"),
+        "section",
+        {
+          class: "match-feedback",
+          id: "match-feedback",
+          hidden: !settingsOpen,
+          "aria-label": "Game settings",
+          onkeydown: (event) => {
+            if (event.key !== "Escape") return;
+            settingsOpen = false;
+            render();
+            focus("#match-settings");
+          },
+        },
+        h("h2", {}, "Feedback settings"),
+        button(
+          feedback.values.audio ? "Sound on" : "Sound muted",
+          async () => {
+            if (feedback.values.audio) {
+              mixer.stop();
+              feedback.update({ audio: false });
+            } else {
+              try {
+                if (!(await mixer.enable())) return;
+                feedback.update({ audio: true });
+                mixer.play("response", feedback.values.volume);
+              } catch {
+                return;
+              }
+            }
+            render();
+          },
+          {
+            id: "sound-toggle",
+            "aria-label": feedback.values.audio
+              ? "Mute game sounds"
+              : "Enable game sounds",
+            "aria-pressed": String(feedback.values.audio),
+          },
+        ),
         h(
           "div",
           { class: "choice-row" },
@@ -837,7 +835,6 @@ export function createMatchScreen(
           ),
         ),
       ),
-      matchNotice,
     );
   let tab = "Board",
     mode = matchMedia("(max-width: 760px)").matches ? "list" : "graph",
@@ -851,6 +848,11 @@ export function createMatchScreen(
     promptKey = "";
   const focus = (selector) =>
     main.querySelector(selector)?.focus({ preventScroll: true });
+  matchNotice.addEventListener("toggle", () => {
+    if (!matchNotice.open || !settingsOpen) return;
+    settingsOpen = false;
+    render();
+  });
   const mapOption = (option) => Boolean(option.site || option.anchor);
   const awsSplit = ({ neighbors, minimum }) =>
     `2 at ${draft.prefix[0]} · ${neighbors.map((site) =>
@@ -1585,8 +1587,10 @@ export function createMatchScreen(
     const activeControl = document.activeElement;
     const actionScroll = main.querySelector(".action-scroll");
     const tabScroll = main.querySelector(".tab-scroll");
-    const tabTop =
-      tabScroll?.getAttribute("aria-label") === tab ? tabScroll.scrollTop : 0;
+    const workspace = main.querySelector(".board-workspace");
+    const tabTop = phone.matches
+      ? workspace?.dataset.section === tab ? workspace.scrollTop : 0
+      : tabScroll?.getAttribute("aria-label") === tab ? tabScroll.scrollTop : 0;
     const handOffset = main.querySelector(".hand-peek-cards")?.scrollLeft ?? 0;
     const actionKey = draft?.command + "/" + draft?.prefix.join(" ");
     const actionTop =
@@ -1648,20 +1652,27 @@ export function createMatchScreen(
     const phoneHand = () => {
       handIndex = Math.min(handIndex, view.hand.length - 1);
       let start;
-      const neighbor = (offset) => {
-        const card = view.hand[handIndex + offset];
-        return card
-          ? button([suitBadge(card.suit), h("span", {}, card.name)],
-              () => focusHand(handIndex + offset), {
-                class: "hand-neighbor",
-                "aria-label": "View " + card.name,
-              })
-          : h("span", {});
-      };
+      const count = view.hand.length - 1;
+      const cards = Array.from({ length: count }, (_, offset) => {
+        const index = (handIndex + offset + 1) % view.hand.length;
+        const card = view.hand[index];
+        return button(
+          h("span", { class: "hand-corner", "aria-hidden": "true" }, suitIcons[card.suit] ?? "◇"),
+          () => focusHand(index),
+          {
+            class: "hand-neighbor " + suitClass(card.suit),
+            style: `--stack-offset:${offset + 1};z-index:${count - offset}`,
+            "aria-label": "View " + card.name,
+            "data-kept": startingCards.has(String(card.id)) ? "true" : null,
+            title: card.name,
+          },
+        );
+      });
       return h("div", {
         class: "phone-hand",
         id: "phone-hand",
         tabindex: 0,
+        style: `--stack-count:${count}`,
         "aria-label": `Card ${handIndex + 1} of ${view.hand.length}`,
         onkeydown: (event) => {
           if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
@@ -1673,7 +1684,7 @@ export function createMatchScreen(
           const shift = event.changedTouches[0].clientX - start;
           if (Math.abs(shift) > 45) focusHand(handIndex + (shift < 0 ? 1 : -1));
         },
-      }, neighbor(-1), handCard(view.hand[handIndex]), neighbor(1));
+      }, cards, handCard(view.hand[handIndex]));
     };
     const hand = () =>
       panel(
@@ -1872,33 +1883,45 @@ export function createMatchScreen(
     }
     main.dataset.revision = view.revision;
     main.dataset.step = view.step ?? "setup";
-    const sections = phone.matches ? [...tabs, "Actions"] : tabs;
+    const sections = phone.matches ? ["Actions", ...tabs] : tabs;
+    const viewer = view.players[view.seat - 1];
     main.replaceChildren(
       h(
         "header",
         { class: "match-nav" },
         h(
           "div",
-          { class: "match-overview" },
+          { class: "match-chrome" },
           h("a", {
             class: "match-home",
             href: activityClientId ? activityHref("/my-rooms") : "/",
-          }, activityClientId ? "My rooms" : "Home"),
+            "aria-label": activityClientId ? "My rooms" : "Home",
+          }, h("img", {
+            src: "/assets/icons/ui/sudo.svg",
+            alt: "",
+            width: 32,
+            height: 32,
+          })),
+          phone.matches
+            ? button([uiIcon("menu"), tab === "Faction" ? "Turn sheet" : tab], () => {
+                phoneMenu = !phoneMenu;
+                render();
+                if (phoneMenu) focus(`[data-tab="${tab}"]`);
+              }, {
+                id: "phone-menu",
+                "aria-label": "Match menu · " + tab,
+                "aria-expanded": String(phoneMenu),
+              })
+            : null,
+          phone.matches ? h("span", {
+            class: "match-viewer " + factionClass(viewer),
+            "aria-label": viewer.faction === "Unassigned" ? "Seat " + viewer.seat : viewer.faction,
+            role: "img",
+          }, factionIcon(viewer.seat, viewer.faction)) : null,
           scores(view),
+          preferences(),
         ),
         phone.matches && tab !== "Actions" ? turnProgress(view) : null,
-        preferences(),
-        phone.matches
-          ? button(tab === "Faction" ? "Turn sheet" : tab, () => {
-              phoneMenu = !phoneMenu;
-              render();
-              if (phoneMenu) focus(`[data-tab="${tab}"]`);
-            }, {
-              id: "phone-menu",
-              "aria-label": "Match menu · " + tab,
-              "aria-expanded": String(phoneMenu),
-            })
-          : null,
         h(
           "nav",
           {
@@ -1955,7 +1978,7 @@ export function createMatchScreen(
         },
         h(
           "div",
-          { class: "board-workspace" },
+          { class: "board-workspace", "data-section": tab },
           tab === "Actions" ? null : content,
           phone.matches && tab !== "Actions" ? null : h(
             "aside",
@@ -1999,7 +2022,8 @@ export function createMatchScreen(
         summary.parentElement.open = true;
     }
     const nextTab = main.querySelector(".tab-scroll");
-    if (nextTab) nextTab.scrollTop = tabTop;
+    if (phone.matches) main.querySelector(".board-workspace").scrollTop = tabTop;
+    else if (nextTab) nextTab.scrollTop = tabTop;
     const nextHand = main.querySelector(".hand-peek-cards");
     if (nextHand) nextHand.scrollLeft = handOffset;
     const nextScroll = main.querySelector(".action-scroll");

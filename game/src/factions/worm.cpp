@@ -118,7 +118,7 @@ void MatchSession::Frame::setup_worm(Seat actor, const WormSetup &setup) {
   worm.view.setup = setup;
   worm.view.pawn = setup.region;
   for (const auto type : worm_starting_modules(setup.profile))
-    worm.view.modules.push_back({type});
+    worm.view.modules.push_back({.type = type, .starting_module = true});
   if (state.worm_market.empty() &&
       std::ranges::count_if(state.worms, [](const auto &other) {
         return other && other->view.setup;

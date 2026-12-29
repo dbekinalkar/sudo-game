@@ -666,6 +666,7 @@ async function reconnectBattle() {
     );
     await destination.click();
     await pick(ibm, "3");
+    await ibm.getByRole("button", { name: "Settings", exact: true }).click();
     await ibm.getByRole("button", { name: "Enable game sounds" }).click();
     await ibm.waitForFunction(() => window.endedSounds === 1);
     await observer
@@ -1162,14 +1163,14 @@ async function feedbackControls() {
   try {
     const page = await attach(context, 1);
     assert.equal(await page.evaluate(() => window.testPlaybackCount), 0);
-    await page.getByText("Feedback settings", { exact: true }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("button", { name: "Enable game sounds" }).click();
     await page.getByRole("button", { name: "Mute game sounds" }).waitFor();
     assert.equal(await page.evaluate(() => window.testPlaybackCount), 1);
     await page.getByLabel("Effects volume").fill("14");
     await page.getByLabel("Motion", { exact: true }).selectOption("reduced");
     await page.reload();
-    await page.getByText("Feedback settings", { exact: true }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     assert.equal(await page.evaluate(() => window.testPlaybackCount), 0);
     assert.equal(await page.getByLabel("Effects volume").inputValue(), "14");
     assert.equal(
@@ -1388,20 +1389,14 @@ async function matchInformation() {
       await owner.locator(".service-track .service-placed").count(),
       3,
     );
-    assert.equal(await owner.locator(".module-market").count(), 0);
+    assert.equal(await owner.locator(".module-grid").count(), 0);
     assert.equal(
       await owner.getByText("No public effects in play.").count(),
       0,
     );
     await owner.getByRole("tab", { name: "Modules" }).click();
-    assert.equal(
-      await owner.locator(".module-icon").count(),
-      before.moduleMarket.length,
-    );
-    assert.equal(
-      await owner.locator(".module-market tbody tr").count(),
-      before.moduleMarket.length,
-    );
+    const copies = before.moduleMarket.reduce((count, module) => count + module.available, 0);
+    assert.equal(await owner.locator(".module-tile").count(), copies);
   } finally {
     await context.close();
   }
@@ -1544,17 +1539,19 @@ async function moduleOwnership() {
     const page = await attach(context, 1);
     await page.reload();
     await page.getByRole("tab", { name: "Modules" }).click();
-    assert.deepEqual(
-      await page
-        .getByRole("row")
-        .filter({ hasText: "Compiler" })
-        .getByRole("cell")
-        .allTextContents(),
-      ["0", "—", "Worm · Thief ×1"],
-    );
-    await page.getByRole("button", { name: "Info: Compiler" }).click();
-    await page.locator(":popover-open").getByText(/repair a damaged module/).waitFor();
+    const compilerTile = page.locator('.module-tile[data-module="Compiler"]');
+    assert.equal(await compilerTile.count(), 1);
+    assert.equal(await compilerTile.getAttribute("data-owner"), "Worm");
+    await compilerTile.getByRole("button", { name: "Info: Compiler" }).click();
+    const info = page.locator(":popover-open");
+    await info.getByText(/repair a damaged module/).waitFor();
+    await info.getByText("Worm · Thief", { exact: true }).waitFor();
     await page.keyboard.press("Escape");
+    const starterTiles = page.getByRole("heading", { name: "Worm starting modules" })
+      .locator("..")
+      .locator('.module-tile[data-owner="Worm"]');
+    assert.equal(await starterTiles.count(), call("view", 1).worms[1].modules.filter((module) => module.starting).length);
+    assert(await starterTiles.count());
     await page.getByRole("tab", { name: "Players" }).click();
     await page.getByRole("heading", { name: /Worm · Thief · Public information/ }).waitFor();
     await page.getByRole("heading", { name: "Shared Subroutines" }).waitFor();

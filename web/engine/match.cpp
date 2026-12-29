@@ -108,7 +108,9 @@ void write_worms(std::ostream &out, const PlayerView &view) {
     json_list(out, worm->modules, [&](const WormModule &module) {
       json_text(out << "{\"name\":", module_name(module.type))
           << ",\"ready\":" << (module.ready ? "true" : "false")
-          << ",\"damaged\":" << (module.damaged ? "true" : "false") << '}';
+          << ",\"damaged\":" << (module.damaged ? "true" : "false")
+          << ",\"starting\":" << (module.starting_module ? "true" : "false")
+          << '}';
     });
     constexpr std::array trust_names{"Neutral", "First aid", "Second aid",
                                      "Allied", "Hostile"};

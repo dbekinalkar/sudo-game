@@ -70,7 +70,8 @@ constexpr std::uint32_t spacex_record_version = 57;
 constexpr std::uint32_t crowd_record_version = 58;
 constexpr std::uint32_t bears_record_version = 59;
 constexpr std::uint32_t worm_pack_record_version = 60;
-constexpr std::uint32_t record_version = worm_pack_record_version;
+constexpr std::uint32_t aws_distribution_record_version = 61;
+constexpr std::uint32_t record_version = aws_distribution_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 
@@ -2411,7 +2412,8 @@ bool MatchSession::valid_setup(Seat actor, const SetupCommand &command) const {
         worm && pending->worm_profile != worm->profile)
       return false;
     return setup.apply_advanced(actor, command, board, state.map,
-                                state.turn_order);
+                                state.turn_order,
+                                version_ < aws_distribution_record_version);
   }
   return setup.apply(actor, command, board, state.map, state.turn_order,
                      !configuration_.factions);
@@ -2825,8 +2827,9 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       if (const auto *worm_setup = std::get_if<WormSetup>(setup);
           worm_setup && pending->worm_profile != worm_setup->profile)
         return CommandStatus::invalid_setup;
-      if (!state.standard->apply_advanced(actor, *setup, state.board, state.map,
-                                          state.turn_order))
+      if (!state.standard->apply_advanced(
+              actor, *setup, state.board, state.map, state.turn_order,
+              version_ < aws_distribution_record_version))
         return CommandStatus::invalid_setup;
       if (const auto *bears = std::get_if<BearsSetup>(setup))
         if (std::ranges::any_of(bears->profiles, [&](auto profile) {
@@ -2878,6 +2881,8 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
     }
     if (const auto *aws_setup = std::get_if<AwsSetup>(setup))
       state.aws->gateways[node_index(aws_setup->home)] = true;
+    if (const auto *aws_setup = std::get_if<AwsDraftSetup>(setup))
+      state.aws->gateways[node_index(aws_setup->placement.home)] = true;
     if (std::holds_alternative<GnuSetup>(*setup)) {
       for (int source = 0; source < 3; ++source)
         next.draw_source();
@@ -3348,6 +3353,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != spacex_record_version &&
        record.version != crowd_record_version &&
        record.version != bears_record_version &&
+       record.version != worm_pack_record_version &&
        record.version != record_version) ||
       (record.worm_pack != WormPack::base &&
        record.version < worm_pack_record_version) ||

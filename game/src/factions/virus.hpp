@@ -8,6 +8,7 @@
 namespace sudo_game {
 
 enum class VirusSuit { compute, storage, network };
+inline constexpr std::array<std::size_t, 5> virus_host_points{0, 2, 2, 3, 4};
 
 struct VirusSetup {
   NodeId home;

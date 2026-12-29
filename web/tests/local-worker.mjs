@@ -117,6 +117,10 @@ try {
   await test("browser.mjs", worker.url);
   await worker.stop();
 
+  worker = await startWorker("advanced-setup");
+  await test("browser-setup.mjs", worker.url);
+  await worker.stop();
+
   // Desktop and touch are separate playtests. Give each its own local rate budget.
   worker = await startWorker("touch");
   await test("browser.mjs", worker.url, [], { SUDO_MOBILE: "1" });

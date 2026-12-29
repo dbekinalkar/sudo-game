@@ -1,5 +1,5 @@
 import { actionNames } from "../site/action-names.mjs";
-import { factions } from "../site/setup.mjs";
+import { awsSetupDistribution, factions } from "../site/setup.mjs";
 import {
   expansionRows,
   expansionField,
@@ -463,6 +463,22 @@ function candidates(command, view, prefix) {
         view.regions.map((region) => region.id),
       );
     case "setup-aws":
+      if (!view.draftPlacement) return one(nodes);
+      return (prefix.length ? [prefix[0]] : nodes).flatMap((home) => {
+        const { neighbors, extras } = awsSetupDistribution(view, home);
+        if (!neighbors.length) return [];
+        const distribute = (chosen) =>
+          chosen.length === extras
+            ? [[home, ...chosen]]
+            : neighbors.filter((node) => !chosen.includes(node))
+                .flatMap((node) => distribute([...chosen, node]));
+        if (prefix.length > 1 &&
+            (new Set(prefix.slice(1)).size !== prefix.length - 1 ||
+             prefix.slice(1).some((id) => !neighbors.includes(id)) ||
+             prefix.length - 1 > extras))
+          return [];
+        return distribute(prefix.slice(1));
+      });
     case "setup-swarm":
     case "setup-spacex":
       return one(nodes);
@@ -798,6 +814,7 @@ function candidates(command, view, prefix) {
 
 function choiceField(view, command, prefix) {
   const index = prefix.length;
+  if (command === "setup-aws" && index > 0) return "Extra process clearing";
   if (
     command === "job" &&
     view.ibm?.next?.toLowerCase() === "battle" &&
@@ -886,7 +903,7 @@ function label(view, command, prefix, value) {
         : part.ready
           ? ""
           : " · Exhausted";
-      return { value, label: value + ". " + part.name + condition };
+      return { value, moduleSlot: Number(value), label: value + ". " + part.name + condition };
     }
     if (value === "coerce") return { value, label: "Coerced module" };
   }

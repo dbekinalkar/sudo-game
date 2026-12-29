@@ -69,7 +69,7 @@ struct GnuSetup {
 using SetupCommand =
     std::variant<MicrosoftSetup, IbmSetup, GnuSetup, WormSetup, VirusSetup,
                  AwsSetup, AttSetup, BotnetSetup, SwarmSetup, ScaleSetup,
-                 SpaceXSetup, CrowdStrikeSetup, BearsSetup>;
+                 SpaceXSetup, CrowdStrikeSetup, BearsSetup, AwsDraftSetup>;
 
 struct StandardSetup {
   std::optional<Seat> waiting;
@@ -101,7 +101,7 @@ struct StandardSetup {
              const BoardMap &map, const SeatOrder &order, bool legacy_corners);
   bool apply_advanced(Seat actor, const SetupCommand &command,
                       CampusBoard &board, const BoardMap &map,
-                      const SeatOrder &order);
+                      const SeatOrder &order, bool legacy_aws = false);
   void set_operator(IbmOperator system_operator);
 
 private:

@@ -1,4 +1,5 @@
 import {
+  moduleRules,
   profileInfo,
   subroutineMarket,
   wormHelp,
@@ -8,6 +9,7 @@ import {
 import { actionNames } from "./action-names.mjs";
 import { activityClientId } from "./api.mjs";
 import { activityHref } from "./activity.mjs";
+import { awsSetupDistribution } from "./setup.mjs";
 import {
   feedbackSettings,
   highlightResult,
@@ -38,6 +40,7 @@ import {
   factionClass,
   factionIcon,
   factionTone,
+  moduleIcon,
   moduleIcons,
   serviceIcon,
   suitIcons,
@@ -530,9 +533,10 @@ function moduleMarket(view) {
               h(
                 "span",
                 { class: "module-icon", "aria-hidden": "true" },
-                moduleIcons[module.name],
+                moduleIcon(module.name),
               ),
-              module.name,
+              h("span", { class: "screen-reader" }, module.name),
+              info(module.name, moduleRules[module.name]),
             ),
             h("td", {}, module.available),
             h(
@@ -544,7 +548,8 @@ function moduleMarket(view) {
                       ? [
                           h(
                             "span",
-                            { class: factionClass(view.players[index]) },
+                            { class: "module-owner " + factionClass(view.players[index]) },
+                            factionIcon(view.players[index].seat, view.players[index].faction),
                             `${view.players[index].faction} ×${count}`,
                           ),
                         ]
@@ -562,7 +567,8 @@ function moduleMarket(view) {
                         ? [
                             h(
                               "span",
-                              { class: factionClass(view.players[i]) },
+                              { class: "module-owner " + factionClass(view.players[i]) },
+                              factionIcon(view.players[i].seat, view.players[i].faction),
                               wormName(view.players[i]) + " ×" + count,
                             ),
                           ]
@@ -572,6 +578,27 @@ function moduleMarket(view) {
                 : module.wormInventory || "—",
             ),
           ),
+        ),
+      ),
+    ),
+  );
+}
+
+function virusGarden(view) {
+  if (!view.virusGarden) return null;
+  const { hosts, points, targetSuit } = view.virusGarden;
+  return panel("Virus garden",
+    h("p", {}, "Target suit ", suitBadge(targetSuit)),
+    h("div", { class: "service-tracks" },
+      ["Compute", "Storage", "Network"].map((suit, index) =>
+        h("div", { class: "service-track" },
+          h("h3", {}, suitBadge(suit)),
+          h("ol", {}, points.map((value, position) =>
+            h("li", { class: position < hosts[index] ? "service-placed" : null },
+              h("span", { class: "screen-reader" }, position < hosts[index] ? "Host on map" : "In supply"),
+              h("span", {}, value + " VP"),
+            ),
+          )),
         ),
       ),
     ),
@@ -600,28 +627,22 @@ function opponent(view, rival, choose) {
       ),
     ),
     panel(
-      `${player.faction} · Public information`,
+      h("span", { class: factionClass(player) },
+        factionIcon(player.seat, player.faction), " ", wormName(player), " · Public information"),
       h(
-        "ul",
-        { class: "public-counts" },
+        "dl",
+        { class: "player-summary" },
         [
-          player.scoreRemoved ? "Score marker removed" : player.score + " VP",
-          player.handCount + " cards in hand",
-          player.reserve != null
-            ? player.reserve + " licenses in reserve"
-            : null,
-          player.processReserve != null
-            ? player.processReserve + " processes in reserve"
-            : null,
-          player.repoCount != null ? player.repoCount + " source cards" : null,
-          player.maintainers != null
-            ? player.maintainers + " Maintainers"
-            : null,
-          player.samples != null ? player.samples + " Samples" : null,
-          player.pawn ? titleCase(player.profile) + " profile" : null,
+          ["Score", player.scoreRemoved ? "Marker removed" : player.score + " VP"],
+          ["Cards in hand", player.handCount],
+          ["Licenses in reserve", player.reserve],
+          ["Processes in reserve", player.processReserve],
+          ["Source cards", player.repoCount],
+          ["Maintainers", player.maintainers],
+          ["Samples", player.samples],
         ]
-          .filter(Boolean)
-          .map((line) => h("li", {}, line)),
+          .filter(([, value]) => value != null)
+          .flatMap(([label, value]) => [h("dt", {}, label), h("dd", {}, value)]),
       ),
       player.effects.length
         ? h(
@@ -638,7 +659,9 @@ function opponent(view, rival, choose) {
     ),
     expansionPanel(view, player),
     wormPanel(view, player),
+    view.worms?.[player.seat - 1] ? subroutineMarket(view) : null,
     player.faction === "IBM" ? queuePanel(view) : null,
+    player.faction === "Virus" ? virusGarden(view) : null,
     player.faction === "Microsoft"
       ? microsoftTracks(view.microsoftTracks)
       : null,
@@ -692,7 +715,15 @@ export function createMatchScreen(
     changedPhase;
   const feedback = feedbackSettings();
   const mixer = soundMixer();
+  const phone = matchMedia("(max-width: 760px)");
+  phone.addEventListener("change", () => {
+    if (!phone.matches && tab === "Actions") tab = "Board";
+    render();
+  });
   let audition = "response";
+  let phoneMenu = false;
+  let phoneSettings = false;
+  let handIndex = 0;
   for (const event of ["pointerdown", "keydown"])
     root.addEventListener(event, () => {
       if (feedback.values.audio) void mixer.enable().catch(() => {});
@@ -700,7 +731,17 @@ export function createMatchScreen(
   const preferences = () =>
     h(
       "div",
-      { class: "feedback-tools" },
+      { class: "feedback-tools", "data-settings-open": phoneSettings ? "yes" : "no" },
+      phone.matches
+        ? button("⚙", () => {
+            phoneSettings = !phoneSettings;
+            render();
+          }, {
+            id: "phone-settings",
+            "aria-label": "Settings",
+            "aria-expanded": String(phoneSettings),
+          })
+        : null,
       button(
         feedback.values.audio ? "Sound on" : "Sound muted",
         async () => {
@@ -802,6 +843,9 @@ export function createMatchScreen(
     mode = matchMedia("(max-width: 760px)").matches ? "list" : "graph",
     actions = [];
   let loadingActions = true;
+  const startingCards = new Set();
+  const choosingStartingCards = (state) =>
+    Boolean(state?.keepReady && !state.keepReady[state.seat - 1]);
   let sending = false,
     epoch = 0,
     promptKey = "";
@@ -811,8 +855,9 @@ export function createMatchScreen(
 
   function selectTab(name) {
     tab = name;
+    phoneMenu = false;
     render();
-    focus(`[data-tab="${name}"]`);
+    focus(phone.matches ? "#phone-menu" : `[data-tab="${name}"]`);
   }
 
   function deselectNode() {
@@ -858,6 +903,7 @@ export function createMatchScreen(
       for (const option of reply.options)
         if (option.site) activeDraft.offeredSites.add(option.site);
       if (reply.options.some(mapOption)) tab = "Board";
+      else if (phone.matches && activeDraft.command !== "keep") tab = "Actions";
       const march = activeDraft.command === "march" && prefix.length >= 3;
       if (!march) activeDraft.firstMove = null;
       if (
@@ -1034,6 +1080,12 @@ export function createMatchScreen(
   }
 
   function decisions() {
+    if (choosingStartingCards(view))
+      return panel(
+        "Starting hand",
+        setupProgress(view),
+        tab !== "Hand" ? button("Choose starting cards", () => selectTab("Hand")) : null,
+      );
     const compileStep =
       view.phase === "Run" &&
       view.step === "compile" &&
@@ -1104,6 +1156,8 @@ export function createMatchScreen(
       const card = view.hand.find(
         (card) => String(card.id) === draft.prefix[0],
       );
+      const awsPlacement = draft.command === "setup-aws" && view.draftPlacement &&
+        draft.prefix.length ? awsSetupDistribution(view, draft.prefix[0]) : null;
       return draftPanel(
         localCompile && draft.command === "end"
           ? "Pass compile"
@@ -1112,6 +1166,16 @@ export function createMatchScreen(
         description,
         job,
         setupProgress(view),
+        awsPlacement
+          ? h(
+              "div",
+              { class: "build-quote" },
+              h("p", {}, `${awsPlacement.extras - draft.prefix.length + 1} extra processes left to place.`),
+              h("p", {}, `2 at ${draft.prefix[0]} · ${awsPlacement.neighbors.map((site) =>
+                `${awsPlacement.minimum + Number(draft.prefix.slice(1).includes(site))} at ${site}`,
+              ).join(" · ")}`),
+            )
+          : null,
         draft.command === "end" && view.phase === "Run"
           ? h(
               "p",
@@ -1508,29 +1572,90 @@ export function createMatchScreen(
               : [],
         )[0];
     boardObserver?.disconnect();
+    const keeping = choosingStartingCards(view);
+    const handCard = (card) => {
+      if (keeping) {
+        const id = String(card.id);
+        const chosen = startingCards.has(id);
+        return cardTile(card, button(
+          (chosen ? "Keeping " : "Keep ") + card.name,
+          () => {
+            if (!startingCards.delete(id) && startingCards.size < 3)
+              startingCards.add(id);
+            render();
+          },
+          {
+            id: "keep-card-" + id,
+            "aria-pressed": String(chosen),
+            "data-choice-state": chosen ? "selected" : null,
+            disabled: sending,
+          },
+        ));
+      }
+      const canCompile = actions.includes("compile") && cardRule(card)?.cost !== "—";
+      return cardTile(card, canCompile ? button(
+        "Check compile choices",
+        () => open("compile", [String(card.id)]),
+        {
+          "data-choice-state": "selectable",
+          disabled: sending || loadingActions,
+        },
+      ) : null);
+    };
+    const focusHand = (index) => {
+      handIndex = Math.max(0, Math.min(view.hand.length - 1, index));
+      render();
+      main.querySelector("#phone-hand")?.focus({ preventScroll: true });
+    };
+    const phoneHand = () => {
+      handIndex = Math.min(handIndex, view.hand.length - 1);
+      let start;
+      const neighbor = (offset) => {
+        const card = view.hand[handIndex + offset];
+        return card
+          ? button([suitBadge(card.suit), h("span", {}, card.name)],
+              () => focusHand(handIndex + offset), {
+                class: "hand-neighbor",
+                "aria-label": "View " + card.name,
+              })
+          : h("span", {});
+      };
+      return h("div", {
+        class: "phone-hand",
+        id: "phone-hand",
+        tabindex: 0,
+        "aria-label": `Card ${handIndex + 1} of ${view.hand.length}`,
+        onkeydown: (event) => {
+          if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+          event.preventDefault();
+          focusHand(handIndex + (event.key === "ArrowRight" ? 1 : -1));
+        },
+        ontouchstart: (event) => { start = event.changedTouches[0].clientX; },
+        ontouchend: (event) => {
+          const shift = event.changedTouches[0].clientX - start;
+          if (Math.abs(shift) > 45) focusHand(handIndex + (shift < 0 ? 1 : -1));
+        },
+      }, neighbor(-1), handCard(view.hand[handIndex]), neighbor(1));
+    };
     const hand = () =>
       panel(
-        "Your hand",
-        view.hand.length
+        keeping ? "Keep three starting cards" : "Your hand",
+        keeping
           ? h(
               "div",
-              { class: "card-grid" },
-              view.hand.map((card) =>
-                cardTile(
-                  card,
-                  actions.includes("compile") && cardRule(card)?.cost !== "—"
-                    ? button(
-                        "Check compile choices",
-                        () => open("compile", [String(card.id)]),
-                        {
-                          "data-choice-state": "selectable",
-                          disabled: sending || loadingActions,
-                        },
-                      )
-                    : null,
-                ),
+              { class: "keep-controls" },
+              h("p", { role: "status" }, `${startingCards.size} of 3 selected`),
+              button(
+                "Confirm starting hand",
+                () => play("keep", [...startingCards]),
+                { class: "primary", disabled: sending || startingCards.size !== 3 },
               ),
             )
+          : null,
+        view.hand.length
+          ? phone.matches
+            ? phoneHand()
+            : h("div", { class: "card-grid" }, view.hand.map(handCard))
           : h("p", {}, "Your hand is empty."),
       );
     let content, drawBoard;
@@ -1587,7 +1712,7 @@ export function createMatchScreen(
           ? h(
               "div",
               { class: "hand-peek-cards" },
-              view.hand.map((card) =>
+              view.hand.map((card, index) =>
                 button(
                   [
                     suitBadge(card.suit),
@@ -1595,6 +1720,7 @@ export function createMatchScreen(
                     h("small", {}, cardRule(card)?.type ?? "Card"),
                   ],
                   () => {
+                    handIndex = index;
                     selectTab("Hand");
                     const tile = main.querySelector(`[data-card="${card.id}"]`);
                     tile?.focus({ preventScroll: true });
@@ -1610,6 +1736,12 @@ export function createMatchScreen(
           : h("span", { class: "muted" }, "Empty"),
       );
       board.append(peek);
+      if (phone.matches)
+        board.prepend(button(
+          draft ? label(draft.command) + " · Actions" : "Actions",
+          () => selectTab("Actions"),
+          { class: "phone-actions-link" },
+        ));
       content = board;
     } else {
       let section;
@@ -1627,8 +1759,15 @@ export function createMatchScreen(
         case "Faction":
           section = [
             expansionTurnSheet(view) ?? turnSheet(view),
-            wormPanel(view, view.players[view.seat - 1]),
+            wormPanel(view, view.players[view.seat - 1], {
+              options: draft?.choices?.options,
+              pending: draft?.loading || sending,
+              choose: chooseOption,
+            }),
             factionGuide(view.players[view.seat - 1].faction),
+            view.players[view.seat - 1].faction === "Virus"
+              ? virusGarden(view)
+              : null,
             view.players[view.seat - 1].faction === "IBM"
               ? queuePanel(view)
               : null,
@@ -1638,7 +1777,7 @@ export function createMatchScreen(
           ];
           break;
         case "Modules":
-          section = [moduleMarket(view), subroutineMarket(view)];
+          section = moduleMarket(view);
           break;
         case "Log":
           section = history(view);
@@ -1646,9 +1785,6 @@ export function createMatchScreen(
         case "Help":
           section = panel(
             "Game reference",
-            activityClientId
-              ? h("a", { href: activityHref("/my-rooms") }, "My rooms")
-              : h("a", { href: "/" }, "Room home"),
             matchMenu,
             h(
               "p",
@@ -1676,38 +1812,65 @@ export function createMatchScreen(
     }
     main.dataset.revision = view.revision;
     main.dataset.step = view.step ?? "setup";
+    const sections = phone.matches ? [...tabs, "Actions"] : tabs;
     main.replaceChildren(
       h(
         "header",
         { class: "match-nav" },
-        scores(view),
+        h(
+          "div",
+          { class: "match-overview" },
+          h("a", {
+            class: "match-home",
+            href: activityClientId ? activityHref("/my-rooms") : "/",
+          }, activityClientId ? "My rooms" : "Home"),
+          scores(view),
+        ),
+        phone.matches && tab !== "Actions" ? turnProgress(view) : null,
         preferences(),
+        phone.matches
+          ? button(tab === "Faction" ? "Turn sheet" : tab, () => {
+              phoneMenu = !phoneMenu;
+              render();
+              if (phoneMenu) focus(`[data-tab="${tab}"]`);
+            }, {
+              id: "phone-menu",
+              "aria-label": "Match menu · " + tab,
+              "aria-expanded": String(phoneMenu),
+            })
+          : null,
         h(
           "nav",
           {
             class: "match-tabs",
             role: "tablist",
             "aria-label": "Match sections",
+            hidden: phone.matches && !phoneMenu,
             onkeydown: (event) => {
+              if (event.key === "Escape" && phone.matches) {
+                selectTab(tab);
+                return;
+              }
               if (
                 !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
               )
                 return;
-              const index = tabs.indexOf(tab);
+              const index = sections.indexOf(event.target.dataset.tab ?? tab);
               const next =
                 event.key === "Home"
                   ? 0
                   : event.key === "End"
-                    ? tabs.length - 1
+                    ? sections.length - 1
                     : (index +
                         (event.key === "ArrowRight" ? 1 : -1) +
-                        tabs.length) %
-                      tabs.length;
+                        sections.length) %
+                      sections.length;
               event.preventDefault();
-              selectTab(tabs[next]);
+              if (phone.matches) focus(`[data-tab="${sections[next]}"]`);
+              else selectTab(sections[next]);
             },
           },
-          tabs.map((name) =>
+          sections.map((name) =>
             button(
               name === "Faction" ? "Turn sheet" : name,
               () => selectTab(name),
@@ -1733,8 +1896,8 @@ export function createMatchScreen(
         h(
           "div",
           { class: "board-workspace" },
-          content,
-          h(
+          tab === "Actions" ? null : content,
+          phone.matches && tab !== "Actions" ? null : h(
             "aside",
             { class: "map-dock", "aria-label": "Match actions" },
             turnProgress(view),
@@ -1845,6 +2008,12 @@ export function createMatchScreen(
         : next.commands;
       if (next.response && key !== promptKey) selected = next.response.node;
       view = next;
+      if (choosingStartingCards(next) && !choosingStartingCards(previous)) {
+        draft = null;
+        tab = "Hand";
+      } else if (!choosingStartingCards(next)) {
+        startingCards.clear();
+      }
       if (!previous) restoreSetupDraft();
       rival ??=
         view.players.find((player) => player.seat !== view.seat)?.seat ??

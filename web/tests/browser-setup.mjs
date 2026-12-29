@@ -98,10 +98,14 @@ try {
 
   const picker = pages[(await view(host)).draftSeat - 1];
   await open(picker, "draft");
+  await picker.locator('[data-next-option="aws"]').press("Enter");
   await finish(picker);
   await synchronize(3);
   const pending = await view(picker);
-  await open(picker, "setup-" + pending.draftPlacement.faction.toLowerCase());
+  assert.equal(pending.draftPlacement.faction, "AWS");
+  await open(picker, "setup-aws");
+  await next(picker).press("Enter");
+  await picker.getByText(/extra processes left to place/).waitFor();
   await finish(picker);
   await synchronize(4);
 
@@ -114,11 +118,40 @@ try {
       ),
       false,
     );
-    await open(page, "keep");
-    await finish(page);
+    const confirm = page.getByRole("button", { name: "Confirm starting hand" });
+    await confirm.waitFor();
+    assert(await confirm.isDisabled());
+    const picks = before.hand.slice(0, 3).reverse();
+    const choice = (card) => page.locator(`#keep-card-${card.id}`);
+    for (const card of picks) await choice(card).click();
+    assert(await confirm.isEnabled());
+    await choice(picks[0]).click();
+    assert(await confirm.isDisabled());
+    await choice(picks[0]).click();
+    const submitted = page.waitForResponse((response) => response.url().endsWith("/action"));
+    await confirm.click();
+    assert((await submitted).ok());
     await synchronize(5 + index);
   }
   assert.equal((await view(host)).turn, 1);
+  await picker.getByRole("tab", { name: "Players" }).click();
+  await picker.getByRole("button", { name: "AWS", exact: true }).click();
+  const services = picker.locator(".managed-service");
+  assert.equal(await services.count(), 9);
+  const heading = picker.getByRole("heading", { name: /Managed services/ });
+  assert.equal(await heading.getByRole("button", { name: "Info: Managed service" }).count(), 1);
+  const service = picker.getByRole("button", { name: "Info: Transit Gateway" });
+  const beforeHelp = await service.boundingBox();
+  await service.click();
+  await picker.locator(":popover-open").getByText("Take a move.").waitFor();
+  assert.deepEqual(await service.boundingBox(), beforeHelp);
+  await picker.keyboard.press("Escape");
+  const beforeLeaving = await view(host);
+  await host.getByRole("link", { name: "Home", exact: true }).click();
+  await host.waitForURL(base + "/");
+  await host.goto(url);
+  await host.locator(`[data-revision="${beforeLeaving.revision}"]`).waitFor();
+  assert.deepEqual(await view(host), beforeLeaving);
   console.log(
     "Two-seat Advanced draft, Standard fallback, placement recovery and private starting hands passed.",
   );

@@ -9,7 +9,6 @@ namespace {
 
 constexpr std::array<std::string_view, 3> suits{"Compute", "Storage",
                                                 "Network"};
-constexpr std::array<std::size_t, 5> host_points{0, 2, 2, 3, 4};
 
 bool is_infected(const ExpansionSlot &slot) {
   const auto *service = std::get_if<Service>(&slot);
@@ -129,7 +128,7 @@ bool MatchSession::Frame::place_virus_host(NodeId node) {
   const auto virus_seat = state.standard->seat_for(Faction::virus).value();
   const auto suit = *parse_virus_suit(state.map.node(node).suit);
   if (!can_place_at(virus_seat, node) ||
-      virus_hosts()[static_cast<std::size_t>(suit)] >= host_points.size())
+      virus_hosts()[static_cast<std::size_t>(suit)] >= virus_host_points.size())
     return false;
   const auto slots = std::span(state.board[node_index(node)].slots)
                          .first(state.map.node(node).expansion_slots);
@@ -216,7 +215,7 @@ CommandStatus MatchSession::Frame::virus_run(const VirusRun &command) {
       return CommandStatus::invalid_virus_action;
     virus.scored[index] = true;
     SeatCounts points{};
-    points[seat_index(virus_seat)] = host_points[hosts - 1];
+    points[seat_index(virus_seat)] = virus_host_points[hosts - 1];
     score(points);
   } else {
     if (!command.node || node_index(*command.node) >= state.board.size() ||

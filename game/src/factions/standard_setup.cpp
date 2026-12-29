@@ -318,7 +318,8 @@ bool StandardSetup::apply(Seat actor, const SetupCommand &command,
     if (!place_att(actor, *choice, candidate, map))
       return false;
   } else {
-    if (faction != Faction::gnu || gnu)
+    if (!std::holds_alternative<GnuSetup>(command) || faction != Faction::gnu ||
+        gnu)
       return false;
     gnu = true;
   }

@@ -113,3 +113,9 @@ export const moduleIcons = {
   "Data Cache": "▰",
   Scanner: "◉",
 };
+
+export function moduleIcon(name) {
+  return gameIcon(Object.hasOwn(moduleIcons, name)
+    ? "modules/" + factionTone(name) + ".svg"
+    : defaultIcon);
+}

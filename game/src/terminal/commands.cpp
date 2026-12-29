@@ -88,7 +88,8 @@ std::string available_commands(const PlayerView &view) {
     case Faction::att:
       return only(seat, "setup-att NODE NODE NODE NODE DATA TRANSIT LEASE");
     case Faction::aws:
-      return only(seat, "setup-aws NODE");
+      return only(seat, view.draft ? "setup-aws HOME [EXTRA_NODE ...]"
+                                   : "setup-aws NODE");
     case Faction::count:
       break;
     }

@@ -366,32 +366,47 @@ export function currentStep(view) {
   ]?.find(([step]) => step === view.step)?.[1];
 }
 
-export function turnSheet(view) {
-  const faction = view.players[view.active - 1].faction;
-  const plan = plans[faction === "Worm 2" ? "Worm" : faction];
+export function turnSheet(view, suppliedPlan, overview) {
+  const faction = view.players[view.seat - 1].faction;
+  const plan = suppliedPlan ?? plans[faction === "Worm 2" ? "Worm" : faction];
   if (!plan) return null;
-  const current = phases.indexOf(view.phase);
+  const current =
+    view.seat === view.active && !view.winner ? phases.indexOf(view.phase) : -1;
+  const response =
+    view.response &&
+    h(
+      "p",
+      { class: "muted" },
+      [
+        view.response.node && `Clearing ${view.response.node}`,
+        `${view.players[view.response.responder - 1].faction} responds`,
+      ].filter(Boolean).join(" · "),
+    );
   return panel(
     faction + " turn sheet",
+    overview ? h("p", {}, overview) : null,
     h(
       "div",
       { class: "turn-sheet" },
       plan.map((steps, phase) => {
         const activeIndex =
-          phase === current ? steps.findIndex(([id]) => id === view.step) : -1;
+          phase === current ? steps.findIndex(([id]) => id && id === view.step) : -1;
         return h(
           "section",
           {
             class:
               phase === current ? "sheet-phase active-sheet" : "sheet-phase",
           },
-          h("h3", {}, phases[phase]),
+          h(
+            "h3",
+            { "aria-current": phase === current && activeIndex < 0 ? "step" : null },
+            phases[phase],
+          ),
           h(
             "ol",
             {},
             steps.map(([key, title, kind, detail], index) => {
-              const active =
-                phase === current && key === view.step && !view.winner;
+              const active = index === activeIndex;
               const passed =
                 phase < current || (phase === current && activeIndex > index);
               const conditionalSkipped =
@@ -410,33 +425,30 @@ export function turnSheet(view) {
                   "div",
                   { class: "sheet-row" },
                   h("span", {}, title),
-                  h(
-                    "small",
-                    {},
-                    active
-                      ? view.response
-                        ? "Waiting · " + view.response.step
-                        : "Current"
-                      : conditionalSkipped
-                        ? "Skipped"
-                        : passed
-                          ? kind === "Required" || kind === "Automatic"
-                            ? "Complete"
-                            : kind + " · Earlier"
-                          : kind,
-                  ),
+                  kind || active
+                    ? h(
+                        "small",
+                        {},
+                        active
+                          ? view.response
+                            ? "Waiting · " + view.response.step
+                            : "Current"
+                          : conditionalSkipped
+                            ? "Skipped"
+                            : passed
+                              ? kind === "Required" || kind === "Automatic"
+                                ? "Complete"
+                                : kind + " · Earlier"
+                              : kind,
+                      )
+                    : null,
                   info(title, detail),
                 ),
-                active && view.response
-                  ? h(
-                      "p",
-                      { class: "muted" },
-                      `Clearing ${view.response.node} · ${view.players[view.response.responder - 1].faction} responds`,
-                    )
-                  : null,
+                active ? response : null,
               );
             }),
           ),
+          phase === current && activeIndex < 0 ? response : null,
         );
       }),
     ),

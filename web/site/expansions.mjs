@@ -1,8 +1,9 @@
 import { element as h, panel } from "./ui.mjs";
-import { factionClass, moduleIcons } from "./assets/icons.mjs";
-import { info } from "./turn.mjs";
+import { factionClass, moduleIcon } from "./assets/icons.mjs";
+import { info, turnSheet } from "./turn.mjs";
 
-const moduleLabel = (name) => (moduleIcons[name] ?? "◇") + " " + name;
+const moduleLabel = (name, state = "") =>
+  h("span", { class: "faction-detail-row" }, moduleIcon(name), name + state);
 const managedServiceRules = {
   CloudFormation: "Reveal any card to place a Data Center or Billing Center in any clearing you rule.",
   Security: "Initiate a battle.",
@@ -29,7 +30,9 @@ const rack = (name, modules) =>
     "div",
     {},
     h("strong", {}, name),
-    h("p", {}, modules.length ? modules.map(moduleLabel).join(" / ") : "Empty"),
+    modules.length
+      ? list(modules.map((module) => moduleLabel(module)))
+      : h("p", {}, "Empty"),
   );
 
 export const expansionHelp = {
@@ -165,7 +168,7 @@ export function expansionOptionHelp(command, prefix, value) {
   return prefix.length ? null : optionHelp[command + "/" + value];
 }
 
-export function expansionPanel(view, player) {
+export function expansionPanel(view, player, ownSheet = false) {
   const { faction, seat } = player;
   const { aws, att, botnet, swarm, scale, spacex, crowdstrike, bears } = view;
   const boardTokens = (owner, prefix) =>
@@ -280,7 +283,7 @@ export function expansionPanel(view, player) {
         "Payloads",
         counts([botnet.supply, "Payloads in reserve"]),
         list(boardTokens("Botnet")),
-        botnet.ownSupply
+        ownSheet && botnet.ownSupply
           ? counts(
               ...botnet.ownSupply.map((amount, i) => [
                 amount,
@@ -372,13 +375,15 @@ export function expansionPanel(view, player) {
           : null,
         h("h3", {}, "Constellation"),
         cards(spacex.constellation, "No Orbital cards have been discarded."),
-        h(
-          "p",
-          {},
-          spacex.drawConstellation
-            ? "Your next draw prefers the Constellation."
-            : "Your draws use the regular Deck.",
-        ),
+        ownSheet
+          ? h(
+              "p",
+              {},
+              spacex.drawConstellation
+                ? "Your next draw prefers the Constellation."
+                : "Your draws use the regular Deck.",
+            )
+          : null,
       );
     case "CrowdStrike":
       if (!crowdstrike) break;
@@ -400,7 +405,7 @@ export function expansionPanel(view, player) {
           bears.cells.map((cell, index) =>
             h(
               "span",
-              {},
+              { class: "faction-detail-row" },
               h("strong", {}, cell.name),
               " · " + (cell.site ?? "Off the map"),
               index + 1 === bears.active
@@ -413,10 +418,8 @@ export function expansionPanel(view, player) {
           ),
         ),
         list(
-          bears.arsenal.map(
-            (module) =>
-              moduleLabel(module.name) +
-              (module.ready ? " · Ready" : " · Exhausted"),
+          bears.arsenal.map((module) =>
+            moduleLabel(module.name, module.ready ? " · Ready" : " · Exhausted"),
           ),
         ),
         counts(
@@ -485,25 +488,15 @@ const plans = {
 };
 
 export function expansionTurnSheet(view) {
-  const player = view.players[view.active - 1];
+  const player = view.players[view.seat - 1];
   const plan = plans[player.faction];
   if (!plan) return null;
-  return panel(
-    player.faction + " turn sheet",
-    h("p", {}, expansionHelp[player.faction]),
-    h(
-      "ol",
-      { class: "compact-list" },
-      plan.map((text, index) => {
-        const phase = ["Init", "Run", "Sync"][index];
-        return h(
-          "li",
-          { "aria-current": view.phase === phase ? "step" : null },
-          h("strong", {}, phase),
-          " · " + text,
-        );
-      }),
+  return [
+    turnSheet(
+      view,
+      plan.map((title) => [[null, title]]),
+      expansionHelp[player.faction],
     ),
-    expansionPanel(view, player),
-  );
+    expansionPanel(view, player, true),
+  ];
 }

@@ -232,10 +232,11 @@ export function cardTile(card, action) {
 }
 
 export function factionGuide(name) {
-  const note = factionNotes[name];
+  const note = factionNotes[name === "Worm 2" ? "Worm" : name];
+  if (!note) return null;
   return panel(
     name,
-    note ? h("p", { class: "flavor" }, note[0]) : null,
-    note ? h("p", {}, note[1]) : null,
+    h("p", { class: "flavor" }, note[0]),
+    h("p", {}, note[1]),
   );
 }

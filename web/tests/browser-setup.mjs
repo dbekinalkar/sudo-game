@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { awsSetupDistribution } from "../site/setup.mjs";
 
 const base = process.argv[2] ?? "http://127.0.0.1:8787";
 const browser = await chromium.launch({
@@ -104,9 +105,33 @@ try {
   const pending = await view(picker);
   assert.equal(pending.draftPlacement.faction, "AWS");
   await open(picker, "setup-aws");
-  await next(picker).press("Enter");
-  await picker.getByText(/extra processes left to place/).waitFor();
-  await finish(picker);
+  await next(picker).waitFor();
+  const legalHomes = await picker.locator("[data-next-option]").evaluateAll(
+    (controls) => controls.map((control) => control.dataset.nextOption),
+  );
+  const home = legalHomes.find((id) => awsSetupDistribution(pending, id).extras === 2);
+  assert(home, "Fixture needs a homeland with two extra-process choices");
+  const site = (id) => picker.locator(`button[data-node="${id}"]`);
+  await site(home).click();
+  await picker.getByText(/0 of 2 extra-process clearings selected/).waitFor();
+  const [extraA, extraB, extraC] = awsSetupDistribution(pending, home).neighbors;
+  await site(extraB).click();
+  await site(extraA).click();
+  await picker.getByText(/2 of 2 extra-process clearings selected/).waitFor();
+  await picker.setViewportSize({ width: 390, height: 860 });
+  const toggleMap = picker.getByRole("button", { name: "Show node list" });
+  if (await toggleMap.count()) await toggleMap.click();
+  await site(extraB).click();
+  assert.equal(await site(extraB).getAttribute("aria-pressed"), "false");
+  const confirmPlacement = picker.getByRole("button", { name: "Confirm AWS placement" });
+  assert(await confirmPlacement.isDisabled());
+  await site(extraC).click();
+  const placed = picker.waitForResponse((response) => response.url().endsWith("/action"));
+  await confirmPlacement.click();
+  const accepted = await placed;
+  assert(accepted.ok(), await accepted.text());
+  assert.deepEqual(accepted.request().postDataJSON().args, [home, extraA, extraC]);
+  await picker.setViewportSize({ width: 1280, height: 800 });
   await synchronize(4);
 
   for (const [index, page] of pages.entries()) {

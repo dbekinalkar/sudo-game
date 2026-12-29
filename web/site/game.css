@@ -815,6 +815,7 @@ body:has(.match-app) .status {
 .match-effects {
   position: fixed;
   inset: 0;
+  overflow: clip;
   pointer-events: none;
   z-index: 12;
 }
@@ -1523,8 +1524,7 @@ body:has(.match-app) .masthead {
 .aws-map-selection {
   padding-inline: 12px;
 }
-.service-heading,
-.managed-service-name {
+.service-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1535,12 +1535,14 @@ body:has(.match-app) .masthead {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
   gap: 8px;
   padding: 0;
+  margin: 4px 0 12px;
   list-style: none;
 }
 .managed-service {
   display: grid;
-  align-content: start;
-  gap: 4px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
   padding: 8px;
   border: 1px solid var(--match-control-line);
   border-radius: 8px;
@@ -1550,11 +1552,18 @@ body:has(.match-app) .masthead {
   border-color: var(--faction-aws);
   background: color-mix(in srgb, var(--faction-aws) 12%, var(--match-surface));
 }
-.managed-service-name {
-  flex-wrap: nowrap;
-  justify-content: space-between;
-  min-block-size: 24px;
-  line-height: 1.2;
+.managed-service-track h4 {
+  margin: 0;
+  color: var(--match-muted);
+  font-size: 0.85rem;
+}
+.managed-service small {
+  grid-column: 2 / -1;
+}
+.service-status {
+  min-inline-size: 1em;
+  text-align: center;
+  font-weight: 600;
 }
 .faction-tabs {
   display: flex;
@@ -1722,6 +1731,8 @@ body:has(.match-app) .masthead {
     overscroll-behavior: none;
   }
   body:has(.match-app) {
+    position: fixed;
+    inset: 0;
     overflow: hidden;
     overscroll-behavior: none;
   }

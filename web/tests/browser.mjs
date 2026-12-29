@@ -47,6 +47,18 @@ try {
   await activate(host.getByRole("button", { name: "Save settings" }));
   await host.getByText("Seat 4 · Virus · Open").waitFor();
   const url = host.url();
+  await contexts[0].grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+  const lobbyControls = host.getByRole("button", { name: "Copy invite" });
+  const lobbySettings = host.getByRole("heading", { name: "Match settings" });
+  await lobbyControls.scrollIntoViewIfNeeded();
+  const settingsPosition = () => lobbySettings.evaluate((heading) => {
+    const { top, left } = heading.getBoundingClientRect();
+    return [top + window.scrollY, left + window.scrollX];
+  });
+  const beforeCopy = await settingsPosition();
+  await activate(lobbyControls);
+  await host.getByRole("status").filter({ hasText: "Invite copied" }).waitFor();
+  assert.deepEqual(await settingsPosition(), beforeCopy);
   for (const [index, guest] of guests.entries()) {
     await guest.goto(url);
     await activate(
@@ -243,8 +255,22 @@ try {
       const outer = document.scrollingElement;
       const panel = document.querySelector(".board-workspace");
       panel.scrollTop = panel.scrollHeight;
+      if (outer.scrollHeight > outer.clientHeight + 1)
+        throw new Error(JSON.stringify({
+          viewport: innerHeight,
+          clientHeight: outer.clientHeight,
+          clientWidth: outer.clientWidth,
+          scrollWidth: outer.scrollWidth,
+          root: outer.scrollHeight,
+          origin: scrollY,
+          boxes: [...document.body.children].map((node) => ({
+            id: node.id,
+            bottom: node.getBoundingClientRect().bottom,
+            scrollHeight: node.scrollHeight,
+          })),
+        }));
       return {
-        outerScrolls: outer.scrollHeight > innerHeight + 1,
+        outerScrolls: outer.scrollHeight > outer.clientHeight + 1,
         nestedOverflow: getComputedStyle(panel.querySelector(".tab-scroll")).overflowY,
         panelOverflow: getComputedStyle(panel).overflowY,
         darkCanvas: getComputedStyle(document.documentElement).backgroundColor === getComputedStyle(document.body).backgroundColor,

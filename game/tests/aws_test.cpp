@@ -278,16 +278,21 @@ TEST_CASE("AWS Service Outage removes a Quota and repeats the seeded discard") {
   finish_sync(session, aws);
 
   const auto before = session.view_for(aws);
+  CHECK_FALSE(before.aws->broken[0]);
   REQUIRE(before.virus->exposed);
   REQUIRE(before.virus->target == VirusSuit::compute);
   const Command replace = VirusAction{VirusReplace{home, 0}};
   accept(session, virus, replace);
   const auto after = session.view_for(aws);
   CHECK_FALSE(after.aws->enabled[0]);
+  CHECK(after.aws->broken[0]);
+  CHECK_FALSE(after.aws->broken[1]);
   CHECK(after.aws->quotas == before.aws->quotas);
   CHECK(after.hand.size() + 1 == before.hand.size());
   REQUIRE(session.undo(session.revision()) == CommandStatus::accepted);
+  CHECK_FALSE(session.view_for(aws).aws->broken[0]);
   accept(session, virus, replace);
+  CHECK(session.view_for(aws).aws->broken[0]);
   CHECK(session.view_for(aws).hand == after.hand);
   CHECK(session.view_for(aws).virus == after.virus);
   replay_equal(session);

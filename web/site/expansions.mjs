@@ -15,6 +15,22 @@ const managedServiceRules = {
   "AWS Billing": "Score one point per Billing Center on the map.",
   EC2: "Score one point per Data Center on the map.",
 };
+function managedServiceTile(service, outage) {
+  const status = service.broken
+    ? "Broken"
+    : service.enabled
+      ? service.used ? "Enabled · Used" : "Enabled"
+      : "Not enabled";
+  const icon = service.broken ? "×" : service.enabled ? "✓" : "○";
+  return h(
+    "li",
+    { class: "managed-service", "data-service": service.id, "data-enabled": String(service.enabled) },
+    h("span", { class: "service-status", role: "img", "aria-label": status, title: status }, icon),
+    h("strong", { class: "faction-text faction-aws" }, service.name),
+    info(service.name, managedServiceRules[service.name]),
+    outage.includes(service.id) ? h("small", { class: "muted" }, "At risk of outage") : null,
+  );
+}
 const list = (rows) =>
   h(
     "ul",
@@ -171,14 +187,12 @@ export function expansionOptionHelp(command, prefix, value) {
 export function expansionPanel(view, player, ownSheet = false) {
   const { faction, seat } = player;
   const { aws, att, botnet, swarm, scale, spacex, crowdstrike, bears } = view;
-  const boardTokens = (owner, prefix) =>
-    view.nodes.flatMap((node) =>
-      (node.tokens ?? [])
-        .filter(
-          (token) =>
-            token.faction === owner && (!prefix || token.name.includes(prefix)),
-        )
-        .map((token) => node.id + " · " + token.name),
+  const countTokens = (owner, name) =>
+    view.nodes.reduce(
+      (total, node) => total + (node.tokens ?? []).filter(
+        (token) => token.faction === owner && token.name.includes(name),
+      ).length,
+      0,
     );
   const count = (value, name) =>
     h("li", {}, h("strong", {}, value), " " + name);
@@ -204,37 +218,15 @@ export function expansionPanel(view, player, ownSheet = false) {
           "Managed services",
           info("Managed service", expansionHelp["Managed service"]),
         ),
-        h(
-          "ul",
-          { class: "managed-services" },
-          aws.catalog.map((service) =>
-            h(
-              "li",
-              {
-                class: "managed-service",
-                "data-service": service.id,
-                "data-enabled": String(service.enabled),
-              },
-              h(
-                "div",
-                { class: "managed-service-name" },
-                h("strong", { class: "faction-text faction-aws" }, service.name),
-                info(service.name, managedServiceRules[service.name]),
-              ),
-              h(
-                "small",
-                { class: "muted" },
-                `Tier ${service.tier} · Reveal ${service.reveals}`,
-              ),
-              h(
-                "small",
-                {},
-                service.used ? "Used" : service.enabled ? "Ready" : "Not enabled",
-                aws.outage.includes(service.id) ? " · At risk of outage" : "",
+        Object.entries(Object.groupBy(aws.catalog, ({ tier, reveals }) => `Tier ${tier} · Reveal ${reveals}`))
+          .map(([title, services]) =>
+            h("section", { class: "managed-service-track" },
+              h("h4", {}, title),
+              h("ul", { class: "managed-services" },
+                services.map((service) => managedServiceTile(service, aws.outage)),
               ),
             ),
           ),
-        ),
         aws.revealed.length
           ? h("div", {}, h("h3", {}, "Revealed cards"), cards(aws.revealed, ""))
           : null,
@@ -296,7 +288,6 @@ export function expansionPanel(view, player, ownSheet = false) {
       return section(
         "Payloads",
         counts([botnet.supply, "Payloads in reserve"]),
-        list(boardTokens("Botnet")),
         ownSheet && botnet.ownSupply
           ? counts(
               ...botnet.ownSupply.map((amount, i) => [
@@ -317,9 +308,6 @@ export function expansionPanel(view, player, ownSheet = false) {
           ? rack("Awaiting a rack choice", swarm.pending)
           : null,
         swarm.roll ? h("p", {}, "Overload roll · " + swarm.roll) : null,
-        swarm.growth.length
-          ? h("p", {}, "Growth clearings · " + swarm.growth.join(", "))
-          : null,
         swarm.loot
           ? h(
               "p",
@@ -362,32 +350,21 @@ export function expansionPanel(view, player, ownSheet = false) {
             (center) =>
               center.type +
               " · " +
-              (center.site ?? "In reserve") +
+              (center.site ? "Deployed" : "In reserve") +
               (center.reverse ? " · Reverse" : ""),
           ),
         ),
         h("h3", {}, "Data Samples"),
         list(
           scale.samples
-            .filter((sample) => sample.site)
-            .map(
-              (sample) =>
-                sample.type +
-                " · " +
-                sample.site +
-                (sample.value == null ? "" : " · Value " + sample.value),
-            ),
+            .filter((sample) => sample.site && sample.value != null)
+            .map((sample) => sample.type + " · Value " + sample.value),
         ),
       );
     case "SpaceX":
       if (!spacex) break;
       return section(
-        "Ground stations and Constellation",
-        list(boardTokens("SpaceX")),
-        spacex.deployment
-          ? h("p", {}, "Deploying at " + spacex.deployment)
-          : null,
-        h("h3", {}, "Constellation"),
+        "Constellation",
         cards(spacex.constellation, "No Orbital cards have been discarded."),
         ownSheet
           ? h(
@@ -405,9 +382,8 @@ export function expansionPanel(view, player, ownSheet = false) {
         "Endpoints and Reserves",
         counts(
           [crowdstrike.reserves, "processes in Reserves"],
-          [boardTokens("CrowdStrike", "Endpoint").length, "Endpoints placed"],
+          [countTokens("CrowdStrike", "Endpoint"), "Endpoints placed"],
         ),
-        list(boardTokens("CrowdStrike", "Endpoint")),
         h("h3", {}, "Cards in Review"),
         cards(crowdstrike.review, "No cards awaiting Review."),
       );
@@ -421,7 +397,6 @@ export function expansionPanel(view, player, ownSheet = false) {
               "span",
               { class: "faction-detail-row" },
               h("strong", {}, cell.name),
-              " · " + (cell.site ?? "Off the map"),
               index + 1 === bears.active
                 ? " · Active"
                 : cell.ready
@@ -438,21 +413,9 @@ export function expansionPanel(view, player, ownSheet = false) {
         ),
         counts(
           [bears.assets.length, "Assets"],
-          [boardTokens("Dancing Bears", "Persistence").length, "Persistence"],
+          [countTokens("Dancing Bears", "Persistence"), "Persistence"],
         ),
-        list(
-          bears.assets.map(
-            (asset) =>
-              view.players[asset.owner - 1].faction + " · " + asset.region,
-          ),
-        ),
-        list(
-          bears.operators.flatMap((operators, i) =>
-            operators
-              ? [view.regions[i].id + " · " + operators + " Operators"]
-              : [],
-          ),
-        ),
+        list(bears.assets.map((asset) => view.players[asset.owner - 1].faction)),
       );
   }
   return null;
@@ -484,11 +447,6 @@ const plans = {
     "Compile, then resolve Move, Extract, and Curate",
     "Schedule and shift Workflow tasks",
   ],
-  SpaceX: [
-    "Compile, then Reinforce or Reconnect",
-    "Deploy or Escalate",
-    "Retaliate, Uplink, then draw",
-  ],
   CrowdStrike: [
     "Move, recruit, battle, or install",
     "Complete Stand Down",
@@ -502,6 +460,8 @@ const plans = {
 };
 
 export function expansionTurnSheet(view, player) {
+  if (player.faction === "SpaceX")
+    return turnSheet(view, player, undefined, expansionHelp.SpaceX);
   const plan = plans[player.faction];
   if (!plan) return null;
   return turnSheet(

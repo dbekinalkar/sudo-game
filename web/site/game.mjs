@@ -385,6 +385,13 @@ function configuration(config) {
 function renderLobby() {
   if (!lobby || match) return;
   const { config, seats, seat, host } = lobby;
+  const copyFeedback = h("span", { class: "copy-invite-feedback", role: "status" });
+  let copyTimer;
+  const notifyInvite = (text) => {
+    copyFeedback.textContent = text;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => { copyFeedback.textContent = ""; }, 3000);
+  };
   identity.textContent = seat
     ? `Seat ${seat}${host ? " · Host" : ""}`
     : activityClientId ? "Activity lobby" : "Guest invite";
@@ -450,20 +457,25 @@ function renderLobby() {
           try {
             await openDiscordInvite();
           } catch {
-            message("Discord couldn’t open the invite. You can share the room code.");
+            notifyInvite("Discord couldn’t open the invite. You can share the room code.");
           } finally {
             currentTarget.disabled = false;
           }
         })
       : null,
-    button(activityClientId ? "Copy room code" : "Copy invite", async () => {
-      try {
-        await navigator.clipboard.writeText(activityClientId ? room : location.href);
-        message(activityClientId ? "Room code copied." : "Invite copied.");
-      } catch {
-        message(activityClientId ? `Room code ${room}` : "Copy the invite from the address bar.");
-      }
-    }),
+    h(
+      "span",
+      { class: "copy-invite-control" },
+      button(activityClientId ? "Copy room code" : "Copy invite", async () => {
+        try {
+          await navigator.clipboard.writeText(activityClientId ? room : location.href);
+          notifyInvite(activityClientId ? "Room code copied" : "Invite copied");
+        } catch {
+          notifyInvite(activityClientId ? `Room code ${room}` : "Copy the invite from the address bar");
+        }
+      }),
+      copyFeedback,
+    ),
   );
   if (seat && !activityClientId) localStorage.setItem("sudo.lastRoom", room);
   const focused = document.activeElement;

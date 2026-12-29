@@ -357,11 +357,7 @@ export function mapPanel(view, selected, options, mode, callbacks) {
   const anchored = options.filter((item) => item.anchor);
   const anchor = anchored[0]?.anchor;
   const choiceState = (id) => {
-    if (
-      callbacks.selectedSites?.has(id) ||
-      (!callbacks.selectedSites && id === selected)
-    )
-      return "selected";
+    if (callbacks.selectedSites?.has(id)) return "selected";
     if (legal.has(id)) return "selectable";
     if (callbacks.offeredSites?.has(id)) return "unavailable";
     return null;

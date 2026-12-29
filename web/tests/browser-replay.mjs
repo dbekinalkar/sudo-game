@@ -196,6 +196,15 @@ async function guidedSamples(name, seed, roster, custom = null) {
         }
         assert.equal(await page.locator("input[name=action]").count(), 0);
         const [command, ...args] = action.split(" ");
+        if (name === "ranger" && command === "hideout") {
+          await page.getByRole("tab", { name: "Players", exact: true }).click();
+          await page.getByRole("tab", { name: /Worm.*Ranger/ }).click();
+          const profile = page.getByRole("heading", { name: /Worm · Ranger.*Public information/ });
+          await profile.getByRole("button", { name: "Info: Hideout" }).click();
+          await page.locator(":popover-open").getByText(/Exhaust one Scanner to repair three modules/).waitFor();
+          await page.keyboard.press("Escape");
+          await page.getByRole("tab", { name: "Board", exact: true }).click();
+        }
         const control = page.locator(`[data-open-action="${command}"]`);
         await control.waitFor();
         if (
@@ -1322,6 +1331,7 @@ async function matchInformation() {
     await owner.getByRole("button", { name: "Show map", exact: true }).click();
     assert.equal(await owner.locator(".dock-detail").count(), 0);
     await graph.locator('[data-node="A2"]').click();
+    assert.equal(await graph.locator('[data-node="A2"]').getAttribute("data-choice-state"), null);
     assert.equal(
       await graph.locator('[data-node="A2"]').getAttribute("aria-pressed"),
       "true",
@@ -1482,6 +1492,7 @@ async function serviceTrackLoss() {
     );
   const place = (target) => {
     play(1, "setup-microsoft A1 A1 A2 B1");
+    assert.equal(call("view", 1).virusGarden, undefined);
     play(2, "setup-virus D3 " + target);
   };
   const playTurns = (rows) => {
@@ -1594,7 +1605,7 @@ async function moduleOwnership() {
     assert.equal(await starterTiles.count(), call("view", 1).worms[1].modules.filter((module) => module.starting).length);
     assert(await starterTiles.count());
     await page.getByRole("tab", { name: "Players" }).click();
-    await page.getByRole("heading", { name: /Worm · Thief · Public information/ }).waitFor();
+    await page.getByRole("heading", { name: /Worm · Thief.*Public information/ }).waitFor();
     await page.getByRole("heading", { name: "Shared Subroutines" }).waitFor();
     assert.equal(await page.locator(".trust-track").count(), 1);
     await page.getByRole("tab", { name: "Hand" }).click();
@@ -1830,6 +1841,14 @@ async function replayExpansion(
         await page.getByRole("tab", { name: "AWS", exact: true }).click();
         const services = page.locator(".managed-service");
         assert.equal(await services.count(), view.aws.catalog.length);
+        const tiers = page.locator(".managed-service-track");
+        assert.deepEqual(await tiers.locator("h4").allTextContents(), [
+          "Tier 1 · Reveal 2",
+          "Tier 2 · Reveal 3",
+          "Tier 3 · Reveal 4",
+        ]);
+        assert((await services.allInnerTexts()).every((text) => !/Tier|Reveal/.test(text)));
+        await services.getByRole("img", { name: "Not enabled", exact: true }).first().waitFor();
         assert.equal(await page.getByText("remaining tier quotas", { exact: false }).count(), 1);
         const service = services.first();
         const bounds = await service.boundingBox();
@@ -1855,6 +1874,14 @@ async function replayExpansion(
           tokens.some(({ name }) => name === "Face-down Payload"),
         ),
       );
+    }
+    if (name === "spacex") {
+      const page = pages[0];
+      await page.getByRole("tab", { name: "Turn sheet", exact: true }).click();
+      await page.locator(".sheet-row > span:first-child").filter({ hasText: /^Take up to 3 actions$/ }).waitFor();
+      for (const name of ["Reinforce", "Reconnect", "Deploy", "Escalate", "Retaliate", "Uplink", "Draw and discard"])
+        await page.getByRole("button", { name: "Info: " + name, exact: true }).waitFor();
+      assert.equal(await page.getByRole("heading", { name: "Ground stations and Constellation" }).count(), 0);
     }
     const nativeRecord = await readFile(record, "utf8");
     assert.deepEqual(call("restore", nativeRecord), {});

@@ -1,14 +1,32 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
+import { factionById, rosterError } from "../site/setup.mjs";
 
 const base = process.argv[2] ?? "http://127.0.0.1:8787";
 const expansion = process.env.SUDO_AUDIT_EXPANSION === "1";
-const roster = expansion ? ["aws", "att", "spacex", "crowdstrike"] : null;
-const lastSeat = expansion ? "CrowdStrike" : "Virus";
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH,
-  args: ["--no-sandbox"],
-});
+const roster =
+  process.env.SUDO_AUDIT_ROSTER?.split(",") ??
+  (expansion
+    ? ["aws", "att", "spacex", "crowdstrike"]
+    : ["microsoft", "ibm", "gnu", "virus"]);
+const wormPack = roster.includes("worm-two") ? "att" : "base";
+assert.equal(
+  rosterError({ players: 4, setup: "standard", factions: roster, wormPack }),
+  "",
+);
+const lastSeat = factionById.get(roster.at(-1))[1];
+const statePath = process.env.SUDO_AUDIT_STATE;
+const restartAt = Number(process.env.SUDO_AUDIT_RESTART_AT);
+let browser;
+let browserLost = false;
+let stopping = false;
+let storageStates;
+let reviewedRevision = 0;
+let pendingAction;
+let browserRecoveries = 0;
 const sizes = [
   { width: 1280, height: 800 },
   { width: 1366, height: 768 },
@@ -19,14 +37,110 @@ const issues = new Map();
 let turn = 0;
 let checks = 0;
 let recoveryChecks = 0;
+let acceptedActions = 0;
+let tabChecks = 0;
 let presses = 0;
 let url;
 let checkpoint;
 const pages = [];
 const apiRequests = new Map();
 const apiStarted = new WeakMap();
+const latestViews = new WeakMap();
+const recentRequests = [];
 const actionTimings = [];
+const factionActions = new Map();
 const auditStarted = performance.now();
+let previousElapsed = 0;
+
+for (const signal of ["SIGINT", "SIGTERM"])
+  process.on(signal, () => {
+    stopping = true;
+    void browser?.close().catch(() => {});
+  });
+
+async function saveProgress() {
+  if (!statePath) return;
+  const temporary = statePath + "." + randomUUID();
+  await writeFile(
+    temporary,
+    JSON.stringify({
+      base,
+      roster,
+      url,
+      storageStates,
+      reviewedRevision,
+      pendingAction,
+      checks,
+      recoveryChecks,
+      browserRecoveries,
+      acceptedActions,
+      tabChecks,
+      presses,
+      apiRequests: [...apiRequests],
+      actionTimings,
+      recentRequests: recentRequests.filter(
+        (time) => time > Date.now() - 60000,
+      ),
+      elapsed: previousElapsed + performance.now() - auditStarted,
+      issues: [...issues],
+      used: [...used],
+      factionActions: [...factionActions].map(([faction, commands]) => [
+        faction,
+        [...commands],
+      ]),
+    }),
+    { mode: 0o600, flag: "wx" },
+  );
+  await rename(temporary, statePath);
+}
+
+async function restoreProgress() {
+  if (!statePath) return;
+  const data = await readFile(statePath, "utf8").catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  if (!data) return;
+  const saved = JSON.parse(data);
+  assert.equal(saved.base, base, "Checkpoint belongs to a different Worker");
+  assert.deepEqual(saved.roster, roster, "Checkpoint uses a different roster");
+  ({
+    url,
+    storageStates,
+    reviewedRevision,
+    pendingAction,
+    checks,
+    recoveryChecks,
+    browserRecoveries,
+    acceptedActions,
+    tabChecks,
+    presses,
+  } = saved);
+  for (const entry of saved.used) used.add(entry);
+  for (const [kind, issue] of saved.issues) issues.set(kind, issue);
+  for (const [operation, count] of saved.apiRequests ?? [])
+    apiRequests.set(operation, count);
+  actionTimings.push(...(saved.actionTimings ?? []));
+  recentRequests.push(...(saved.recentRequests ?? []));
+  previousElapsed = saved.elapsed ?? 0;
+  for (const [faction, commands] of saved.factionActions)
+    factionActions.set(faction, new Set(commands));
+}
+
+async function finishReview(revision) {
+  await reviewViews(revision, pendingAction?.command ?? "Match started");
+  if (pendingAction && revision > reviewedRevision) {
+    acceptedActions++;
+    const { faction, command, key } = pendingAction;
+    used.add(key);
+    if (faction) {
+      if (!factionActions.has(faction)) factionActions.set(faction, new Set());
+      factionActions.get(faction).add(command);
+    }
+  }
+  reviewedRevision = revision;
+  pendingAction = undefined;
+  await saveProgress();
+}
 
 function record(kind, seat, action, revision) {
   if (!issues.has(kind))
@@ -80,10 +194,29 @@ async function activate(page, locator, description, keyboard = false) {
 }
 
 async function state(page) {
-  const path = new URL(url).pathname;
-  const response = await page.request.get(base + "/api/v1" + path + "/view");
-  assert(response.ok(), "Could not read authenticated match view");
-  return await response.json();
+  const revision = Number(
+    await page.locator(".match-shell").getAttribute("data-revision"),
+  );
+  const deadline = Date.now() + 12000;
+  while ((latestViews.get(page)?.revision ?? -1) < revision) {
+    assert(
+      Date.now() < deadline,
+      "No browser response for match revision " + revision,
+    );
+    await delay(25);
+  }
+  return latestViews.get(page);
+}
+
+async function pace() {
+  while (recentRequests.length) {
+    const now = Date.now();
+    while (recentRequests[0] < now - 60000) recentRequests.shift();
+    // Leave room under the shared guest limit for the next guided action,
+    // its observers' refreshes, and the normal background polls.
+    if (recentRequests.length < 224) return;
+    await delay(recentRequests.at(-223) + 60100 - now);
+  }
 }
 
 async function synchronize(revision, description) {
@@ -97,6 +230,108 @@ async function synchronize(revision, description) {
     await current.waitFor();
   }
   await check(description);
+}
+
+async function reviewViews(revision, command) {
+  const results = await Promise.all(
+    pages.map(async (page) => {
+      const view = await state(page);
+      return page.evaluate(
+        ({ faction, hand, logLength, inTurn }) => {
+          const panel = () => document.querySelector("#match-panel");
+          const section = () =>
+            panel()?.querySelector(".board-workspace")?.dataset.section;
+          const click = (selector) => document.querySelector(selector).click();
+          const players = [];
+          let modules;
+          let opened = 0;
+          const invalid = [];
+          for (const tab of [
+            "Faction",
+            "Hand",
+            "Players",
+            "Modules",
+            "Log",
+            "Help",
+            "Board",
+          ]) {
+            click(`[data-tab="${tab}"]`);
+            const content = panel()?.querySelector(
+              tab === "Board" ? ".board-surface" : ".tab-scroll",
+            );
+            if (section() !== tab || !content?.textContent.trim()) {
+              invalid.push(tab);
+              continue;
+            }
+            opened++;
+            window.auditInspect();
+            if (tab === "Faction" && faction !== "Unassigned") {
+              const sheet = panel().querySelector(".turn-sheet");
+              if (
+                sheet?.parentElement.querySelector("h2").textContent !==
+                faction + " turn sheet"
+              )
+                invalid.push("own turn sheet");
+              if (
+                sheet?.querySelectorAll('[aria-current="step"]').length !==
+                Number(inTurn)
+              )
+                invalid.push("turn sheet phase marker");
+            } else if (tab === "Hand") {
+              const cards = [
+                ...panel().querySelectorAll(".tab-scroll [data-card]"),
+              ].map((card) => Number(card.dataset.card));
+              if (JSON.stringify(cards.sort()) !== JSON.stringify(hand.sort()))
+                invalid.push("private hand contents");
+            } else if (tab === "Players") {
+              for (const seat of Array.from(
+                panel().querySelectorAll("[data-rival]"),
+                (button) => button.dataset.rival,
+              )) {
+                click(`[data-rival="${seat}"]`);
+                window.auditInspect();
+                players.push(
+                  panel().querySelector(".player-summary")?.textContent,
+                );
+              }
+            } else if (tab === "Modules") {
+              modules = [...panel().querySelectorAll(".module-tile")].map(
+                (tile) => [tile.dataset.module, tile.dataset.owner ?? null],
+              );
+            } else if (
+              tab === "Log" &&
+              content.querySelectorAll(".log-list li").length !== logLength
+            ) {
+              invalid.push("seat-scoped log");
+            }
+          }
+          return { opened, invalid, players, modules };
+        },
+        {
+          faction: view.players[view.seat - 1].faction,
+          hand: view.hand.map((card) => card.id),
+          logLength: view.log.trim().split("\n").filter(Boolean).length,
+          inTurn: Boolean(
+            view.phase && !view.winner && view.active === view.seat,
+          ),
+        },
+      );
+    }),
+  );
+  for (const [index, result] of results.entries()) {
+    tabChecks += result.opened;
+    for (const tab of result.invalid)
+      record("Missing or empty " + tab + " view", index + 1, command, revision);
+    for (const key of ["players", "modules"])
+      if (JSON.stringify(result[key]) !== JSON.stringify(results[0][key]))
+        record(
+          "Seats disagree about public " + key,
+          index + 1,
+          command,
+          revision,
+        );
+  }
+  await check(command + " in every match tab");
 }
 
 const priority = new Map([
@@ -124,6 +359,15 @@ const priority = new Map([
   ["crowdstrike/Init", ["crowd"]],
   ["crowdstrike/Run", ["crowd"]],
   ["crowdstrike/Sync", ["crowd"]],
+  ["botnet/Init", ["botnet"]],
+  ["botnet/Run", ["botnet"]],
+  ["ai swarm/Run", ["swarm"]],
+  ["ai swarm/Sync", ["swarm"]],
+  ["scale ai/Init", ["scale"]],
+  ["scale ai/Run", ["scale"]],
+  ["scale ai/Sync", ["scale"]],
+  ["dancing bears/Run", ["bears"]],
+  ["dancing bears/Sync", ["bears"]],
 ]);
 const used = new Set();
 const TabNames = [
@@ -139,7 +383,8 @@ const TabNames = [
 function pick(available, view) {
   if (view.response) return available.includes("pass") ? "pass" : available[0];
   const faction = view.players[view.seat - 1].faction.toLowerCase();
-  const ranked = priority.get(faction + "/" + view.phase) ?? [];
+  const ranked =
+    priority.get(faction.replace(/ 2$/, "") + "/" + view.phase) ?? [];
   return (
     ranked.find(
       (command) =>
@@ -223,6 +468,7 @@ async function play(page, command, revision) {
     assert(pending?.ok(), "Action was not accepted: " + command);
     await synchronize(revision + 1, command + " accepted");
   } catch (error) {
+    if (browserLost) throw error;
     checkpoint.rendered = await page.evaluate(() => ({
       revision: document.querySelector(".match-shell")?.dataset.revision,
       draft: Boolean(document.querySelector(".decision-grid")),
@@ -248,9 +494,22 @@ async function play(page, command, revision) {
   }
 }
 
-try {
+async function openPlayers() {
+  browserLost = false;
+  browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ["--no-sandbox"],
+    handleSIGINT: false,
+    handleSIGTERM: false,
+  });
+  browser.on("disconnected", () => {
+    browserLost = true;
+  });
+  pages.length = 0;
   const contexts = await Promise.all(
-    sizes.map((viewport) => browser.newContext({ viewport })),
+    sizes.map((viewport, index) =>
+      browser.newContext({ viewport, storageState: storageStates?.[index] }),
+    ),
   );
   for (const context of contexts) {
     await context.addInitScript(() => {
@@ -430,6 +689,7 @@ try {
           issues,
         });
       }
+      window.auditInspect = inspect;
       window.auditDrain = () => {
         inspect();
         return frames.splice(0);
@@ -448,6 +708,12 @@ try {
       });
     });
     const page = await context.newPage();
+    page.on("crash", () => {
+      browserLost = true;
+    });
+    page.on("close", () => {
+      browserLost = true;
+    });
     page.setDefaultTimeout(12000);
     page.on("pageerror", () =>
       record("Uncaught browser error", pages.indexOf(page) + 1, "Render", null),
@@ -457,12 +723,21 @@ try {
       if (!path.startsWith("/api/v1/rooms")) return;
       const operation = path.split("/").at(-1);
       apiRequests.set(operation, (apiRequests.get(operation) ?? 0) + 1);
+      recentRequests.push(Date.now());
       if (operation === "action") apiStarted.set(request, performance.now());
     });
     page.on("response", (response) => {
       const started = apiStarted.get(response.request());
       if (started !== undefined && response.ok())
         actionTimings.push(performance.now() - started);
+      if (response.ok() && new URL(response.url()).pathname.endsWith("/view"))
+        void response
+          .json()
+          .then((view) => {
+            if (view.revision >= (latestViews.get(page)?.revision ?? -1))
+              latestViews.set(page, view);
+          })
+          .catch(() => {}); // A closing browser may cancel a response body.
       if (
         response.status() === 429 &&
         new URL(response.url()).pathname.startsWith("/api/v1/rooms")
@@ -476,7 +751,30 @@ try {
     });
     pages.push(page);
   }
+}
+
+async function openMatch() {
   const [host, ...guests] = pages;
+  if (storageStates) {
+    await Promise.all(
+      pages.map(async (page) => {
+        await page.goto(url);
+        await page.locator(".match-shell").waitFor();
+      }),
+    );
+    const view = await state(host);
+    turn = view.turn ?? 0;
+    assert(
+      view.revision === reviewedRevision ||
+        (pendingAction && view.revision === reviewedRevision + 1),
+      "Unexpected room revision while recovering the audit",
+    );
+    await synchronize(view.revision, "Reconnected match");
+    if (view.revision > reviewedRevision) await finishReview(view.revision);
+    else await reviewViews(view.revision, "Reconnected match");
+    console.log("Resumed four seats at revision", view.revision);
+    return;
+  }
   await host.goto(base);
   await activate(
     host,
@@ -486,12 +784,10 @@ try {
   await host.waitForURL("**/rooms/*");
   url = host.url();
   await host.locator("select[name=players]").selectOption("4");
-  if (roster)
-    for (const [index, faction] of roster.entries())
-      await host
-        .locator("select[name=faction]")
-        .nth(index)
-        .selectOption(faction);
+  if (wormPack !== "base")
+    await host.locator("select[name=wormPack]").selectOption(wormPack);
+  for (const [index, faction] of roster.entries())
+    await host.locator("select[name=faction]").nth(index).selectOption(faction);
 
   await activate(
     host,
@@ -523,10 +819,18 @@ try {
     "Start match",
   );
   await synchronize(0, "Match started");
+  storageStates = await Promise.all(
+    pages.map((page) => page.context().storageState()),
+  );
+  await finishReview(0);
+}
 
+async function auditMatch() {
+  const [host] = pages;
   let winner = 0;
   let announcedTurn = 0;
   for (let count = 0; count < 500; count++) {
+    await pace();
     const view = await state(host);
     turn = view.turn ?? 0;
     winner = view.winner ?? 0;
@@ -558,16 +862,17 @@ try {
       !used.has(`tabs/${actor.turn}`)
     ) {
       used.add(`tabs/${actor.turn}`);
-      for (const name of TabNames)
+      for (const name of TabNames) {
         await activate(
           page,
           page.getByRole("tab", { name, exact: true }),
           "Inspect " + name,
         );
-      if (process.env.SUDO_AUDIT_SCREENSHOTS)
-        await page.screenshot({
-          path: process.env.SUDO_AUDIT_SCREENSHOTS + "/turn-" + turn + ".png",
-        });
+        if (process.env.SUDO_AUDIT_SCREENSHOTS)
+          await page.screenshot({
+            path: `${process.env.SUDO_AUDIT_SCREENSHOTS}/turn-${turn}-${name.replace(" ", "-")}.png`,
+          });
+      }
       const info = page
         .getByRole("button", { name: /^Info: Clearing / })
         .first();
@@ -576,25 +881,83 @@ try {
       await activate(page, info, "Close clearing information");
     }
     const command = pick(available, actor);
-    used.add(`${turn}/${actor.phase}/${command}`);
+    pendingAction = {
+      command,
+      key: `${turn}/${actor.phase}/${command}`,
+      faction:
+        actor.turn && !actor.response
+          ? actor.players[actor.seat - 1].faction
+          : null,
+    };
+    await saveProgress();
     await play(page, command, actor.revision);
+    if (actor.revision + 1 === restartAt && browserRecoveries === 0)
+      await browser.close();
+    await finishReview(actor.revision + 1);
     if (actor.turn && actor.turn !== announcedTurn) {
       announcedTurn = actor.turn;
       console.log("Turn", announcedTurn);
     }
   }
   assert(winner || turn === 21, "Stopped before a win or the end of turn 20");
+  return winner;
+}
+
+try {
+  await restoreProgress();
+  let winner;
+  let attempts = 0;
+  let lastRecoveryRevision = -1;
+  while (true) {
+    try {
+      await openPlayers();
+      await openMatch();
+      winner = await auditMatch();
+      break;
+    } catch (error) {
+      if (stopping) throw error;
+      if (!browserLost && error.name !== "TimeoutError") throw error;
+      if (reviewedRevision !== lastRecoveryRevision) attempts = 0;
+      if (attempts >= 3) throw error;
+      lastRecoveryRevision = reviewedRevision;
+      attempts++;
+      browserRecoveries++;
+      console.log(
+        "Reopening four browser seats at reviewed revision",
+        reviewedRevision,
+      );
+      await browser?.close();
+      await saveProgress();
+    }
+  }
+  for (const id of roster)
+    assert(
+      factionActions.has(factionById.get(id)[1]),
+      "No turn played as " + id,
+    );
   console.log(
     JSON.stringify(
       {
-        roster: roster ?? ["microsoft", "ibm", "gnu", "virus"],
+        roster,
+        exercised: [...factionActions.keys()],
+        factionActions: Object.fromEntries(
+          [...factionActions].map(([faction, commands]) => [
+            faction,
+            [...commands],
+          ]),
+        ),
         stop: winner ? { winner, turn } : { turn: 20 },
         checks,
         recoveryChecks,
+        browserRecoveries,
         presses,
+        acceptedActions,
+        tabChecks,
         browserApiRequests: Object.fromEntries(apiRequests),
         elapsedSeconds: Number(
-          ((performance.now() - auditStarted) / 1000).toFixed(1),
+          ((previousElapsed + performance.now() - auditStarted) / 1000).toFixed(
+            1,
+          ),
         ),
         actionP95Ms: actionTimings.length
           ? Number(
@@ -611,22 +974,30 @@ try {
   );
   if (issues.size) process.exitCode = 1;
 } catch (error) {
-  console.error(
-    JSON.stringify(
-      {
-        turn,
-        checks,
-        recoveryChecks,
-        presses,
-        issues: [...issues.values()],
-        checkpoint,
-        error: error.message,
-      },
-      null,
-      2,
-    ),
-  );
-  process.exitCode = 1;
+  if (stopping) {
+    console.log("Audit stopped after reviewing revision", reviewedRevision);
+    process.exitCode = 130;
+  } else {
+    console.error(
+      JSON.stringify(
+        {
+          turn,
+          checks,
+          recoveryChecks,
+          browserRecoveries,
+          presses,
+          acceptedActions,
+          tabChecks,
+          issues: [...issues.values()],
+          checkpoint,
+          error: error.message,
+        },
+        null,
+        2,
+      ),
+    );
+    process.exitCode = 1;
+  }
 } finally {
-  await browser.close();
+  await browser?.close();
 }

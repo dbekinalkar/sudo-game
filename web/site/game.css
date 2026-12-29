@@ -1623,11 +1623,6 @@ body:has(.match-app) .masthead {
   border-radius: 0.45rem;
   list-style: none;
 }
-.worm-module {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-}
 .trust-track {
   table-layout: fixed;
   width: 100%;
@@ -1806,6 +1801,69 @@ body:has(.match-app) .masthead {
 }
 .module-tile-face > .game-icon {
   font-size: 1.5rem;
+}
+.worm-module {
+  inline-size: 4.5rem;
+  box-sizing: border-box;
+}
+.worm-module .module-symbol {
+  display: grid;
+  place-items: center;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  font-size: 1.2rem;
+}
+.match-app .worm-module-action {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  margin: 0;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+}
+.module-status {
+  min-inline-size: 1em;
+  text-align: center;
+  font-weight: 600;
+}
+.worm-module[data-module-state="exhausted"] .module-status {
+  color: var(--match-muted);
+}
+.worm-module[data-module-state="damaged"] .module-status {
+  color: var(--cue-warn-line);
+}
+.subroutine-market {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.subroutine-tile {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--match-control-line);
+  border-radius: 8px;
+  background: var(--match-surface);
+}
+.subroutine-cost {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.subroutine-cost li {
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border: 1px solid var(--match-control-line);
+  border-radius: 4px;
 }
 .match-chrome .match-scores {
   display: grid;

@@ -1,6 +1,7 @@
 import { moduleRules, profileAbilities } from "./descriptions.mjs";
 import { button, element as h, panel, titleCase } from "./ui.mjs";
-import { factionClass, factionIcon, moduleIcon, moduleIcons } from "./assets/icons.mjs";
+import { factionClass, factionIcon, moduleIcon } from "./assets/icons.mjs";
+import { suitBadge } from "./rules.mjs";
 import { info } from "./turn.mjs";
 
 export function profileInfo(profile, startingModules) {
@@ -36,19 +37,29 @@ export function wormPanel(view, player, choice = {}, showProfile = true) {
   }
   const tile = ({ name, ready, damaged, slot }) => {
     const state = damaged ? "Damaged" : ready ? "Ready" : "Exhausted";
+    const mark = damaged ? "!" : ready ? "✓" : "×";
     const glyph = moduleIcon(name);
     const legal = choice.options?.find((option) => option.moduleSlot === slot);
-    return h("li", { class: "worm-module" },
-      legal
-        ? button(glyph, () => choice.choose(legal.value), {
-            "aria-label": name + " · " + state,
-            "data-module-slot": slot,
-            "data-choice-state": "selectable",
-            disabled: choice.pending,
-          })
-        : glyph,
-      h("span", {}, state),
-      info(name, moduleRules[name]),
+    return h(
+      "li",
+      {
+        class: "module-tile worm-module",
+        "data-module": name,
+        "data-module-state": state.toLowerCase(),
+      },
+      h("div", { class: "module-tile-face" },
+        legal
+          ? button(glyph, () => choice.choose(legal.value), {
+              class: "worm-module-action",
+              "aria-label": name + " · " + state,
+              "data-module-slot": slot,
+              "data-choice-state": "selectable",
+              disabled: choice.pending,
+            })
+          : h("span", { class: "module-symbol", role: "img", "aria-label": name, title: name }, glyph),
+        info(name, moduleRules[name]),
+      ),
+      h("span", { class: "module-status", role: "img", "aria-label": state, title: state }, mark),
     );
   };
   const rack = (name, modules) => h("section", {},
@@ -99,18 +110,21 @@ export function subroutineMarket(view) {
     market.length
       ? h(
           "ul",
-          { class: "compact-list" },
+          { class: "subroutine-market" },
           market.map(({ name, suit, cost }) =>
             h(
               "li",
-              {},
+              { class: "subroutine-tile" },
               h("strong", {}, name),
-              " · " +
-                suit +
-                " · " +
-                cost
-                  .map((module) => (moduleIcons[module] ?? "◇") + " " + module)
-                  .join(" + "),
+              suitBadge(suit),
+              h("ul", { class: "subroutine-cost", "aria-label": "Module cost" },
+                cost.map((module) =>
+                  h("li", { title: module },
+                    moduleIcon(module),
+                    h("span", { class: "screen-reader" }, module),
+                  ),
+                ),
+              ),
             ),
           ),
         )

@@ -1,17 +1,7 @@
+import { moduleRules, profileAbilities } from "./descriptions.mjs";
 import { button, element as h, panel, titleCase } from "./ui.mjs";
 import { factionClass, factionIcon, moduleIcon, moduleIcons } from "./assets/icons.mjs";
 import { info } from "./turn.mjs";
-
-import { profileAbilities } from "./worm-profiles.mjs";
-
-export const wormHelp = {
-  ...Object.fromEntries(Object.values(profileAbilities)),
-  Brick: profileAbilities.saboteur[1],
-  "Abandoned host":
-    "Choose what to acquire from this host, or leave its modules in place. Available modules are visible only to you.",
-  "Choose module damage":
-    "Choose which of your own modules absorb damage before play continues.",
-};
 
 export function profileInfo(profile, startingModules) {
   const rule = profileAbilities[profile.toLowerCase()];
@@ -27,17 +17,6 @@ export function wormName(player) {
     player.faction + (player.profile ? " · " + titleCase(player.profile) : "")
   );
 }
-
-export const moduleRules = {
-  "Network Interface": "Move between clearings. Entering a hostile clearing can require a second interface.",
-  RAM: "Each ready RAM on its track increases the inventory limit by two.",
-  Debugger: "Terminate an enemy process or, if none is present, another enemy piece in your clearing.",
-  Compiler: "Pay a compile icon or repair a damaged module.",
-  Exploit: "Initiate battle. Undamaged Exploits count toward your maximum rolled hits.",
-  CPU: "A ready CPU on its track contributes to the modules you refresh in Init.",
-  "Data Cache": "A ready Data Cache on its track contributes to your Sync draw.",
-  Scanner: "Scan an abandoned host or power your profile's special action.",
-};
 
 const trust = ["Neutral", "First aid", "Second aid", "Allied", "Hostile"];
 const trackNames = ["CPU", "Data Cache", "RAM"];

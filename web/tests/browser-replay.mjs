@@ -1608,7 +1608,35 @@ async function moduleOwnership() {
     await page.getByRole("tab", { name: "Players" }).click();
     await page.getByRole("heading", { name: /Worm · Thief.*Public information/ }).waitFor();
     await page.getByRole("heading", { name: "Shared Subroutines" }).waitFor();
+    const worm = call("view", 1).worms[1];
+    const moduleTiles = page.locator(".worm-module");
+    assert.equal(await moduleTiles.count(), worm.modules.length);
+    for (const [state, mark] of [["ready", "✓"], ["exhausted", "×"], ["damaged", "!"]]) {
+      const tiles = page.locator(`.worm-module[data-module-state="${state}"]`);
+      const expected = worm.modules.filter((module) =>
+        (module.damaged ? "damaged" : module.ready ? "ready" : "exhausted") === state);
+      assert.equal(await tiles.count(), expected.length);
+      assert((await tiles.locator(".module-status").allTextContents()).every((text) => text === mark));
+    }
+    assert(await page.locator('.worm-module[data-module-state="exhausted"]').count());
+    const subroutines = page.locator(".subroutine-tile");
+    assert.equal(await subroutines.count(), worm.market.length);
+    for (const [index, subroutine] of worm.market.entries()) {
+      const cost = subroutines.nth(index).getByRole("list", { name: "Module cost" });
+      const icons = await cost.locator(".game-icon").evaluateAll((items) =>
+        items.map((icon) => getComputedStyle(icon, "::before").maskImage),
+      );
+      assert.equal(icons.length, subroutine.cost.length);
+      for (const [slot, module] of subroutine.cost.entries())
+        assert(icons[slot].includes(`/icons/modules/${module.toLowerCase().replaceAll(" ", "-")}.svg`));
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    const squareModules = await moduleTiles.evaluateAll((tiles) =>
+      tiles.every((tile) => Math.abs(tile.offsetHeight - tile.offsetWidth) <= 1),
+    );
+    assert(squareModules);
     assert.equal(await page.locator(".trust-track").count(), 1);
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.getByRole("tab", { name: "Hand" }).click();
     assert.equal(
       await page.locator("[data-card]").count(),

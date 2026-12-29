@@ -105,19 +105,13 @@ export function tokenIcon(name, faction) {
   );
 }
 
-export const moduleIcons = {
-  "Network Interface": "⌁",
-  RAM: "▤",
-  Debugger: "⌖",
-  Compiler: "⟫",
-  Exploit: "ϟ",
-  CPU: "▣",
-  "Data Cache": "▰",
-  Scanner: "◉",
-};
+const modules = new Set([
+  "Network Interface", "RAM", "Debugger", "Compiler",
+  "Exploit", "CPU", "Data Cache", "Scanner",
+]);
 
 export function moduleIcon(name) {
-  return gameIcon(Object.hasOwn(moduleIcons, name)
+  return gameIcon(modules.has(name)
     ? "modules/" + factionTone(name) + ".svg"
     : defaultIcon);
 }

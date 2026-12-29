@@ -32,10 +32,12 @@ cmake --build web/build
 Open a separate shell with your current Node.js on the path. From `web/`, run the local Worker.
 
 ```sh
-npx --yes wrangler@4.177.0 dev --ip 127.0.0.1 --port 8787
+npx --yes wrangler@4.177.0 dev --ip 127.0.0.1 --port 8787 --var LOCAL_GUEST_HOSTS:true
 ```
 
-Open [SUDO](http://127.0.0.1:8787), sign in with a configured Discord app, and create a room. Guests can join with an invite. Set the player count, map, deck, setup mode, and factions before sharing the invite. Each player should open it in a separate browser profile or browser context, claim a seat, and mark ready. The host starts once all seats are ready.
+Open [SUDO](http://127.0.0.1:8787) and choose **Create room** as a guest. Set the player count, map, deck, setup mode, and factions, then copy the invite. Each guest opens it in a separate browser profile or browser context, claims a seat, and marks ready. The host starts once all seats are ready. The guest host flag applies to the loopback development server. Staging requires approved Discord accounts, and production guests can join by invite.
+
+For persistent local setup, add `LOCAL_GUEST_HOSTS=true` to the ignored `web/.dev.vars` file and omit the `--var` flag. [Wrangler local variables](https://developers.cloudflare.com/workers/configuration/secrets/#local-development-with-secrets)
 
 Refresh or reopen the invite in the same browser profile to resume your seat. Seats stay claimed for the life of the room. Tabs in the same profile share a seat and a stale tab must resync before acting. Room membership expires seven days after creation. Keep the host browser's guest session to start an existing lobby.
 

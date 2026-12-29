@@ -58,7 +58,7 @@ export async function requireActivityMembership(config, instance, discordId) {
 }
 
 export function canCreateRoom(env, url, subject) {
-  // Local integration fixtures exercise guest play without live Discord credentials.
+  // Allow guest hosts on the loopback development server.
   return Boolean(
     subject ||
     (env.LOCAL_GUEST_HOSTS === "true" &&

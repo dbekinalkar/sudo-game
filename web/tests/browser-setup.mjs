@@ -160,7 +160,7 @@ try {
   }
   assert.equal((await view(host)).turn, 1);
   await picker.getByRole("tab", { name: "Players" }).click();
-  await picker.getByRole("button", { name: "AWS", exact: true }).click();
+  await picker.getByRole("tab", { name: "AWS", exact: true }).click();
   const services = picker.locator(".managed-service");
   assert.equal(await services.count(), 9);
   const heading = picker.getByRole("heading", { name: /Managed services/ });

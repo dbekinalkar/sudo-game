@@ -402,9 +402,10 @@ async function play(page, command, revision) {
     step: 0,
   };
   try {
+    const controls = page.locator(`[data-open-action="${command}"]:enabled`);
     await activate(
       page,
-      page.locator(`[data-open-action="${command}"]:enabled`),
+      command === "spacex" ? controls.first() : controls,
       command,
       true,
     );

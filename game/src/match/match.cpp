@@ -71,7 +71,8 @@ constexpr std::uint32_t crowd_record_version = 58;
 constexpr std::uint32_t bears_record_version = 59;
 constexpr std::uint32_t worm_pack_record_version = 60;
 constexpr std::uint32_t aws_distribution_record_version = 61;
-constexpr std::uint32_t record_version = aws_distribution_record_version;
+constexpr std::uint32_t spacex_uplink_record_version = 62;
+constexpr std::uint32_t record_version = spacex_uplink_record_version;
 constexpr std::size_t starting_hand = 3;
 constexpr std::size_t hand_limit = 5;
 
@@ -3243,6 +3244,16 @@ CommandStatus MatchSession::submit(Seat actor, Revision expected,
       state.worms[seat_index(current.state.active)])
     state.worms[seat_index(current.state.active)]->coercion.reset();
   next.settle_worm_coercion(actor);
+  // Keep existing records' explicit EndTurn between Retaliate and Uplink.
+  if (state.record_version >= spacex_uplink_record_version && !state.winner &&
+      state.spacex && state.faction_for(state.active) == Faction::spacex &&
+      state.turn && state.turn->phase == Phase::sync &&
+      state.spacex->sync == SpaceXSyncStep::retaliate &&
+      !state.turn->phase_offer && state.onboard_free_suits.empty() &&
+      !state.downlink_card && !state.immediate_effect && !state.host_choice &&
+      !next.battle_pending() &&
+      next.view_spacex(state.active).retaliation_sites.empty())
+    state.spacex->sync = SpaceXSyncStep::uplink;
   if (preview)
     return CommandStatus::accepted;
   if (cursor_ + 1 == frames_.size()) {
@@ -3354,6 +3365,7 @@ std::optional<MatchSession> MatchSession::replay(const MatchRecord &record) {
        record.version != crowd_record_version &&
        record.version != bears_record_version &&
        record.version != worm_pack_record_version &&
+       record.version != aws_distribution_record_version &&
        record.version != record_version) ||
       (record.worm_pack != WormPack::base &&
        record.version < worm_pack_record_version) ||

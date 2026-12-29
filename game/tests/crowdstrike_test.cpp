@@ -68,7 +68,7 @@ void finish_spacex_turn(MatchSession &match, bool deploy = false) {
     play(match, space,
          SpaceXAction{SpaceXFinishDeploy{SpaceXDeployResult::finish, {}}});
   }
-  end(match, space, 3);
+  end(match, space, 2);
   auto hand = match.view_for(space).hand;
   if (hand.size() > 5)
     for (const auto &card : std::span{hand}.subspan(5))

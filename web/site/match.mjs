@@ -23,7 +23,7 @@ import {
   continueLabel,
   termDescription,
   moduleRules,
-  spaceXSyncOption,
+  spaceXOperationLabel,
 } from "./descriptions.mjs";
 import { soundMixer } from "./cues.mjs";
 import { currentStep, info, operatorCards, turnSheet } from "./turn.mjs";
@@ -808,7 +808,8 @@ export function createMatchScreen(
     );
   let tab = "Board",
     mode = matchMedia("(max-width: 760px)").matches ? "list" : "graph",
-    actions = [];
+    actions = [],
+    spaceXOperations = [];
   let loadingActions = true;
   const startingCards = new Set();
   const choosingStartingCards = (state) =>
@@ -964,7 +965,7 @@ export function createMatchScreen(
       labels: prefix.map(
         (value) =>
           value === fixedOption
-            ? titleCase(value)
+            ? spaceXOperationLabel(value)
             : view.hand.find((card) => String(card.id) === value)?.name ?? value,
       ),
       sites: prefix.map(() => null),
@@ -1109,7 +1110,6 @@ export function createMatchScreen(
       view.players[view.active - 1].faction === "IBM";
     const localCompile =
       compileStep && view.seat === view.active && !view.response;
-    const syncOption = spaceXSyncOption(view);
     const abend = view.step === "operator" ? abendNotice(result) : null;
     const battle = view.battle;
     const response = view.response;
@@ -1184,7 +1184,7 @@ export function createMatchScreen(
       const awsPlacement = draft.command === "setup-aws" && view.draftPlacement &&
         draft.prefix.length ? awsSetupDistribution(view, draft.prefix[0]) : null;
       const draftLabel = draft.fixedOption
-        ? titleCase(draft.fixedOption)
+        ? spaceXOperationLabel(draft.fixedOption)
         : label(draft.command);
       return draftPanel(
         advance ?? draftLabel,
@@ -1431,11 +1431,13 @@ export function createMatchScreen(
           button(
             "Cancel",
             () => {
-              const command = draft.command;
+              const { command, fixedOption } = draft;
               draft = null;
               ++epoch;
               render();
-              focus(`[data-open-action="${command}"]`);
+              focus(fixedOption
+                ? `[data-open-option="${fixedOption}"]`
+                : `[data-open-action="${command}"]`);
             },
             { id: "cancel-draft", disabled: sending },
           ),
@@ -1465,9 +1467,12 @@ export function createMatchScreen(
       h(
         "div",
         { class: "action-list" },
-        visibleActions().map((command) => {
-          const legal = actions.includes(command);
-          const option = command === "spacex" ? syncOption : null;
+        visibleActions().flatMap((command) =>
+          command === "spacex"
+            ? spaceXOperations.map(({ value, legal }) => ({ command, option: value, legal }))
+            : [{ command, legal: actions.includes(command) }],
+        ).map(({ command, option, legal }) => {
+          const id = option ? command + "-" + option : command;
           const effect = option
             ? actionOptionDescription(command, option)
             : actionDescription(command, view, localCompile);
@@ -1477,15 +1482,15 @@ export function createMatchScreen(
               { class: "action-text" },
               h(
                 "strong",
-                { id: "action-name-" + command },
+                { id: "action-name-" + id },
                 command === "end"
                   ? continueLabel(view, localCompile)
-                  : option ? titleCase(option) : label(command),
+                  : option ? spaceXOperationLabel(option) : label(command),
               ),
               (!legal && !loadingActions) || effect
                 ? h(
                     "small",
-                    { id: "action-effect-" + command },
+                    { id: "action-effect-" + id },
                     !legal && !loadingActions
                       ? view.players[view.seat - 1].faction === "Microsoft" &&
                         view.actionsSpent >= view.actionLimit &&
@@ -1520,10 +1525,10 @@ export function createMatchScreen(
                   ? "unavailable"
                   : null,
               disabled: sending || loadingActions || !legal,
-              "aria-labelledby": "action-name-" + command,
+              "aria-labelledby": "action-name-" + id,
               "aria-describedby":
                 (!legal && !loadingActions) || effect
-                  ? "action-effect-" + command
+                  ? "action-effect-" + id
                   : null,
             },
           );
@@ -1788,7 +1793,7 @@ export function createMatchScreen(
       if (phone.matches)
         boardHeader.prepend(button(
           draft
-            ? (draft.fixedOption ? titleCase(draft.fixedOption) : label(draft.command)) + " · Actions"
+            ? (draft.fixedOption ? spaceXOperationLabel(draft.fixedOption) : label(draft.command)) + " · Actions"
             : "Actions",
           () => selectTab("Actions"),
           { class: "phone-actions-link" },
@@ -2030,6 +2035,7 @@ export function createMatchScreen(
       const response = await requestChoices({ revision });
       if (view.revision !== revision) return;
       actions = response.actions;
+      spaceXOperations = response.spaceXOperations ?? [];
       actionsLoaded = true;
       loadingActions = false;
       render();
@@ -2110,6 +2116,7 @@ export function createMatchScreen(
       )
         actions = [];
       loadingActions = true;
+      spaceXOperations = [];
       notice = "";
       render();
       void loadActions(view.revision);

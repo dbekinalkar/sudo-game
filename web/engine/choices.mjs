@@ -4,6 +4,7 @@ import {
   expansionRows,
   expansionField,
   expansionLabel,
+  offeredVerbs,
 } from "./expansion-choices.mjs";
 export { actionNames } from "../site/action-names.mjs";
 // Candidate domains come from the seat projection. The engine checks whole
@@ -1052,15 +1053,30 @@ export function legalChoices(view, command, prefix, probe) {
   };
 }
 
+function hasLegalAction(command, view, probe, prefix = []) {
+  let batch = [];
+  for (const args of candidates(command, view, prefix)) {
+    batch.push(actionText(command, args));
+    if (batch.length !== 32) continue;
+    if (probe(batch).includes("1")) return true;
+    batch = [];
+  }
+  return batch.length > 0 && probe(batch).includes("1");
+}
+
 export function legalActions(view, probe) {
-  return actionNames(view).filter((command) => {
-    let batch = [];
-    for (const args of candidates(command, view, [])) {
-      batch.push(actionText(command, args));
-      if (batch.length !== 32) continue;
-      if (probe(batch).includes("1")) return true;
-      batch = [];
-    }
-    return batch.length > 0 && probe(batch).includes("1");
+  return actionNames(view).filter((command) => hasLegalAction(command, view, probe));
+}
+
+export function actionMenu(view, probe) {
+  let spaceXOperations = [];
+  const actions = actionNames(view).filter((command) => {
+    if (command !== "spacex") return hasLegalAction(command, view, probe);
+    spaceXOperations = Array.from(offeredVerbs(view, command), (value) => ({
+      value,
+      legal: hasLegalAction(command, view, probe, [value]),
+    }));
+    return spaceXOperations.some(({ legal }) => legal);
   });
+  return { revision: view.revision, actions, spaceXOperations };
 }

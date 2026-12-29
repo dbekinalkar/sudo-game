@@ -57,7 +57,7 @@ function* payments(values, minimum, maximum, prefix) {
   yield* subsets(unused, minimum, maximum, prefix);
 }
 
-function offeredVerbs(view, family) {
+export function offeredVerbs(view, family) {
   const prefix = new RegExp(`\\b${family} ([a-z-]+(?:\\|[a-z-]+)*)`, "g");
   return new Set(
     [...view.commands.matchAll(prefix)].flatMap((entry) => entry[1].split("|")),

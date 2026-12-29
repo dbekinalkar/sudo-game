@@ -204,18 +204,32 @@ export function expansionPanel(view, player, ownSheet = false) {
           "Managed services",
           info("Managed service", expansionHelp["Managed service"]),
         ),
-        list(
+        h(
+          "ul",
+          { class: "managed-services" },
           aws.catalog.map((service) =>
             h(
-              "span",
-              { class: "managed-service" },
-              h("strong", { class: "faction-text faction-aws" }, service.name),
-              info(service.name, managedServiceRules[service.name]),
+              "li",
+              {
+                class: "managed-service",
+                "data-service": service.id,
+                "data-enabled": String(service.enabled),
+              },
               h(
-                "span",
+                "div",
+                { class: "managed-service-name" },
+                h("strong", { class: "faction-text faction-aws" }, service.name),
+                info(service.name, managedServiceRules[service.name]),
+              ),
+              h(
+                "small",
                 { class: "muted" },
                 `Tier ${service.tier} · Reveal ${service.reveals}`,
-                service.used ? " · Used" : service.enabled ? " · Ready" : "",
+              ),
+              h(
+                "small",
+                {},
+                service.used ? "Used" : service.enabled ? "Ready" : "Not enabled",
                 aws.outage.includes(service.id) ? " · At risk of outage" : "",
               ),
             ),
@@ -487,16 +501,13 @@ const plans = {
   ],
 };
 
-export function expansionTurnSheet(view) {
-  const player = view.players[view.seat - 1];
+export function expansionTurnSheet(view, player) {
   const plan = plans[player.faction];
   if (!plan) return null;
-  return [
-    turnSheet(
-      view,
-      plan.map((title) => [[null, title]]),
-      expansionHelp[player.faction],
-    ),
-    expansionPanel(view, player, true),
-  ];
+  return turnSheet(
+    view,
+    player,
+    plan.map((title) => [[null, title]]),
+    expansionHelp[player.faction],
+  );
 }

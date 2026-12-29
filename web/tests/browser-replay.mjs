@@ -641,11 +641,19 @@ async function reconnectBattle() {
     );
     await help.press("Enter");
     assert(await help.evaluate((node) => node === document.activeElement));
+    const sheets = ibm.getByRole("tablist", { name: "Turn sheets by faction" });
+    await sheets.getByRole("tab", { name: "IBM", exact: true }).press("Home");
+    assert.equal(await sheets.getByRole("tab", { name: "Virus", exact: true }).getAttribute("aria-selected"), "true");
+    await ibm.getByRole("heading", { name: "Virus turn sheet" }).waitFor();
     await ibm.getByRole("tab", { name: "Players" }).click();
-    await ibm
-      .getByRole("button", { name: /Virus/, exact: false })
-      .first()
-      .click();
+    const virusTab = ibm.getByRole("tab", { name: "Virus", exact: true });
+    await virusTab.click();
+    assert.equal(await virusTab.getAttribute("aria-selected"), "true");
+    const garden = call("view", 2).virusGarden;
+    const target = ibm.locator(".virus-target dd");
+    assert.match(await target.nth(0).innerText(), new RegExp(garden.targetSuit));
+    assert.equal(await target.nth(1).innerText(), garden.exposed ? "Exposed" : "Target");
+    assert.equal(await target.nth(2).innerText(), garden.matchingClearings.join(", "));
     assert(
       await ibm
         .getByRole("heading", { name: "Virus · Public information" })
@@ -658,6 +666,7 @@ async function reconnectBattle() {
         .isVisible(),
     );
     await ibm.getByRole("tab", { name: "Board" }).click();
+    assert.equal(await ibm.locator(".virus-target").count(), 0);
     const destination = ibm.locator('[data-node="D2"]');
     assert(
       await destination.evaluate((node) =>
@@ -687,6 +696,8 @@ async function reconnectBattle() {
         (await page.evaluate(() => window.testMotion)).includes("route-trace"),
       );
     }
+    await ibm.getByRole("tab", { name: "Turn sheet" }).click();
+    await ibm.getByRole("heading", { name: "Virus turn sheet" }).waitFor();
     await ibm.getByRole("tab", { name: "Log" }).press("Enter");
     const moveLog = ibm
       .locator(".log-list li")
@@ -1456,32 +1467,62 @@ async function serviceTrackLoss() {
     call("create", 5, "campus", "base", 2, "standard", "microsoft virus", 0),
     {},
   );
+  const initial = engineCall(engine, "save");
   const turns = [
-    [1, "setup-microsoft A1 A1 A2 B1"],
-    [2, "setup-virus D3 Storage"],
     [1, "end|end|end"],
     [2, "end|store 9|end|end|end"],
     [1, "end|end|end"],
     [2, "end|store 9|end|end|end"],
-    [1, "end|end|discard 15|end"],
+    [1, "end|end"],
   ];
   const play = (seat, action) =>
     assert.deepEqual(
       call("action", seat, call("view", seat).revision, action),
       {},
     );
-  for (const [seat, actions] of turns)
-    for (const action of actions.split("|")) play(seat, action);
-  assert.equal(call("view", 1).microsoftTracks.server[0].placed, true);
-  play(2, "replace A2 1");
-  const lost = call("view", 1).microsoftTracks.server[0];
-  assert.deepEqual(lost, { placed: false, points: 0, draws: 0 });
-  assert.deepEqual(call("view", 2).microsoftTracks.server[0], lost);
-
+  const place = (target) => {
+    play(1, "setup-microsoft A1 A1 A2 B1");
+    play(2, "setup-virus D3 " + target);
+  };
+  const playTurns = (rows) => {
+    for (const [seat, actions] of rows)
+      for (const action of actions.split("|")) play(seat, action);
+  };
+  place("Compute");
   const context = await browser.newContext();
   try {
     const page = await attach(context, 2);
     await page.getByRole("tab", { name: "Players" }).click();
+    await page.getByRole("tab", { name: "Virus", exact: true }).click();
+    const target = page.locator(".virus-target dd");
+    assert.match(await target.nth(0).innerText(), /Compute/);
+    assert.equal(await target.nth(1).innerText(), "Target");
+    playTurns(turns.slice(0, 1));
+    await page.locator(`.match-shell[data-revision="${call("view", 2).revision}"]`).waitFor();
+    assert.equal(await target.nth(1).innerText(), "Exposed");
+    playTurns(turns.slice(1));
+    play(1, "discard 5");
+    play(1, "end");
+    const updated = call("view", 2);
+    await page.locator(`.match-shell[data-revision="${updated.revision}"]`).waitFor();
+    assert.equal(updated.virusGarden.targetSuit, "Storage");
+    assert.match(await target.nth(0).innerText(), new RegExp(updated.virusGarden.targetSuit));
+    assert.equal(await target.nth(1).innerText(), "Target");
+    assert.equal(await target.nth(2).innerText(), updated.virusGarden.matchingClearings.join(", "));
+
+    // Replay the original Root discard to keep the suit Exposed for Replace.
+    assert.deepEqual(call("restore", initial), {});
+    place("Storage");
+    playTurns(turns);
+    play(1, "discard 15");
+    play(1, "end");
+    assert.equal(call("view", 1).microsoftTracks.server[0].placed, true);
+    play(2, "replace A2 1");
+    const lost = call("view", 1).microsoftTracks.server[0];
+    assert.deepEqual(lost, { placed: false, points: 0, draws: 0 });
+    assert.deepEqual(call("view", 2).microsoftTracks.server[0], lost);
+    await page.locator(`.match-shell[data-revision="${call("view", 2).revision}"]`).waitFor();
+    await page.getByRole("tab", { name: "Microsoft", exact: true }).click();
     const server = page
       .locator(".service-track")
       .filter({ hasText: "Build Server" });
@@ -1783,6 +1824,18 @@ async function replayExpansion(
           ),
           name + " desktop overflow in " + tab,
         );
+      }
+      if (name === "aws" && i === 1) {
+        await page.getByRole("tab", { name: "Players", exact: true }).click();
+        await page.getByRole("tab", { name: "AWS", exact: true }).click();
+        const services = page.locator(".managed-service");
+        assert.equal(await services.count(), view.aws.catalog.length);
+        assert.equal(await page.getByText("remaining tier quotas", { exact: false }).count(), 1);
+        const service = services.first();
+        const bounds = await service.boundingBox();
+        await service.getByRole("button", { name: /^Info:/ }).click();
+        await service.locator(":popover-open").waitFor();
+        assert.deepEqual(await service.boundingBox(), bounds);
       }
     }
     if (name === "botnet") {

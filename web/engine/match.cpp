@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <sstream>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 using namespace sudo_game;
@@ -162,7 +163,15 @@ void write_expansions(std::ostream &out, const PlayerView &view) {
     counts(view.virus->hosts);
     out << ",\"points\":";
     counts(virus_host_points);
-    json_text(out << ",\"targetSuit\":", virus_suit_name(view.virus->target));
+    const auto target = virus_suit_name(view.virus->target);
+    json_text(out << ",\"targetSuit\":", target);
+    out << ",\"exposed\":" << bool_text(view.virus->exposed)
+        << ",\"matchingClearings\":";
+    std::vector<std::string_view> matching;
+    for (const auto &node : map.nodes)
+      if (node.suit == target)
+        matching.push_back(node.name);
+    json_list(out, matching, [&](auto name) { json_text(out, name); });
     out << '}';
   }
   const auto nodes = [&](const auto &values) {

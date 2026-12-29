@@ -24,10 +24,6 @@ async function startWorker(persist, variables = []) {
     [
       ...wranglerArgs,
       "dev",
-      "--env",
-      "staging",
-      "--var",
-      "STAGING_DISCORD_ONLY:false",
       "--var",
       "LOCAL_GUEST_HOSTS:true",
       "--ip",
@@ -65,7 +61,7 @@ async function startWorker(persist, variables = []) {
       }
       await delay(250);
     }
-    throw new Error("Staging Worker did not start locally.\n" + output);
+    throw new Error("Development Worker did not start locally.\n" + output);
   } catch (error) {
     await stop();
     throw error;

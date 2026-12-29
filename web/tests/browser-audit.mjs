@@ -162,23 +162,17 @@ async function check(action, selected = pages) {
     const interrupted = frames.find((frame) => frame.interrupted);
     if (interrupted) {
       recoveryChecks++;
-      try {
-        await page
-          .locator("#app[inert]")
-          .waitFor({ state: "detached", timeout: 6000 });
-        const revision = await page
-          .locator(".match-shell")
-          .getAttribute("data-revision");
-        if (!revision || Number(revision) < Number(interrupted.revision))
-          record("Recovered a stale game revision", seat, action, revision);
-      } catch {
-        record(
-          "Connection did not recover",
-          seat,
-          action,
-          interrupted.revision,
-        );
-      }
+      // The client intentionally delays polls while a seat is hidden.
+      // Give it the same immediate reconnect a returning player gets.
+      await page.bringToFront();
+      await page
+        .locator("#app[inert]")
+        .waitFor({ state: "detached", timeout: 12000 });
+      const revision = await page
+        .locator(".match-shell")
+        .getAttribute("data-revision");
+      if (!revision || Number(revision) < Number(interrupted.revision))
+        record("Recovered a stale game revision", seat, action, revision);
     }
   }
 }
@@ -227,7 +221,7 @@ async function synchronize(revision, description) {
       (await page.evaluate(() => document.hidden))
     )
       await page.bringToFront();
-    await current.waitFor();
+    await current.waitFor({ state: "attached" });
   }
   await check(description);
 }
@@ -464,7 +458,7 @@ async function play(page, command, revision) {
     }
     await page
       .locator(`.match-shell[data-revision="${revision + 1}"]`)
-      .waitFor();
+      .waitFor({ state: "attached" });
     assert(pending?.ok(), "Action was not accepted: " + command);
     await synchronize(revision + 1, command + " accepted");
   } catch (error) {

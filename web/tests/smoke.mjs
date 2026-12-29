@@ -1,16 +1,38 @@
 import assert from "node:assert/strict";
-import createEngine from "../dist/engine/sudo_core.mjs";
 import { readPreview } from "../site/preview.mjs";
 
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8787");
+const local = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname);
 const asset = await fetch(new URL("/engine/sudo_core.wasm", base));
 assert.equal(asset.status, 200);
 assert.match(asset.headers.get("content-type") ?? "", /^application\/wasm\b/);
 const wasmBinary = new Uint8Array(await asset.arrayBuffer());
-const browserFixture = readPreview(await createEngine({ wasmBinary }));
+let browserFixture;
+if (local) {
+  const { default: createEngine } = await import("../dist/engine/sudo_core.mjs");
+  browserFixture = readPreview(await createEngine({ wasmBinary }));
+} else {
+  // The JS glue and WASM binary must come from the same deployment.
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  try {
+    const page = await browser.newPage();
+    const originPage = new URL("/__wasm_smoke", base).href;
+    await page.route(originPage, (route) =>
+      route.fulfill({ contentType: "text/html", body: "<title>WASM smoke</title>" }),
+    );
+    await page.goto(originPage);
+    browserFixture = await page.evaluate(async () => {
+      const { default: createEngine } = await import("/engine/sudo_core.mjs");
+      const engine = await createEngine();
+      return JSON.parse(engine.UTF8ToString(engine._sudo_preview()));
+    });
+  } finally {
+    await browser.close();
+  }
+}
 
 const server = await fetch(new URL("/api/preview", base));
-const local = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname);
 if (local) {
   assert.equal(server.status, 200);
   assert.deepEqual(await server.json(), browserFixture);

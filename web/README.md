@@ -73,11 +73,17 @@ For browser verification, install Playwright Core locally with `npm install --no
 ```sh
 node tests/browser.mjs
 SUDO_AUDIT_EXPANSION=1 node tests/browser-audit.mjs http://127.0.0.1:8787
+SUDO_AUDIT_ROSTER=botnet,swarm,scale,bears node tests/browser-audit.mjs http://127.0.0.1:8787
+SUDO_AUDIT_ROSTER=microsoft,aws,worm,worm-two node tests/browser-audit.mjs http://127.0.0.1:8787
 node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
 SUDO_EXPANSION_REPLAY=1 node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
 ```
 
-The guest smoke check and the four-player audit use the local Worker. The audit drives regular browser controls and records structural observations for each seat through a win or turn 20. Review visual findings and run results in the [audit ledger](UNSLOP-TODO.md). The replay check pins fixture seeds through a test WASM instance. It covers crowded and variant maps, an IBM turn through battle reconnect, private keep-three, and victories. Set `SUDO_GUIDED_ONLY=1` to run the desktop design checks without the victory replays. The expansion replay checks both setup modes at two to four seats, all expansion factions and Worm abilities, and the native fixtures for shared defense, Constellation, Transit, and Lease. Set `SUDO_EXPANSION_CASE=interactions` to run only those native interaction fixtures. Omit `SUDO_AUDIT_EXPANSION=1` to audit the base roster.
+The four-player audit uses the local Worker and regular browser controls through a win or turn 20. After each accepted action it visits every match tab in all four sessions, compares public player summaries and module ownership, and checks each hand against its seat-scoped view. Run it without roster flags for Microsoft, IBM, GNU, and Virus. Use the three rosters above to cover the remaining factions and the second Worm seat. Set `SUDO_AUDIT_SCREENSHOTS` to a private local directory to capture the first turn of each faction. These images can contain private hands and logs. The [audit ledger](UNSLOP-TODO.md) records findings and retests.
+
+The replay check uses seeded WASM fixtures for variant maps, IBM battle reconnect, private keep-three, and victories. Set `SUDO_GUIDED_ONLY=1` to omit victory replays. The expansion replay covers both setup modes at two to four seats, expansion factions, Worm abilities, and shared defense, Constellation, Transit, and Lease fixtures. Set `SUDO_EXPANSION_CASE=interactions` to run only those native interaction fixtures.
+
+For a resumable audit, launch Wrangler with `--persist-to` pointing to a private temporary directory. Set `SUDO_AUDIT_STATE` to a file in that directory before running the audit. Rerun with the same Worker URL, storage directory, roster, and checkpoint file to continue a stopped run. The runner checks any action that reached the Worker before the interruption, then continues from that revision. The file contains guest session cookies. Keep it outside the checkout and delete the temporary directory after the audit.
 
 Run the desktop faction samples and their conditional branches with the same Worker and Chromium setup.
 

@@ -34,6 +34,16 @@ jobs:
         working-directory: web
       - run: npx playwright-core install --with-deps chromium
         working-directory: web
+      - name: Compare UI with the pre-React worktree
+        run: |
+          git fetch --no-tags origin refs/tags/web-ui-pre-react:refs/tags/web-ui-pre-react
+          bash web/tests/compare-ui.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: web-visual-diffs
+          path: web/build/visual-diffs/
+          if-no-files-found: ignore
       - run: node web/tests/choices.mjs
       - run: node web/tests/feedback.mjs
       - run: node web/tests/capacity.mjs

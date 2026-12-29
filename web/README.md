@@ -95,3 +95,18 @@ SUDO_TRIAL=all node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build
 Set `SUDO_TRIAL` to one fixture name, such as `wormTrim`, for a targeted rerun. See the [playtest ledger](PLAYTEST.md) for the coverage matrix, defect reruns, and audio measurements.
 
 To verify durable storage, run `tests/rooms.mjs` with the Worker URL, `save`, and a temporary path outside the repository. Use `save-expansion` for the expansion roster. Restart Wrangler with the same persistence directory, then run the same command with `restore`. Remove the temporary file after the check because it contains test session cookies.
+
+### Verify visual parity
+
+Port the existing SUDO markup, palette, assets, spacing, and interaction states into React components. Use shared primitives for behavior where they fit the existing design. Keep default component styling and global CSS resets from changing the rendered game.
+
+Build the candidate from the checkout you want to compare using **Run locally** above. From the repository root, run:
+
+```sh
+git fetch origin tag web-ui-pre-react
+SUDO_CONAN_PROFILE=wasm direnv exec . bash web/tests/compare-ui.sh
+```
+
+The test stages `web-ui-pre-react` in a temporary detached worktree and compares it with the candidate in `web/dist`. Both renders use identical synthetic WASM state, browser, fonts, dimensions, and reduced-motion settings. The comparison allows at most 64 pixels per screen with a one-level channel difference to account for Chromium's rounding at antialiased edges. Set `SUDO_VISUAL_STRICT=1` to require an exact pixel match. Failures write expected, actual, and highlighted diff images to `web/build/visual-diffs`. The script also checks that module help opens and returns focus after Escape.
+
+The [saved reference screenshots](tests/visual-baseline/) cover desktop and phone guest entry, setup and legal targets, Board, Hand, Turn sheet, Players, Worm, Modules and Info, and Log. CI recreates the baseline in the same environment as the candidate. Use the live browser checks above for game actions, reconnect, and privacy alongside the pixel comparison.

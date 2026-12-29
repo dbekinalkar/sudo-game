@@ -180,6 +180,8 @@ const spaceX = {
   run: "Combine Deploy and Escalate in any order.",
   deploy:
     "Move into a clearing from any number of adjacent clearings, once each. Then you may battle there or place a StarLink if you rule the clearing and it has no station.",
+  move: "Move processes from another adjacent clearing into the deployment clearing.",
+  finish: "Finish moving. You may battle, place a StarLink where eligible, or complete the deployment.",
   escalate:
     "Flip a StarLink to StarShield or place a StarShield on the backbone or at a SpaceX process. Recruit at each StarShield, then discard a random card if you have one.",
   retaliate: "Battle at each StarShield station where you can start a battle.",
@@ -262,10 +264,6 @@ export const expansionActions = {
     "Workflow operations",
     "Deploy Centers, schedule tasks, or execute the current Workflow column.",
   ],
-  spacex: [
-    "Orbital operations",
-    "Manage ground stations, deploy processes, or use a station’s Orbital effects.",
-  ],
   crowd: [
     "CrowdStrike operations",
     "Respond to threats, manage Endpoints and Reserves, and handle Review.",
@@ -316,13 +314,10 @@ export function actionOptionDescription(command, value) {
     : optionHelp[command + "/" + value];
 }
 
-export function spaceXSyncOption(view) {
-  if (
-    view.phase === "Sync" &&
-    !view.response &&
-    view.players[view.active - 1].faction === "SpaceX"
-  )
-    return /^spacex (uplink|retaliate)\b/.exec(view.commands)?.[1];
+export function spaceXOperationLabel(value) {
+  if (value === "move") return "Move into clearing";
+  if (value === "finish") return "Finish deployment";
+  return titleCase(value);
 }
 
 export const managedServiceRules = {

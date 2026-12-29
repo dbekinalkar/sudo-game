@@ -84,7 +84,17 @@ TEST_CASE("SpaceX routes Orbital discards to the Constellation before the "
     REQUIRE(match.undo(match.revision()) == CommandStatus::accepted);
     play(match, space, escalate);
     CHECK(match.view_for(space).spacex->constellation == std::vector{orbital});
-    end(match, space, 2);
+    auto legacy_record = match.record();
+    legacy_record.version = 61;
+    auto legacy = MatchSession::replay(legacy_record);
+    REQUIRE(legacy);
+    end(*legacy, space);
+    CHECK(legacy->view_for(space).spacex->sync == SpaceXSyncStep::retaliate);
+    end(*legacy, space);
+    CHECK(legacy->view_for(space).spacex->sync == SpaceXSyncStep::uplink);
+
+    end(match, space);
+    CHECK(match.view_for(space).spacex->sync == SpaceXSyncStep::uplink);
     play(match, space, DrawFromConstellation{true});
     end(match, space);
     const auto drew = match.view_for(space);

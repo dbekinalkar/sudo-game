@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import createEngine from "../dist/engine/sudo_core.mjs";
 import { engineCall } from "../engine/bridge.mjs";
-import { legalActions, actionText, legalChoices } from "../engine/choices.mjs";
+import { actionMenu, actionText, legalChoices } from "../engine/choices.mjs";
 
 const base = process.argv[2] ?? "http://127.0.0.1:8787";
 assert(process.argv[3], "Supply the native sudo_game executable.");
@@ -50,12 +50,9 @@ async function attach(context, seat, debug = false, project = (view) => view) {
         ? legalChoices(view, command, prefix, (batch) =>
             engineCall(engine, "probe", seat, revision, batch.join("\n")),
           )
-        : {
-            revision,
-            actions: legalActions(view, (batch) =>
-              engineCall(engine, "probe", seat, revision, batch.join("\n")),
-            ),
-          };
+        : actionMenu(view, (batch) =>
+            engineCall(engine, "probe", seat, revision, batch.join("\n")),
+          );
       return route.fulfill({ json });
     }
     if (url.pathname.endsWith("/action")) {
@@ -1774,7 +1771,8 @@ async function replayExpansion(
           );
         }
       }
-      const control = page.locator(`[data-open-action="${command}"]:enabled`);
+      const selectedOption = command === "spacex" ? `[data-open-option="${args[0]}"]` : "";
+      const control = page.locator(`[data-open-action="${command}"]${selectedOption}:enabled`);
       if (
         command === "end" &&
         name === "botnet" &&
@@ -1787,12 +1785,11 @@ async function replayExpansion(
         if (view.botnet.step === 1)
           await control.getByText("Begin Recruit", { exact: true }).waitFor();
       }
-      const watcher = page.waitForResponse((item) =>
-        item.url().endsWith("/action"),
-      );
-      // The guided control checks below may fail before we await the response.
-      void watcher.catch(() => {});
       const preselected = await control.getAttribute("data-open-option");
+      if (name === "spacex" && command === "spacex" && args[0] === "deploy") {
+        await page.getByRole("button", { name: "Deploy", exact: true }).waitFor();
+        await page.getByRole("button", { name: "Escalate", exact: true }).waitFor();
+      }
       if (name === "spacex" && command === "end" && !view.response &&
           view.players[seat - 1].faction === "SpaceX") {
         if (view.phase === "Run")
@@ -1800,25 +1797,29 @@ async function replayExpansion(
         if (view.phase === "Sync" && view.commands.startsWith("spacex uplink")) {
           await page.getByRole("button", { name: "Uplink", exact: true }).waitFor();
           await page.getByRole("button", { name: "End Sync", exact: true }).waitFor();
+          assert.equal(await page.getByRole("button", { name: "Begin Uplink", exact: true }).count(), 0);
           assert.equal(await page.getByRole("button", { name: "Orbital operations", exact: true }).count(), 0);
         }
       }
-      await control.press("Enter");
       if (name === "spacex" && command === "spacex" && view.phase === "Init" &&
           ["reinforce", "reconnect"].includes(args[0])) {
-        const help = page.getByRole("button", { name: "Info: Reconnect", exact: true });
+        const reconnect = page.getByRole("button", { name: "Reconnect", exact: true });
         const popup = page.locator(".term-popover:popover-open p");
-        await help.click();
-        const actionText = await popup.innerText();
+        const actionText = await reconnect.locator("small").innerText();
         assert.match(actionText, /any number of eligible StarShield stations to StarLink/);
         assert.match(actionText, /the faction that rules its clearing draws one card/);
-        await page.keyboard.press("Escape");
         await page.getByRole("tab", { name: "Turn sheet", exact: true }).click();
         await page.locator(".turn-sheet").getByRole("button", { name: "Info: Reconnect", exact: true }).click();
         assert.equal(await popup.innerText(), actionText);
         await page.keyboard.press("Escape");
         await page.getByRole("tab", { name: "Board", exact: true }).click();
       }
+      const watcher = page.waitForResponse((item) =>
+        item.url().endsWith("/action"),
+      );
+      // The guided control checks below may fail before we await the response.
+      void watcher.catch(() => {});
+      await control.press("Enter");
       if (command === "att" && args[0] === "exchange") {
         const operation = page.locator(
           'button[data-next-option="exchange"]:enabled',

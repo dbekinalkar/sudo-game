@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { engineCall } from "../engine/bridge.mjs";
-import { legalActions, actionText, legalChoices } from "../engine/choices.mjs";
+import { actionMenu, actionText, legalChoices } from "../engine/choices.mjs";
 import { loadEngine } from "./engine.mjs";
 import { rosterError, wormPacks } from "../site/setup.mjs";
 
@@ -286,7 +286,7 @@ export class Room extends DurableObject {
           const probe = (batch) =>
             engineCall(engine, "probe", index + 1, revision, batch.join("\n"));
           if (command === undefined)
-            return response({ revision, actions: legalActions(view, probe) });
+            return response(actionMenu(view, probe));
           if (
             typeof command !== "string" ||
             !Array.isArray(prefix) ||

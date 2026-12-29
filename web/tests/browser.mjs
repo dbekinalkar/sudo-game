@@ -183,7 +183,7 @@ try {
     .locator(":popover-open")
     .getByText("Node suit · Compute")
     .waitFor();
-  if (mobile) await host.locator("body").tap({ position: { x: 2, y: 2 } });
+  if (mobile) await host.locator(".board-tools > strong").tap();
   else await host.keyboard.press("Escape");
   await host.locator(":popover-open").waitFor({ state: "hidden" });
   if (!mobile) await host.setViewportSize({ width: 1280, height: 800 });
@@ -208,6 +208,39 @@ try {
   await host.reload();
   await host.locator(".match-shell[data-revision]").waitFor();
   assert.deepEqual(await current(host), before);
+  const top = host.locator(".match-chrome");
+  assert.match(await top.getByRole("link", { name: "Home" }).locator("img").getAttribute("src"), /sudo\.svg$/);
+  if (mobile) {
+    await top.getByRole("button", { name: /^Match menu/ }).tap();
+    assert.equal(await host.getByRole("tab").first().textContent(), "Actions");
+    await top.getByRole("button", { name: /^Match menu/ }).tap();
+    const header = await top.evaluate((node) => {
+      const rect = (selector) => node.querySelector(selector).getBoundingClientRect();
+      const rows = [...node.querySelectorAll(".match-scores li")].map((item) => item.offsetTop);
+      return {
+        topLine: [".match-home", "#phone-menu", ".match-viewer", "#match-settings", ".notice-trigger"]
+          .map((selector) => rect(selector).top + rect(selector).height / 2),
+        settingsAndNotis: rect(".notice-trigger").left - rect("#match-settings").right,
+        rows,
+      };
+    });
+    assert(Math.max(...header.topLine) - Math.min(...header.topLine) <= 1);
+    assert(header.settingsAndNotis >= 0 && header.settingsAndNotis <= 10);
+    assert.deepEqual(header.rows, [header.rows[0], header.rows[0], header.rows[2], header.rows[2]]);
+    assert(header.rows[0] < header.rows[2]);
+    await openSection(host, "Players");
+    assert.deepEqual(await host.evaluate(() => {
+      const outer = document.scrollingElement;
+      const panel = document.querySelector(".board-workspace");
+      panel.scrollTop = panel.scrollHeight;
+      return {
+        outerScrolls: outer.scrollHeight > innerHeight + 1,
+        nestedOverflow: getComputedStyle(panel.querySelector(".tab-scroll")).overflowY,
+        panelOverflow: getComputedStyle(panel).overflowY,
+        darkCanvas: getComputedStyle(document.documentElement).backgroundColor === getComputedStyle(document.body).backgroundColor,
+      };
+    }), { outerScrolls: false, nestedOverflow: "visible", panelOverflow: "auto", darkCanvas: true });
+  }
   await openSection(host, "Hand");
   if (mobile) {
     await host.getByRole("button", { name: "Settings", exact: true }).tap();
@@ -216,6 +249,14 @@ try {
     if (before.hand.length > 1) {
       const carousel = host.locator("#phone-hand");
       assert.match(await carousel.getAttribute("aria-label"), /^Card 1 of/);
+      const stack = await carousel.evaluate((node) => ({
+        active: node.querySelector(".card-tile").getBoundingClientRect().height,
+        others: [...node.querySelectorAll(".hand-neighbor")].map((card) => card.getBoundingClientRect().height),
+        gap: getComputedStyle(node).columnGap,
+      }));
+      assert.equal(stack.others.length, before.hand.length - 1);
+      assert(stack.others.every((height) => height === stack.active));
+      assert.equal(stack.gap, "normal");
       await carousel.evaluate((node) => {
         for (const [type, clientX] of [["touchstart", 225], ["touchend", 120]])
           node.dispatchEvent(new TouchEvent(type, { changedTouches: [

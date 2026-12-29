@@ -42,6 +42,8 @@ function gameIcon(file) {
   return icon;
 }
 
+export const uiIcon = (name) => gameIcon("ui/" + name + ".svg");
+
 export function factionIcon(seat, faction) {
   return gameIcon(
     factionFiles.get(faction) ?? seatFiles[seat - 1] ?? defaultIcon,

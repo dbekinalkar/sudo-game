@@ -40,6 +40,7 @@ struct WormModule {
   bool ready = true;
   bool damaged = false;
   bool host_module = false;
+  bool starting_module = false;
   bool operator==(const WormModule &) const = default;
 };
 

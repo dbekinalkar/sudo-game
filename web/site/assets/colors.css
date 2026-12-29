@@ -139,7 +139,7 @@
   --suit-storage: #ffb989;
   --suit-network: #fce082;
   --suit-root: #9ec9ff;
-  --suit-orbital: #d9b7ff;
+  --suit-orbital: var(--faction-spacex);
   --target-color: #ffdc67;
 }
 

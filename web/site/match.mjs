@@ -1,8 +1,6 @@
 import {
-  moduleRules,
   profileInfo,
   subroutineMarket,
-  wormHelp,
   wormName,
   wormPanel,
 } from "./worms.mjs";
@@ -17,13 +15,16 @@ import {
   abendNotice,
   resultCue,
 } from "./results.mjs";
+import { expansionPanel, expansionTurnSheet } from "./expansions.mjs";
 import {
-  expansionActions,
-  expansionHelp,
-  expansionOptionHelp,
-  expansionPanel,
-  expansionTurnSheet,
-} from "./expansions.mjs";
+  actionDescription,
+  actionLabel as label,
+  actionOptionDescription,
+  continueLabel,
+  termDescription,
+  moduleRules,
+  spaceXSyncOption,
+} from "./descriptions.mjs";
 import { soundMixer } from "./cues.mjs";
 import { currentStep, info, operatorCards, turnSheet } from "./turn.mjs";
 import { button, element as h, field, panel, titleCase } from "./ui.mjs";
@@ -48,46 +49,6 @@ import {
 import { cues } from "./assets/sound.mjs";
 
 const tabs = ["Board", "Faction", "Hand", "Players", "Modules", "Log", "Help"];
-const names = {
-  march: "March",
-  job: "Run IBM job",
-  submit: "Queue a job",
-  keep: "Keep three",
-  "setup-gnu": "Place GNU",
-  "setup-microsoft": "Place Microsoft",
-  "setup-ibm": "Place IBM",
-  "setup-virus": "Place Virus",
-  "setup-worm": "Place Worm",
-  "setup-aws": "Place AWS",
-  "setup-att": "Place AT&T",
-  "setup-botnet": "Place Botnet",
-  "setup-swarm": "Place AI Swarm",
-  "setup-scale": "Place Scale AI",
-  "setup-spacex": "Place SpaceX",
-  "setup-crowdstrike": "Place CrowdStrike",
-  "setup-bears": "Place Dancing Bears",
-  "worm-damage": "Choose module damage",
-  "worm-battle": "Battle ability",
-  host: "Abandoned host",
-  "aws-service": "Managed service",
-  "aws-outage": "Service outage",
-  "buy-att": "Buy AT&T service",
-  "support-losses": "Choose defense losses",
-  "fault-tolerance": "Fault Tolerance",
-  "open-access": "Open access",
-  "bears-battle": "Cell ability",
-  "black-market": "Black Market",
-  "network-hub": "Network Hub",
-  "peering-hub": "Peering Hub",
-  "storage-hub": "Storage Hub",
-  use: "Use an effect",
-  "gnu-order": "GNU order",
-  "trim-worm": "Trim inventory",
-};
-const label = (command) =>
-  names[command] ??
-  expansionActions[command]?.[0] ??
-  titleCase(command.replaceAll("-", " "));
 const simple = new Set([
   "end",
   "pass",
@@ -98,53 +59,6 @@ const simple = new Set([
   "retry-attack",
   "storage-hub",
 ]);
-function continueLabel(view, localCompile) {
-  if (localCompile) return "Pass compile";
-  const next = view.commands
-    .split(/\n|\s+\|\s+/)
-    .map((prompt) => prompt.trim())
-    .find((prompt) => prompt.startsWith("end to "));
-  if (next) return titleCase(next.slice("end to ".length));
-  const faction = view.players[view.active - 1].faction;
-  if (view.phase === "Run" && faction === "IBM" && view.ibm?.running)
-    return "Finish queue";
-  if (view.phase === "Run" && faction === "AWS" && view.aws?.step === 0)
-    return "Advance to Managed Services";
-  if (view.phase === "Run" && faction === "Microsoft") return "Finish Run";
-  return view.phase ? "Continue " + view.phase : "Continue";
-}
-
-function actionDescription(command, view, localCompile) {
-  if (command === "open-link")
-    return "Spend a card to open a closed Firewall route and score one point.";
-  if (command === "place-landmark") return rules[view.landmarkSetup?.name];
-  if (command === "end") {
-    if (localCompile) return "Skip optional compilation and start Run Jobs.";
-    if (
-      view.phase === "Run" &&
-      view.ibm?.running &&
-      view.players[view.active - 1].faction === "IBM"
-    )
-      return "Finish the queue and enter Sync.";
-    if (
-      view.phase === "Run" &&
-      view.players[view.active - 1].faction === "Microsoft"
-    )
-      return "End Run and enter Sync.";
-    return null;
-  }
-  if (command === "job" && view.ibm?.next)
-    return `Resolve a queued ${view.ibm.next} job.`;
-  return (
-    wormHelp[
-      command === "worm-battle" ? view.response?.step : label(command)
-    ] ??
-    expansionActions[command]?.[1] ??
-    expansionHelp[label(command)] ??
-    rules[label(command)]
-  );
-}
-
 const phases = ["Init", "Run", "Sync"];
 const diagnostics = new URLSearchParams(location.search).get("debug") === "1";
 
@@ -990,6 +904,11 @@ export function createMatchScreen(
         : null;
       if (id !== epoch || view.revision !== revision || draft !== activeDraft)
         return;
+      if (activeDraft.fixedOption && prefix[0] !== activeDraft.fixedOption) {
+        draft = null;
+        render();
+        return;
+      }
       activeDraft.prefix = prefix;
       activeDraft.labels.length = prefix.length;
       activeDraft.sites.length = prefix.length;
@@ -1037,13 +956,16 @@ export function createMatchScreen(
     }
   }
 
-  async function open(command, prefix = []) {
+  async function open(command, prefix = [], fixedOption = null) {
     draft = {
       command,
       prefix,
+      fixedOption,
       labels: prefix.map(
         (value) =>
-          view.hand.find((card) => String(card.id) === value)?.name ?? value,
+          value === fixedOption
+            ? titleCase(value)
+            : view.hand.find((card) => String(card.id) === value)?.name ?? value,
       ),
       sites: prefix.map(() => null),
       offeredSites: new Set(),
@@ -1187,6 +1109,7 @@ export function createMatchScreen(
       view.players[view.active - 1].faction === "IBM";
     const localCompile =
       compileStep && view.seat === view.active && !view.response;
+    const syncOption = spaceXSyncOption(view);
     const abend = view.step === "operator" ? abendNotice(result) : null;
     const battle = view.battle;
     const response = view.response;
@@ -1235,13 +1158,13 @@ export function createMatchScreen(
           ? h("p", {}, `Waiting for ${playerName(view, response.responder)}`)
           : null;
     if (draft) {
+      const effect =
+        actionOptionDescription(draft.command, draft.prefix[0]) ??
+        actionDescription(draft.command, view, localCompile);
       const advance =
         draft.command === "end" ? continueLabel(view, localCompile) : null;
       const advancement =
-        advance &&
-        (view.phase === "Run" && view.players[view.active - 1].faction === "Microsoft"
-          ? `Continue to Sync · ${Math.max(0, view.actionLimit - view.actionsSpent)} unused actions.`
-          : actionDescription("end", view, localCompile));
+        advance && actionDescription("end", view, localCompile, true);
       const answer = draft.choices;
       const setupTerm =
         draft.command === "setup-microsoft"
@@ -1260,8 +1183,11 @@ export function createMatchScreen(
       );
       const awsPlacement = draft.command === "setup-aws" && view.draftPlacement &&
         draft.prefix.length ? awsSetupDistribution(view, draft.prefix[0]) : null;
+      const draftLabel = draft.fixedOption
+        ? titleCase(draft.fixedOption)
+        : label(draft.command);
       return draftPanel(
-        advance ?? label(draft.command),
+        advance ?? draftLabel,
         abend,
         description,
         job,
@@ -1275,13 +1201,13 @@ export function createMatchScreen(
             )
           : null,
         advancement ? h("p", {}, advancement) : null,
-        actionDescription(draft.command, view, localCompile) &&
+        effect &&
           draft.command !== "end" &&
           !(draft.command === "build" && !draft.prefix.length)
           ? h(
               "p",
               { class: "muted" },
-              actionDescription(draft.command, view, localCompile),
+              effect,
             )
           : null,
         draft.prefix.length
@@ -1309,9 +1235,7 @@ export function createMatchScreen(
               h("h3", {}, setupTerm ?? answer.label),
               info(
                 helpTerm,
-                wormHelp[helpTerm] ??
-                  expansionHelp[helpTerm] ??
-                  rules[helpTerm],
+                termDescription(helpTerm),
               ),
             )
           : null,
@@ -1388,11 +1312,9 @@ export function createMatchScreen(
                     draft.command === "build" && !draft.prefix.length
                       ? microsoftServices[option.value]
                       : null;
-                  const optionHelp = expansionOptionHelp(
-                    draft.command,
-                    draft.prefix,
-                    option.value,
-                  );
+                  const optionHelp = draft.prefix.length
+                    ? null
+                    : actionOptionDescription(draft.command, option.value);
                   const quote = service
                     ? view.microsoftBuild?.[option.value]
                     : null;
@@ -1481,7 +1403,7 @@ export function createMatchScreen(
                     : "Confirm " +
                       (draft.command === "build"
                         ? "build"
-                        : label(draft.command)),
+                        : draftLabel),
                 () => play(draft.command, draft.prefix),
                 {
                   class: "primary " + factionClass(view.players[view.seat - 1]),
@@ -1491,7 +1413,7 @@ export function createMatchScreen(
                 },
               )
             : null,
-          draft.prefix.length
+          draft.prefix.length > Number(Boolean(draft.fixedOption))
             ? button(
                 draft.awsExtras ? "Change homeland" : "Back",
                 () => {
@@ -1545,7 +1467,10 @@ export function createMatchScreen(
         { class: "action-list" },
         visibleActions().map((command) => {
           const legal = actions.includes(command);
-          const effect = actionDescription(command, view, localCompile);
+          const option = command === "spacex" ? syncOption : null;
+          const effect = option
+            ? actionOptionDescription(command, option)
+            : actionDescription(command, view, localCompile);
           return button(
             h(
               "span",
@@ -1555,7 +1480,7 @@ export function createMatchScreen(
                 { id: "action-name-" + command },
                 command === "end"
                   ? continueLabel(view, localCompile)
-                  : label(command),
+                  : option ? titleCase(option) : label(command),
               ),
               (!legal && !loadingActions) || effect
                 ? h(
@@ -1583,10 +1508,12 @@ export function createMatchScreen(
                 (command !== "end" || view.phase !== "Run" || localCompile)
               ) {
                 void play(command);
-              } else void open(command);
+              } else if (option) void open(command, [option], option);
+              else void open(command);
             },
             {
               "data-open-action": command,
+              "data-open-option": option,
               "data-choice-state": legal
                 ? "selectable"
                 : actionsLoaded
@@ -1860,7 +1787,9 @@ export function createMatchScreen(
       }
       if (phone.matches)
         boardHeader.prepend(button(
-          draft ? label(draft.command) + " · Actions" : "Actions",
+          draft
+            ? (draft.fixedOption ? titleCase(draft.fixedOption) : label(draft.command)) + " · Actions"
+            : "Actions",
           () => selectTab("Actions"),
           { class: "phone-actions-link" },
         ));

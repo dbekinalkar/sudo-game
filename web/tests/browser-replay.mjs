@@ -646,7 +646,8 @@ async function reconnectBattle() {
     const help = ibm.getByLabel("Info: Run Jobs", { exact: true });
     await help.press("Enter");
     assert(
-      await ibm.getByText(/work left to right through recruit/i).isVisible(),
+      await ibm.locator(".term-popover:popover-open")
+        .getByText(/work left to right through recruit/i).isVisible(),
     );
     await help.press("Enter");
     assert(await help.evaluate((node) => node === document.activeElement));
@@ -1763,7 +1764,33 @@ async function replayExpansion(
       );
       // The guided control checks below may fail before we await the response.
       void watcher.catch(() => {});
+      const preselected = await control.getAttribute("data-open-option");
+      if (name === "spacex" && command === "end" && !view.response &&
+          view.players[seat - 1].faction === "SpaceX") {
+        if (view.phase === "Run")
+          await page.getByRole("button", { name: "Finish Run", exact: true }).waitFor();
+        if (view.phase === "Sync" && view.commands.startsWith("spacex uplink")) {
+          await page.getByRole("button", { name: "Uplink", exact: true }).waitFor();
+          await page.getByRole("button", { name: "End Sync", exact: true }).waitFor();
+          assert.equal(await page.getByRole("button", { name: "Orbital operations", exact: true }).count(), 0);
+        }
+      }
       await control.press("Enter");
+      if (name === "spacex" && command === "spacex" && view.phase === "Init" &&
+          ["reinforce", "reconnect"].includes(args[0])) {
+        const help = page.getByRole("button", { name: "Info: Reconnect", exact: true });
+        const popup = page.locator(".term-popover:popover-open p");
+        await help.click();
+        const actionText = await popup.innerText();
+        assert.match(actionText, /any number of eligible StarShield stations to StarLink/);
+        assert.match(actionText, /the faction that rules its clearing draws one card/);
+        await page.keyboard.press("Escape");
+        await page.getByRole("tab", { name: "Turn sheet", exact: true }).click();
+        await page.locator(".turn-sheet").getByRole("button", { name: "Info: Reconnect", exact: true }).click();
+        assert.equal(await popup.innerText(), actionText);
+        await page.keyboard.press("Escape");
+        await page.getByRole("tab", { name: "Board", exact: true }).click();
+      }
       if (command === "att" && args[0] === "exchange") {
         const operation = page.locator(
           'button[data-next-option="exchange"]:enabled',
@@ -1785,7 +1812,8 @@ async function replayExpansion(
           });
         await help.press("Escape");
       }
-      for (const arg of args) {
+      if (preselected) assert.equal(preselected, args[0]);
+      for (const arg of preselected ? args.slice(1) : args) {
         let option = page.locator(
           `button[data-next-option="${arg}"]:enabled`,
         );
@@ -1794,7 +1822,13 @@ async function replayExpansion(
           await page.getByRole("tab", { name: "Turn sheet" }).click();
           option = page.locator(`button[data-module-slot="${arg}"]:enabled`);
         }
-        await option.press("Enter");
+        await option.press("Enter").catch(async (cause) => {
+          const rail = await page.locator(".action-scroll").innerText();
+          const offered = await page.locator("[data-next-option]").evaluateAll(
+            (items) => items.map((item) => item.dataset.nextOption),
+          );
+          throw new Error(`${action} at revision ${view.revision}, choosing ${arg} from ${offered.join(", ")}. ${rail}`, { cause });
+        });
       }
       const confirm = page.locator("[data-submit-choice]:enabled");
       const needsConfirmation = await Promise.race([
@@ -1855,6 +1889,17 @@ async function replayExpansion(
         await service.getByRole("button", { name: /^Info:/ }).click();
         await service.locator(":popover-open").waitFor();
         assert.deepEqual(await service.boundingBox(), bounds);
+      }
+      if (name === "constellation" && i === 0) {
+        await page.getByRole("tab", { name: "Hand", exact: true }).click();
+        const orbital = page.locator(".card-tile.suit-orbital").first();
+        await orbital.waitFor();
+        const colors = await orbital.evaluate((card) => {
+          const style = getComputedStyle(card);
+          return ["--suit", "--faction-spacex"].map((name) => style.getPropertyValue(name).trim());
+        });
+        assert(colors[0]);
+        assert.equal(colors[0], colors[1]);
       }
     }
     if (name === "botnet") {

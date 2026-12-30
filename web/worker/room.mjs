@@ -196,7 +196,7 @@ export class Room extends DurableObject {
           closeSubscription(socket, 4001, "Renew subscription");
         else if ((subscription.activity
           ? this.env.ACTIVITY_WEBSOCKETS
-          : this.env.ROOM_WEBSOCKETS) !== "true")
+          : this.env.ROOM_WEBSOCKETS) === "false")
           closeSubscription(socket, 1012, "Room events unavailable");
         else if (!subscription.seat && scope === "match")
           closeSubscription(socket, 4003, "Lobby closed");

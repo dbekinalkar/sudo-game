@@ -38,20 +38,19 @@ function openRoom(room, app, session) {
   roomData.updateIdentity(session?.discordId ?? null);
   let lobby, lobbyView, match, revision, scope;
   let busy = false;
-  let online = true;
+  let online = false;
+  let connectionInterrupted = false;
   let refreshing;
   let readRequested = false;
   let pendingChange;
   let generation = 0;
-  let eventsAvailable = false;
   let accessEnded = false;
   let retryAt = 0;
-  let lastUpdate = Date.now();
   let pendingSubmission = null;
   let timer;
   let closed = false;
   let disposed = false;
-  const events = createRoomEvents(base + "/events", onRoomEvent, () => retryAt);
+  const events = createRoomEvents(base + "/events", onRoomEvent, onRoomDisconnect, () => retryAt);
 
   function enterMatch(createMatchScreen) {
     lobbyView?.unmount();
@@ -82,10 +81,7 @@ function openRoom(room, app, session) {
 
   async function request(path, body) {
     try {
-      const result = await requestApi(base + path, body);
-      if (path.startsWith("/lobby") || path === "/view")
-        eventsAvailable = result.response.headers.get("X-Sudo-Room-Events") === "1";
-      return result;
+      return await requestApi(base + path, body);
     } catch (error) {
       if (error.status === 429) retryAt = Date.now() + error.retryAfter * 1000;
       throw error;
@@ -149,7 +145,6 @@ function openRoom(room, app, session) {
   }
 
   function noteRevision(nextScope, next) {
-    if (scope !== nextScope || revision !== next) lastUpdate = Date.now();
     scope = nextScope;
     revision = next;
     if (scope === "match")
@@ -175,7 +170,7 @@ function openRoom(room, app, session) {
           identity.textContent = `Seat ${data.seat}`;
         }
         match.update(data, online);
-        events.follow(eventsAvailable ? data.seat : null);
+        events.follow(data.seat);
       } else {
         const data = await roomData.lobby(!lobby);
         if (!current()) return;
@@ -195,16 +190,17 @@ function openRoom(room, app, session) {
 
           noteRevision("match", view.revision);
           match.update(view);
-          events.follow(eventsAvailable ? view.seat : null);
+          events.follow(view.seat);
         } else {
           noteRevision("lobby", data.revision);
           if (changed) renderLobby();
-          events.follow(eventsAvailable && !data.started ? data.seat : null);
+          events.follow(data.started ? null : data.seat);
         }
       }
-      if (!online) message("Reconnected.");
-      online = true;
-      root.inert = false;
+      online = events.connected || !connectionInterrupted || Boolean(lobby?.started && !lobby.seat);
+      if (online && connectionInterrupted) message("Reconnected.");
+      if (online) connectionInterrupted = false;
+      events.synchronized();
     } catch (error) {
       if (!current()) return;
       online = false;
@@ -231,12 +227,10 @@ function openRoom(room, app, session) {
         identity.textContent = "";
         message(error.message);
       } else {
-        if (match) root.inert = true;
-        message(
-          error.status === 429
-            ? error.message
-            : "Connection interrupted. Reconnecting…",
-        );
+        if (!lobby && !match) events.follow("unknown");
+        events.reconnect();
+        onRoomDisconnect();
+        if (error.status === 429) message(error.message);
       }
     }
   }
@@ -260,15 +254,31 @@ function openRoom(room, app, session) {
     drainEvents();
   }
 
+  function onRoomDisconnect(code) {
+    if (!active()) return;
+    online = false;
+    connectionInterrupted = true;
+    message("Connection interrupted. Reconnecting…");
+    // A lease renewal or room closure warrants one check of the HTTP session.
+    // Transport failures wait for a successful socket upgrade.
+    if ([4001, 4003, 4004].includes(code)) onRoomEvent();
+  }
+
   function drainEvents() {
-    if (!busy && (readRequested || isNew(pendingChange))) void refresh(false);
-    schedule();
+    clearTimeout(timer);
+    if (!active() || busy || refreshing || !(readRequested || isNew(pendingChange))) return;
+    if (Date.now() < retryAt)
+      timer = setTimeout(drainEvents, retryAt - Date.now());
+    else void refresh(false);
   }
 
   function refresh(force = true) {
     if (force) readRequested = true;
     if (refreshing) return refreshing;
-    if (!active() || Date.now() < retryAt) return;
+    if (!active() || Date.now() < retryAt) {
+      drainEvents();
+      return;
+    }
     refreshing = (async () => {
       while (active() && Date.now() >= retryAt && (readRequested || isNew(pendingChange))) {
         readRequested = false;
@@ -277,30 +287,19 @@ function openRoom(room, app, session) {
       }
     })().finally(() => {
       refreshing = undefined;
-      schedule();
+      drainEvents();
     });
     return refreshing;
   }
 
-  const schedule = () => {
-    clearTimeout(timer);
-    if (!active() || refreshing) return;
-    const awaitingRead = readRequested || isNew(pendingChange);
-    if (events.connected && online && !awaitingRead) return;
-    const idle = Date.now() - lastUpdate > 60000;
-    const delay = document.hidden ? 30000 : idle && online ? 15000 : 2000;
-    timer = setTimeout(poll, Math.max(delay, retryAt - Date.now()));
-  };
-  async function poll() {
-    if (!busy && !disposed) await refresh();
-    schedule();
-  }
   const visibility = () => {
-    if (document.hidden) schedule();
-    else {
-      clearTimeout(timer);
-      void poll();
-    }
+    if (document.hidden) return;
+    events.wake();
+    onRoomEvent();
+  };
+  const networkLost = () => {
+    events.reconnect();
+    onRoomDisconnect();
   };
   const hide = () => {
     closed = true;
@@ -313,14 +312,14 @@ function openRoom(room, app, session) {
     if (!event.persisted) return;
     closed = false;
     clearTimeout(timer);
-    void poll();
+    void refresh();
   };
-  void poll();
+  void refresh();
   document.addEventListener("visibilitychange", visibility);
   window.addEventListener("pagehide", hide);
   window.addEventListener("pageshow", restore);
   window.addEventListener("online", visibility);
-  window.addEventListener("offline", visibility);
+  window.addEventListener("offline", networkLost);
   window.addEventListener("sudo:signout", hide);
   return () => {
     disposed = true;
@@ -331,7 +330,7 @@ function openRoom(room, app, session) {
     window.removeEventListener("pagehide", hide);
     window.removeEventListener("pageshow", restore);
     window.removeEventListener("online", visibility);
-    window.removeEventListener("offline", visibility);
+    window.removeEventListener("offline", networkLost);
     window.removeEventListener("sudo:signout", hide);
     root.classList.remove("match-app");
     root.inert = false;

@@ -37,7 +37,7 @@ npx --yes wrangler@4.177.0 dev --ip 127.0.0.1 --port 8787 --var LOCAL_GUEST_HOST
 
 Open [SUDO](http://127.0.0.1:8787) and choose **Create room** as a guest. Set the player count, map, deck, setup mode, and factions, then copy the invite. Each guest opens it in a separate browser profile or browser context, claims a seat, and marks ready. The host starts once all seats are ready. The guest host flag applies to the loopback development server. Staging requires approved Discord accounts, and production guests can join by invite.
 
-Add `--var ROOM_WEBSOCKETS:true` to the Wrangler command to try live room updates. Actions and player views still use HTTP. If a room connection drops, the browser refreshes through HTTP while it reconnects. The standalone site and Discord Activity use separate server settings, `ROOM_WEBSOCKETS` and `ACTIVITY_WEBSOCKETS`. Each defaults to disabled.
+Room updates use WebSockets by default. Actions and seat-specific views still use HTTP. If the connection drops, the client retries the socket and fetches a fresh view when it reconnects. The standalone site and Discord Activity have separate server switches, `ROOM_WEBSOCKETS` and `ACTIVITY_WEBSOCKETS`. Setting one to `false` disables live updates on that surface.
 
 For persistent local setup, add `LOCAL_GUEST_HOSTS=true` to the ignored `web/.dev.vars` file and omit the `--var` flag. [Wrangler local variables](https://developers.cloudflare.com/workers/configuration/secrets/#local-development-with-secrets)
 

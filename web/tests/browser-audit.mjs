@@ -168,8 +168,7 @@ async function check(action, selected = pages) {
     const interrupted = frames.find((frame) => frame.interrupted);
     if (interrupted) {
       recoveryChecks++;
-      // The client intentionally delays polls while a seat is hidden.
-      // Give it the same immediate reconnect a returning player gets.
+      // Foreground the seat so it can verify its connection and snapshot.
       await page.bringToFront();
       await page
         .locator("#app[inert]")
@@ -213,7 +212,7 @@ async function pace() {
     const now = Date.now();
     while (recentRequests[0] < now - 60000) recentRequests.shift();
     // Leave room under the shared guest limit for the next guided action,
-    // its observers' refreshes, and the normal background polls.
+    // its observers' refreshes, and any reconnects.
     if (recentRequests.length < 224) return;
     await delay(recentRequests.at(-223) + 60100 - now);
   }

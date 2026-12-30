@@ -249,12 +249,8 @@ try {
 
     allowSocket = false;
     await socketRoute.close({ code: 1012 });
-    const beforeFallback = snapshotReads;
-    await waitFor(
-      () => snapshotReads > beforeFallback + 1,
-      "Disconnected match did not fall back to HTTP reads",
-    );
-    await page.route("**/view", (route) => route.abort("internetdisconnected"));
+    await page.getByText("Connection interrupted. Reconnecting…").waitFor();
+    const beforeDisconnect = snapshotReads;
     const other = placement.seat === 1 ? guest : host;
     const next = await seatView(other);
     const secondCommand = next.commands.split(" ")[0];
@@ -273,7 +269,8 @@ try {
       await page.locator(".match-shell").getAttribute("data-revision"),
       "1",
     );
-    await page.unroute("**/view");
+    await delay(2400);
+    assert.equal(snapshotReads, beforeDisconnect, "Disconnected match polled over HTTP");
     allowSocket = true;
     await waitFor(
       () => frames.filter((f) => f.type === "ready").length > subscriptions,
@@ -332,7 +329,7 @@ try {
       "0",
     );
     console.log(
-      "Room events passed origin checks, lobby upgrade, seat privacy, idle reads, deduplication, fallback, and reconnect.",
+      "Room events passed origin checks, lobby upgrade, seat privacy, deduplication, and reconnect without polling.",
     );
   }
 } finally {

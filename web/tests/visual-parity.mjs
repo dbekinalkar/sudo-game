@@ -261,6 +261,12 @@ async function review(layout, viewport, phone) {
     timezoneId: "UTC",
   });
   await context.route("**/*", (route) => route.abort());
+  await context.routeWebSocket("**/events", (socket) => {
+    const lobby = new URL(socket.url()).pathname.includes(lobbyRoom);
+    socket.send(JSON.stringify({
+      v: 1, type: "ready", scope: lobby ? "lobby" : "match", seat: 1, leaseMs: 600_000,
+    }));
+  });
   await context.route(origin + "/**", async (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/api/v1/auth")

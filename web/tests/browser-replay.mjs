@@ -20,8 +20,17 @@ const wasmBinary = await readFile(
   new URL("../dist/engine/sudo_core.wasm", import.meta.url),
 );
 const engine = await createEngine({ wasmBinary });
-const call = (operation, ...args) =>
-  JSON.parse(engineCall(engine, operation, ...args));
+const subscriptions = new Set();
+function call(operation, ...args) {
+  const result = JSON.parse(engineCall(engine, operation, ...args));
+  if (operation === "action" && !result.error) {
+    const notice = JSON.stringify({
+      v: 1, type: "changed", scope: "match", revision: args[1] + 1,
+    });
+    for (const socket of subscriptions) socket.send(notice);
+  }
+  return result;
+}
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
   args: ["--no-sandbox"],
@@ -30,6 +39,13 @@ const room = "/rooms/0123456789abcdef0123456789abcdef";
 const temporary = await mkdtemp(join(tmpdir(), "sudo-browser-replay-"));
 
 async function attach(context, seat, debug = false, project = (view) => view) {
+  await context.routeWebSocket("**/events", (socket) => {
+    subscriptions.add(socket);
+    socket.onClose(() => subscriptions.delete(socket));
+    socket.send(JSON.stringify({
+      v: 1, type: "ready", scope: "match", seat, leaseMs: 600_000,
+    }));
+  });
   // Intercept the regular game API to pin test seeds. Production rooms
   // generate and retain their own seed.
   await context.route("**/api/v1/rooms/**", async (route) => {

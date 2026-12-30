@@ -145,8 +145,8 @@ export default {
     }
 
     const roomEvents = activity
-      ? env.ACTIVITY_WEBSOCKETS === "true"
-      : env.ROOM_WEBSOCKETS === "true";
+      ? env.ACTIVITY_WEBSOCKETS !== "false"
+      : env.ROOM_WEBSOCKETS !== "false";
     if (subscription) {
       if (!roomEvents) return failure("Room subscriptions are disabled.", 404);
       if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")

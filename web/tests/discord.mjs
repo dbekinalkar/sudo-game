@@ -244,9 +244,28 @@ async function subscribeActivity(path, cookie, seat) {
 async function checkActivityIframe() {
   const context = await browser.newContext();
   const page = await context.newPage();
-  // Playwright's fake HTTPS proxy forwards HTTP only. A blocked socket should
-  // leave the Activity usable over the existing HTTP transport.
-  await page.routeWebSocket("**/events", (socket) => socket.close({ code: 1012 }));
+  // Forward the iframe's partitioned cookie on the headerless upgrade.
+  await page.routeWebSocket("**/events", async (client) => {
+    const { pathname } = new URL(client.url());
+    const cookie = (await context.cookies(activityOrigin)).find(({ name }) => name === "sudo_activity");
+    const response = await upgrade(pathname.slice(0, -"/events".length), activityOrigin,
+      cookie ? `${cookie.name}=${cookie.value}` : "");
+    if (!response.webSocket) {
+      await client.close({ code: 1008 });
+      return;
+    }
+    const server = response.webSocket;
+    let clientClosed = false;
+    server.addEventListener("message", ({ data }) => client.send(data));
+    server.addEventListener("close", ({ code, reason }) => {
+      if (!clientClosed) void client.close({ code: code === 1006 ? 1012 : code, reason });
+    });
+    client.onClose(() => {
+      clientClosed = true;
+      if (server.readyState === 1) server.close();
+    });
+    server.accept();
+  });
   let invited = false;
   await context.exposeFunction("nextActivityCode", () => {
     const code = crypto.randomUUID();

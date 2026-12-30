@@ -38,6 +38,15 @@ try {
       0,
     );
   }
+  const gate = page.getByRole("heading", { name: "SUDO staging" });
+  await page.goBack();
+  assert.equal(new URL(page.url()).pathname, room);
+  await gate.waitFor();
+  await page.goForward();
+  assert.equal(new URL(page.url()).pathname, "/my-rooms");
+  await gate.waitFor();
+  await page.reload();
+  await gate.waitFor();
   assert.equal(
     apiCalls.length,
     0,

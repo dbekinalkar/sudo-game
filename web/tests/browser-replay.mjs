@@ -94,7 +94,13 @@ async function attach(context, seat, debug = false, project = (view) => view) {
 
 async function command(page, seat, action) {
   const before = call("view", seat).revision;
+  await page.bringToFront();
   await page.locator(`[data-revision="${before}"]`).waitFor();
+  const menu = page.getByRole("button", { name: /^Match menu/ });
+  if (await menu.isVisible() && !(await page.locator(".map-dock").count())) {
+    await menu.click();
+    await page.getByRole("tab", { name: "Actions", exact: true }).click();
+  }
   const details = page.getByText("Compound action", { exact: true });
   if (!(await details.evaluate((node) => node.parentElement.open))) {
     await details.focus();

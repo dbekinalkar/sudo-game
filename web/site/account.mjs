@@ -86,6 +86,7 @@ export function createAccountControls(message, checkSession = true) {
   const matchMenu = h("details", { class: "account-menu", hidden: true });
   const tools = document.querySelector(".site-tools");
   const { headerNotice, matchNotice } = createNotifications();
+  headerNotice.hidden = /^\/rooms\/[a-f0-9]{32}\/?$/.test(location.pathname);
   tools.append(menu, headerNotice);
   for (const [account, notifications] of [
     [menu, headerNotice],
@@ -137,6 +138,9 @@ export function createAccountControls(message, checkSession = true) {
   return {
     matchMenu,
     matchNotice,
+    showHeaderNotifications(visible) {
+      headerNotice.hidden = !visible;
+    },
     ready,
     ...commands,
   };

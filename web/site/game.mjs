@@ -25,11 +25,13 @@ function showStagingGate(blocked = false) {
   identity.textContent = "";
   root.inert = false;
   root.className = "desk";
+  account.showHeaderNotifications(true);
   mountStagingGate(root, blocked, account);
 }
 
 function openRoom(room, app, session) {
   root.className = "";
+  account.showHeaderNotifications(false);
   message();
   const base = `/api/v1/rooms/${room}`;
   const roomData = createRoomData(room, request);
@@ -49,11 +51,13 @@ function openRoom(room, app, session) {
   function enterMatch(createMatchScreen) {
     lobbyView?.unmount();
     lobbyView = null;
+    account.showHeaderNotifications(false);
     match = createMatchScreen(app, submit, matchChoices, account, root);
   }
 
   function renderLobby() {
     if (disposed || !lobby || match) return;
+    account.showHeaderNotifications(true);
     const { seat, host } = lobby;
     identity.textContent = seat
       ? `Seat ${seat}${host ? " · Host" : ""}`
@@ -200,6 +204,7 @@ function openRoom(room, app, session) {
         lobby = null;
         root.classList.remove("match-app");
         root.inert = false;
+        account.showHeaderNotifications(true);
         app.replaceChildren(h("a", { href: activityHref("/") }, "Return home"));
         identity.textContent = "";
         message(error.message);
@@ -258,6 +263,7 @@ function openRoom(room, app, session) {
     window.removeEventListener("pageshow", restore);
     root.classList.remove("match-app");
     root.inert = false;
+    account.showHeaderNotifications(true);
     identity.textContent = "";
     message();
     queueMicrotask(() => {

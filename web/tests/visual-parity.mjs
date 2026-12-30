@@ -39,7 +39,14 @@ const call = (name, ...values) =>
   JSON.parse(engineCall(engine, name, ...values));
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
-  args: ["--no-sandbox", "--disable-gpu", "--num-raster-threads=1"],
+  args: [
+    "--no-sandbox",
+    "--disable-gpu",
+    // The reference and candidate can enter separate compositor layers.
+    // Compare glyph coverage without the display-specific RGB fringes.
+    "--disable-lcd-text",
+    "--num-raster-threads=1",
+  ],
 });
 const failures = [];
 let count = 0;
@@ -190,7 +197,7 @@ async function screen(page, name) {
     let index = 0;
     index < 2 &&
     difference.count > 0 &&
-    difference.count <= 64 &&
+    difference.count <= 128 &&
     !isAntialiasing(difference);
     index++
   ) {

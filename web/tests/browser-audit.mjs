@@ -171,8 +171,9 @@ async function check(action, selected = pages) {
       // Foreground the seat so it can verify its connection and snapshot.
       await page.bringToFront();
       await page
-        .locator("#app[inert]")
-        .waitFor({ state: "detached", timeout: 12000 });
+        .locator("#status")
+        .getByText("Connection interrupted. Reconnecting…")
+        .waitFor({ state: "hidden", timeout: 12000 });
       const revision = await page
         .locator(".match-shell")
         .getAttribute("data-revision");

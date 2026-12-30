@@ -116,6 +116,8 @@ export const choiceOptionSchema = z.looseObject({
   value: argument,
   label: z.string(),
   site: z.string().optional(),
+  suit: z.string().optional(),
+  modules: z.array(z.string()).optional(),
   anchor: z.string().optional(),
   moduleSlot: unsigned.optional(),
   card: unsigned.optional(),

@@ -11,6 +11,11 @@ export interface MatchAssets {
   factionImage: (seat: number, faction: string) => string;
   moduleImage: (name: string) => string;
   serviceImage: (name: string) => string;
+  uiImage: (name: string) => string;
+  tokenImage: (name: string, faction: string) => string;
+  factionTone: (faction: string) => string;
+  boardRules: Record<string, string>;
+  operators: Record<string, [string, string]>;
   ownerName: (player: Player) => string;
   textParts: (text: string, players: Player[]) => TextPart[];
   toggleInfo: (trigger: HTMLButtonElement, popup: HTMLElement) => void;
@@ -71,7 +76,7 @@ export function SuitBadge({ suit }: { suit: string }) {
   const { assets } = useMatchUI();
   return (
     <span className={"suit-tag " + assets.suitClass(suit)}>
-      {assets.suitIcons[suit] ?? "◇"} · {suit}
+      {`${assets.suitIcons[suit] ?? "◇"} · ${suit}`}
     </span>
   );
 }

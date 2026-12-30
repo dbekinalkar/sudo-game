@@ -628,6 +628,7 @@ async function reconnectBattle() {
     assert.deepEqual(await boardGeometry(), boardBefore);
     assert(await ibm.locator(".job-card-preview").isVisible());
     assert.equal(await ibm.locator(".decision-grid .card-tile").count(), 0);
+    await ibm.locator(".job-choices").getByRole("button", { name: "Battle", exact: true }).waitFor();
     assert.deepEqual(
       await ibm.locator(".job-choices button").allTextContents(),
       ["Recruit", "Move", "Battle", "Build"],

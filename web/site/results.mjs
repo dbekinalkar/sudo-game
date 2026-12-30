@@ -32,26 +32,12 @@ export function feedbackSettings() {
   };
 }
 
-export function abendNotice(result) {
-  const abend = result?.changes.find((change) => change.kind === "abend");
-  return abend
-    ? h(
-        "div",
-        { class: "abend-notice" },
-        h("strong", {}, "SYSTEM ABEND"),
-        h(
-          "p",
-          {},
-          `IBM lost ${abend.pointsLost} VP. Queue cleared. A replacement operator is required.`,
-        ),
-      )
-    : null;
-}
-
 const clearing = (root, site) =>
   root.querySelector(`[data-node="${CSS.escape(site)}"]`);
 
 export function highlightResult(root, result) {
+  for (const node of root.querySelectorAll(".result-site"))
+    node.classList.remove("result-site");
   for (const change of result.changes)
     for (const site of [change.from, change.site, ...(change.payment ?? [])])
       if (site) clearing(root, site)?.classList.add("result-site");

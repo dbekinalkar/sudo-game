@@ -1,7 +1,7 @@
-import { factionClass, factionIconImage, moduleIconImage, serviceIconImage, suitIcons } from "./assets/icons.mjs";
+import { factionClass, factionTone, factionIconImage, moduleIconImage, serviceIconImage, suitIcons, uiIconImage, tokenIconImage } from "./assets/icons.mjs";
 import { matchTextParts } from "./board.mjs";
 import {
-  expansionHelp, expansionTurnPlans, factionNotes, managedServiceRules, moduleRules,
+  expansionHelp, expansionTurnPlans, factionNotes, managedServiceRules, moduleRules, operators, rules,
   profileAbilities, turnPlans,
 } from "./descriptions.mjs";
 import { cardFlavor, cardRule, suitClass } from "./rules.mjs";
@@ -14,6 +14,11 @@ export const matchAssets = {
   factionImage: factionIconImage,
   moduleImage: moduleIconImage,
   serviceImage: serviceIconImage,
+  uiImage: uiIconImage,
+  tokenImage: tokenIconImage,
+  factionTone,
+  boardRules: rules,
+  operators,
   ownerName: wormName,
   textParts: matchTextParts,
   toggleInfo,

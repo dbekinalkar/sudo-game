@@ -15,6 +15,7 @@
     "@tanstack/query-core": "5.109.0",
     "react": "19.2.9",
     "react-dom": "19.2.9",
+    "react-router": "8.5.5",
     "zod": "4.6.7"
   },
   "devDependencies": {

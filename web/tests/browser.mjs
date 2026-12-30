@@ -41,6 +41,16 @@ try {
     });
   }
   await host.goto(base);
+  // Enter and leave a directory route in the same document before opening a
+  // room. A room link and an OAuth callback can still be opened directly.
+  await host.getByRole("button", { name: "Create room" }).waitFor();
+  await host.evaluate(() => document.body.dataset.navigationProbe = "ready");
+  const directories = host.getByRole("navigation", { name: "Site" });
+  await activate(directories.getByRole("link", { name: "Public lobbies" }));
+  await host.getByRole("heading", { name: "Public lobbies", exact: true }).waitFor();
+  await host.goBack();
+  await host.getByRole("button", { name: "Create room" }).waitFor();
+  assert.equal(await host.evaluate(() => document.body.dataset.navigationProbe), "ready");
   await activate(host.getByRole("button", { name: "Create room" }));
   await host.waitForURL("**/rooms/*");
   await host.locator("select[name=players]").selectOption("4");
@@ -295,7 +305,7 @@ try {
       assert.equal(stack.gap, "normal");
       await carousel.evaluate((node) => {
         for (const [type, clientX] of [["touchstart", 225], ["touchend", 120]])
-          node.dispatchEvent(new TouchEvent(type, { changedTouches: [
+          node.dispatchEvent(new TouchEvent(type, { bubbles: true, changedTouches: [
             new Touch({ identifier: 1, target: node, clientX }),
           ] }));
       });

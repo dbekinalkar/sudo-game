@@ -1,4 +1,5 @@
-import { button, element as h } from "./ui.mjs";
+import { element as h } from "./ui.mjs";
+import { mountAccountMenu, mountNotifications } from "./react/site-routes.mjs";
 import { requestApi } from "./api.mjs";
 
 const endpoint = "/api/v1/auth";
@@ -52,110 +53,35 @@ function createNotifications() {
 
   const drawers = [];
   function drawer() {
-    const badge = h("span", { class: "notice-badge", "aria-hidden": "true" });
-    const trigger = h(
-      "summary",
-      { class: "notice-trigger" },
-      h("img", {
-        src: "/assets/icons/ui/bell.svg",
-        alt: "",
-        width: 20,
-        height: 20,
-      }),
-      badge,
-    );
-    const content = h("div", { class: "notice-content" });
-    const count = h("span", { class: "notice-count" });
-    const details = h(
-      "details",
-      { class: "account-notice", open: Boolean(outcome) },
-      trigger,
-      h(
-        "div",
-        { class: "notice-options" },
-        h(
-          "div",
-          { class: "notice-heading" },
-          h("h2", {}, "Notifications"),
-          count,
-        ),
-        content,
-      ),
-    );
+    const details = h("details", { class: "account-notice", open: Boolean(outcome) });
     details.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || !details.open) return;
       event.preventDefault();
       event.stopPropagation();
       details.open = false;
-      trigger.focus();
+      details.querySelector("summary")?.focus();
     });
-    drawers.push({ content, trigger, badge, count });
+    const render = mountNotifications(details, (index) => {
+      pending.splice(index, 1);
+      save();
+      for (const update of drawers) update(pending);
+      const buttons = details.querySelectorAll(".notice-list button");
+      (buttons[Math.min(index, buttons.length - 1)] ?? details.querySelector("summary"))?.focus();
+    });
+    drawers.push(render);
     return details;
   }
-
-  function render() {
-    for (const { content, trigger, badge, count } of drawers) {
-      trigger.setAttribute(
-        "aria-label",
-        `Notifications, ${pending.length} pending`,
-      );
-      badge.hidden = pending.length === 0;
-      badge.textContent = pending.length > 99 ? "99+" : String(pending.length);
-      count.textContent = `${pending.length} pending`;
-      content.replaceChildren(
-        pending.length
-          ? h(
-              "ul",
-              { class: "notice-list" },
-              pending.map((text, index) =>
-                h(
-                  "li",
-                  {},
-                  h("p", { role: "status" }, text),
-                  button(
-                    "Dismiss",
-                    () => {
-                      pending.splice(index, 1);
-                      save();
-                      render();
-                      const remaining = content.querySelectorAll("button");
-                      (
-                        remaining[Math.min(index, remaining.length - 1)] ??
-                        trigger
-                      ).focus();
-                    },
-                    { class: "quiet-button" },
-                  ),
-                ),
-              ),
-            )
-          : h(
-              "p",
-              { class: "notice-empty" },
-              h(
-                "span",
-                { class: "notice-sleep", "aria-hidden": "true" },
-                "Zzz",
-              ),
-              "No notifications",
-            ),
-      );
-    }
-  }
-
   const headerNotice = drawer();
   const matchNotice = drawer();
-  render();
+  for (const render of drawers) render(pending);
   return { headerNotice, matchNotice };
 }
 
-export function createAccountControls(room, message, checkSession = true) {
-  const page = location.pathname.replace(/\/$/, "");
-  const returnTo = room
-    ? `/rooms/${room}`
-    : ["/my-rooms", "/lobbies"].includes(page)
-      ? page
-      : "/";
+export function createAccountControls(message, checkSession = true) {
+  const destination = () => {
+    const page = location.pathname.replace(/\/$/, "");
+    return /^\/rooms\/[a-f0-9]{32}$/.test(page) || ["/my-rooms", "/lobbies"].includes(page) ? page : "/";
+  };
   const menu = h("details", { class: "account-menu", hidden: true });
   const matchMenu = h("details", { class: "account-menu", hidden: true });
   const tools = document.querySelector(".site-tools");
@@ -177,100 +103,32 @@ export function createAccountControls(room, message, checkSession = true) {
     return (await requestApi(endpoint + path, data)).data;
   }
 
-  let busy = false;
-  function control(label, action) {
-    return button(label, async (event) => {
-      if (busy) return;
-      busy = true;
-      const target = event.currentTarget;
-      target.disabled = true;
-      try {
-        await action();
-      } catch (error) {
-        message(error.message || "Account request failed. Please try again.");
-      } finally {
-        target.disabled = false;
-        busy = false;
-      }
-    });
-  }
-
   async function authorize(mode = "signin") {
-    const { authorize: url, resume } = await request("/discord/start", {
-      mode,
-      returnTo,
-    });
+    const returnTo = destination();
+    const { authorize: url, resume } = await request("/discord/start", { mode, returnTo });
     if (resume) location.replace(returnTo);
     else location.assign(url);
   }
 
   async function signOut() {
     await request("/signout", {});
-    location.replace(returnTo);
+    location.replace(destination());
   }
 
-  function render(
-    container,
-    { discord, signedIn, guest, linked, discordUsername, discordAvatar },
-  ) {
-    container.hidden = false;
-    const description = signedIn
-      ? ""
-      : !discord
-        ? "You’re playing as a guest."
-        : linked
-          ? "This guest profile is linked. Sign in with Discord to manage your account."
-          : guest
-            ? "Your first Discord sign-in keeps this guest profile and its seats."
-            : "Sign in with Discord or play as a guest.";
-    container.replaceChildren(
-      h("summary", {}, "Account"),
-      h(
-        "div",
-        { class: "account-options" },
-        signedIn
-          ? h(
-              "p",
-              { class: "discord-profile" },
-              discordAvatar
-                ? h("img", {
-                    class: "discord-avatar",
-                    src: discordAvatar,
-                    alt: "",
-                    width: 32,
-                    height: 32,
-                    referrerpolicy: "no-referrer",
-                    onerror: ({ currentTarget }) => {
-                      currentTarget.hidden = true;
-                    },
-                  })
-                : null,
-              h("img", {
-                src: "/assets/icons/ui/discord.svg",
-                alt: "",
-                width: 16,
-                height: 16,
-              }),
-              h("bdi", {}, discordUsername ?? "Discord account"),
-            )
-          : null,
-        description ? h("p", {}, description) : null,
-        signedIn ? control("Sign out", signOut) : null,
-        discord && signedIn
-          ? control("Refresh Discord profile", () => authorize("refresh"))
-          : null,
-        discord && !signedIn
-          ? control("Sign in with Discord", () => authorize())
-          : null,
-      ),
-    );
-  }
+  const commands = {
+    signIn: () => authorize(),
+    refresh: () => authorize("refresh"),
+    signOut,
+    notify: message,
+  };
+  const renderHeader = mountAccountMenu(menu, commands);
+  const renderMatch = mountAccountMenu(matchMenu, commands);
 
   const ready = (checkSession ? request() : Promise.resolve(null))
     .then((data) => {
       if (!data) return null;
-      render(menu, data);
-      render(matchMenu, data);
+      renderHeader(data);
+      renderMatch(data);
       return data;
     })
     .catch(() => {
@@ -280,7 +138,6 @@ export function createAccountControls(room, message, checkSession = true) {
     matchMenu,
     matchNotice,
     ready,
-    signIn: () => control("Sign in with Discord", () => authorize()),
-    signOut: () => control("Sign out", signOut),
+    ...commands,
   };
 }

@@ -28,7 +28,7 @@ execute_process(COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/engine
   OUTPUT_VARIABLE worm_profile_text COMMAND_ERROR_IS_FATAL ANY)
 configure_file(site/worm-profiles.mjs.in "${site_dir}/worm-profiles.mjs" @ONLY)
 foreach(asset IN ITEMS index.html entry.mjs preview.html browser.mjs preview.mjs game.mjs match.mjs match-assets.mjs game.css ui.mjs board.mjs rules.mjs descriptions.mjs turn.mjs routes.mjs cues.mjs results.mjs
-    action-names.mjs setup.mjs worms.mjs account.mjs api.mjs home.mjs site.css assets/colors.css assets/phrases.mjs assets/icons.mjs assets/sound.mjs assets/campus-in-play.webp)
+    action-names.mjs setup.mjs worms.mjs account.mjs api.mjs site.css assets/colors.css assets/phrases.mjs assets/icons.mjs assets/sound.mjs assets/campus-in-play.webp)
   configure_file("site/${asset}" "${site_dir}/${asset}" COPYONLY)
 endforeach()
 
@@ -83,8 +83,9 @@ find_program(NPM_EXECUTABLE npm REQUIRED)
 set(client_source "${CMAKE_CURRENT_SOURCE_DIR}/client")
 set(match_pane "${site_dir}/react/match-pane.mjs")
 set(room_data "${site_dir}/react/room-data.mjs")
+set(site_routes "${site_dir}/react/site-routes.mjs")
 add_custom_command(
-  OUTPUT "${match_pane}" "${room_data}"
+  OUTPUT "${match_pane}" "${room_data}" "${site_routes}"
   COMMAND "${NPM_EXECUTABLE}" --prefix "${client_source}" run build
     -- --outDir "${CMAKE_CURRENT_BINARY_DIR}/react"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${site_dir}/react"
@@ -93,11 +94,13 @@ add_custom_command(
   DEPENDS client/match-pane.tsx client/components.tsx client/view.ts client/module-market.tsx
     client/factions.tsx client/expansion-panels.tsx client/worm-panel.tsx
     client/protocol.ts client/room-data.ts client/match-state.ts
+    client/match-header.tsx client/match-views.tsx client/board.tsx client/action-rail.tsx
+    client/site-routes.tsx client/lobby.tsx client/account-ui.tsx
     client/vite.config.mjs client/tsconfig.json
     client/package.json client/package-lock.json
   VERBATIM
 )
-add_custom_target(sudo_react_client ALL DEPENDS "${match_pane}" "${room_data}")
+add_custom_target(sudo_react_client ALL DEPENDS "${match_pane}" "${room_data}" "${site_routes}")
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   activity/package-lock.json activity/sdk.mjs)

@@ -1,57 +1,8 @@
-import { turnPlans, operators } from "./descriptions.mjs";
-import { element as h, titleCase } from "./ui.mjs";
-
-const phases = ["Init", "Run", "Sync"];
-let helpId = 0;
-
-export function info(title, description) {
-  if (!description) return null;
-  const id = "term-help-" + ++helpId;
-  const trigger = h(
-    "button",
-    {
-      type: "button",
-      class: "term-help-trigger",
-      "aria-label": "Info: " + title,
-      "data-help": title,
-      popovertarget: id,
-    },
-    "i",
-  );
-  const popup = h(
-    "section",
-    {
-      id,
-      class: "term-popover",
-      popover: "auto",
-      "aria-label": title,
-      onkeydown: (event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        popup.hidePopover();
-        trigger.focus({ preventScroll: true });
-      },
-    },
-    h("strong", {}, title),
-    typeof description === "string"
-      ? h("p", {}, description)
-      : typeof description === "function"
-        ? null
-        : description,
-  );
-  trigger.addEventListener("click", (event) => {
-    event.preventDefault();
-    toggleInfo(trigger, popup, typeof description === "function" ? description : null);
-  });
-  return h("span", { class: "term-help" }, trigger, popup);
-}
-
-export function toggleInfo(trigger, popup, content) {
+export function toggleInfo(trigger, popup) {
   if (popup.matches(":popover-open")) {
     popup.hidePopover();
     return;
   }
-  if (content && popup.childNodes.length === 1) popup.append(content());
   popup.style.removeProperty("--popup-top");
   popup.showPopover({ source: trigger });
   const anchor = trigger.getBoundingClientRect();
@@ -69,50 +20,4 @@ export function toggleInfo(trigger, popup, content) {
     "--popup-top",
     Math.max(12, Math.min(anchor.top, innerHeight - height - 12)) + "px",
   );
-}
-
-export function operatorCards(view, options, choose, busy = false) {
-  const available = options
-    ? new Set(options.map((option) => option.value))
-    : null;
-  return h(
-    "div",
-    { class: "operator-list" },
-    Object.entries(operators).map(([id, [jobs, effect]]) =>
-      h(
-        "section",
-        { class: "operator-card" },
-        h(
-          "h3",
-          {},
-          titleCase(id),
-          view.ibm?.operator === id ? " · Current" : "",
-        ),
-        h("p", { class: "muted" }, "System jobs · " + jobs),
-        h("p", {}, effect),
-        available
-          ? h(
-              "button",
-              {
-                type: "button",
-                "data-next-option": available.has(id) && !busy ? id : null,
-                "data-choice-state": available.has(id)
-                  ? "selectable"
-                  : "unavailable",
-                disabled: busy || !available.has(id),
-                onclick: () => choose(id),
-              },
-              available.has(id) ? "Choose " + titleCase(id) : "Unavailable",
-            )
-          : null,
-      ),
-    ),
-  );
-}
-
-export function currentStep(view) {
-  const faction = view.players[view.active - 1].faction;
-  return turnPlans[faction === "Worm 2" ? "Worm" : faction]?.[
-    phases.indexOf(view.phase)
-  ]?.find(([step]) => step === view.step)?.[1];
 }

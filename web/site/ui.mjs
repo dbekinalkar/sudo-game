@@ -9,37 +9,6 @@ export function element(tag, properties = {}, ...children) {
   return node;
 }
 
-export function button(label, click, attributes = {}) {
-  return element(
-    "button",
-    { type: "button", onclick: click, ...attributes },
-    label,
-  );
-}
-
-export function field(label, control) {
-  return element("label", {}, element("span", {}, label), control);
-}
-
-export function select(name, options, initial) {
-  return element(
-    "select",
-    { name },
-    options.map(([key, label]) =>
-      element("option", { value: key, selected: key === initial }, label),
-    ),
-  );
-}
-
-export function panel(title, ...content) {
-  return element(
-    "section",
-    { class: "panel" },
-    element("h2", {}, title),
-    ...content,
-  );
-}
-
 export function titleCase(text) {
   if (text === "ibm" || text === "gnu") return text.toUpperCase();
   return text[0].toUpperCase() + text.slice(1);

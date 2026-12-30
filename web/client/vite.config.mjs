@@ -6,7 +6,11 @@ export default defineConfig({
     target: "es2022",
     copyPublicDir: false,
     lib: {
-      entry: { "match-pane": "match-pane.tsx", "room-data": "room-data.ts" },
+      entry: {
+        "match-pane": "match-pane.tsx",
+        "room-data": "room-data.ts",
+        "site-routes": "site-routes.tsx",
+      },
       formats: ["es"],
       fileName: (_format, entry) => entry + ".mjs",
     },

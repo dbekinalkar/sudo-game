@@ -109,9 +109,9 @@ git fetch origin tag web-ui-pre-react
 SUDO_CONAN_PROFILE=wasm direnv exec . bash web/tests/compare-ui.sh
 ```
 
-The test stages `web-ui-pre-react` in a temporary detached worktree and compares it with the candidate in `web/dist`. Both renders use identical synthetic WASM state, browser, fonts, dimensions, and reduced-motion settings. The comparison allows at most 64 rounded pixels per screen, with up to one channel level or up to two levels on at most two of those pixels. This accounts for Chromium's rounding at antialiased edges. Set `SUDO_VISUAL_STRICT=1` to require an exact pixel match. Failures write expected, actual, and highlighted diff images to `web/build/visual-diffs`. The script also checks that module help opens and returns focus after Escape.
+The test stages `web-ui-pre-react` in a temporary detached worktree and compares it with the candidate in `web/dist`. Both renders use identical synthetic WASM state, browser, fonts, dimensions, and reduced-motion settings. The default check tolerates Chromium antialiasing on up to 64 pixels per screen. Only eight pixels can vary by more than one channel level, and stronger variation must touch a high-contrast edge in the reference. Set `SUDO_VISUAL_STRICT=1` to require an exact pixel match. Failures write expected, actual, and highlighted diff images to `web/build/visual-diffs`. The script also checks that module help opens and returns focus after Escape.
 
-The [saved reference screenshots](tests/visual-baseline/) cover desktop and phone guest entry, setup and legal targets, Board, Hand, Turn sheet, Players, Worm, Modules and Info, and Log. CI recreates the baseline in the same environment as the candidate. Use the live browser checks above for game actions, reconnect, and privacy alongside the pixel comparison.
+The [saved reference screenshots](tests/visual-baseline/) cover desktop and phone guest entry, notifications, lobby settings, setup and legal targets, Board and clearing Info, feedback settings, Hand, Turn sheet, Players, Worm, Modules and Info, Log, and Help. CI recreates the baseline in the same environment as the candidate. Use the live browser checks above for game actions, reconnect, and privacy alongside the pixel comparison.
 
 ### React component checks
 

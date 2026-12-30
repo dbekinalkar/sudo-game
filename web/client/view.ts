@@ -8,6 +8,7 @@ export interface Player {
   seat: number;
   faction: string;
   profile?: string;
+  pawn?: string;
   score: number;
   scoreRemoved: boolean;
   handCount: number;
@@ -98,6 +99,7 @@ export interface MatchView {
     matchingClearings?: string[];
   };
   ibm?: {
+    operator?: string;
     next?: string;
     running: boolean;
     lastColumn: string;

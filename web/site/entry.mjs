@@ -1,35 +1,28 @@
 import { activityClientId } from "./api.mjs";
 import { hasLaunch, openActivity } from "./activity.mjs";
-import { button, element as h } from "./ui.mjs";
+import { mountActivityStatus } from "./react/site-routes.mjs";
 
-if (activityClientId) {
+async function launch() {
+  if (!activityClientId) {
+    await import("./game.mjs");
+    return;
+  }
+
   const app = document.getElementById("app");
   const nav = document.querySelector(".site-nav");
   nav.hidden = true;
   app.className = "desk";
-  app.replaceChildren(
-    h(
-      "section",
-      { class: "directory-page" },
-      h("p", { role: "status" }, "Connecting to Discord…"),
-    ),
-  );
+  const status = mountActivityStatus(app);
+  status.show();
   try {
     await openActivity();
-    app.replaceChildren();
-    nav.hidden = false;
-    await import("./game.mjs");
   } catch (error) {
-    app.replaceChildren(
-      h(
-        "section",
-        { class: "directory-page" },
-        h("h1", {}, "SUDO in Discord"),
-        h("p", {}, error.message ?? "Discord sign-in failed. Try reopening SUDO."),
-        hasLaunch ? button("Try again", () => location.reload()) : null,
-      ),
-    );
+    status.show(error.message ?? "Discord sign-in failed. Try reopening SUDO.", hasLaunch);
+    return;
   }
-} else {
+  status.unmount();
+  nav.hidden = false;
   await import("./game.mjs");
 }
+
+await launch();

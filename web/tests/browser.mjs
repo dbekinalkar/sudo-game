@@ -69,8 +69,15 @@ try {
   await activate(lobbyControls);
   await host.getByRole("status").filter({ hasText: "Invite copied" }).waitFor();
   assert.deepEqual(await settingsPosition(), beforeCopy);
+  const ownSeat = (page) =>
+    page.getByRole("listitem").filter({
+      has: page.getByText("You", { exact: true }),
+    });
+  await ownSeat(host).filter({ hasText: /^Seat 1 .*Guest [A-F0-9]{6}/ }).waitFor();
   for (const [index, guest] of guests.entries()) {
     await guest.goto(url);
+    await guest.getByRole("heading", { name: "Room lobby" }).waitFor();
+    assert.equal(await ownSeat(guest).count(), 0);
     await activate(
       guest.getByRole("button", { name: `Claim seat ${index + 2}` }),
     );
@@ -78,6 +85,18 @@ try {
       .locator("#identity")
       .getByText(`Seat ${index + 2}`)
       .waitFor();
+    const seat = ownSeat(guest).filter({
+      hasText: new RegExp(`^Seat ${index + 2} .*Guest [A-F0-9]{6}`),
+    });
+    await seat.waitFor();
+    const name = (await seat.locator(".seat-name").textContent()).trim();
+    const hostRow = host.getByRole("listitem").filter({
+      hasText: new RegExp(`^Seat ${index + 2} .*${name}`),
+    });
+    await hostRow.waitFor();
+    assert.equal(await hostRow.getByText("You", { exact: true }).count(), 0);
+    await guest.reload();
+    await seat.getByText(name, { exact: true }).waitFor();
   }
   for (const page of [host, ...guests])
     await activate(page.getByRole("button", { name: "Ready", exact: true }));

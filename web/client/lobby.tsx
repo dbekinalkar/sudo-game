@@ -333,6 +333,7 @@ function RoomLobby({
               {entry.name && (
                 <bdi className="seat-name">{` · ${entry.name}`}</bdi>
               )}
+              {seat === index + 1 && <span className="seat-you">You</span>}
               {!seat && !entry.claimed && !lobby.started && (
                 <button
                   type="button"

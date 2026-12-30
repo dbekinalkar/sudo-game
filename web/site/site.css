@@ -224,6 +224,15 @@ body:not(:has(.match-app)) .panel,
   border-radius: 12px;
   padding: 20px;
 }
+.seat-you {
+  margin-inline-start: 0.5em;
+  padding-inline: 0.4em;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: var(--desk-accent);
+  font-size: 0.85em;
+  font-weight: 600;
+}
 body:not(:has(.match-app)) :is(button, input, select),
 .masthead button {
   min-height: 36px;

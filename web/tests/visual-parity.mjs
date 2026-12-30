@@ -345,6 +345,8 @@ async function review(layout, viewport, phone) {
 
     const lobby = await visit(context, lobbyRoom);
     await lobby.page.getByRole("heading", { name: "Match settings" }).waitFor();
+    // The post-migration seat badge is covered by browser.mjs.
+    await lobby.page.addStyleTag({ content: ".seat-you { display: none; }" });
     await screen(lobby.page, layout + "-lobby");
     assert.deepEqual(lobby.errors, []);
     await lobby.page.close();

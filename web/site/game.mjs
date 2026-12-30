@@ -6,7 +6,6 @@ import {
   select,
   titleCase,
 } from "./ui.mjs";
-import { createMatchScreen } from "./match.mjs";
 import { createAccountControls } from "./account.mjs";
 import { activityClientId, requestApi } from "./api.mjs";
 import {
@@ -534,6 +533,7 @@ async function refresh() {
       const { data } = await request("/view");
       noteRevision(data.revision);
       if (!match) {
+        const { createMatchScreen } = await import("./match.mjs");
         match = createMatchScreen(app, submit, matchChoices, account);
         identity.textContent = `Seat ${data.seat}`;
       }
@@ -549,6 +549,7 @@ async function refresh() {
       lobby = data;
       if (lobby.started && lobby.seat) {
         const { data: view } = await request("/view");
+        const { createMatchScreen } = await import("./match.mjs");
         match = createMatchScreen(app, submit, matchChoices, account);
         noteRevision(view.revision);
         match.update(view);

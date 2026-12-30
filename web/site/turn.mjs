@@ -41,31 +41,34 @@ export function info(title, description) {
   );
   trigger.addEventListener("click", (event) => {
     event.preventDefault();
-    if (popup.matches(":popover-open")) {
-      popup.hidePopover();
-      return;
-    }
-    if (typeof description === "function" && popup.childNodes.length === 1)
-      popup.append(description());
-    popup.style.removeProperty("--popup-top");
-    popup.showPopover({ source: trigger });
-    const anchor = trigger.getBoundingClientRect();
-    const { width, height } = popup.getBoundingClientRect();
-    const rail = trigger.closest(".map-dock")?.getBoundingClientRect();
-    const left =
-      rail && rail.left >= width + 20
-        ? rail.left - width - 8
-        : anchor.left >= width + 20
-          ? anchor.left - width - 8
-          : anchor.right + 8;
-    popup.style.left =
-      Math.max(12, Math.min(left, innerWidth - width - 12)) + "px";
-    popup.style.setProperty(
-      "--popup-top",
-      Math.max(12, Math.min(anchor.top, innerHeight - height - 12)) + "px",
-    );
+    toggleInfo(trigger, popup, typeof description === "function" ? description : null);
   });
   return h("span", { class: "term-help" }, trigger, popup);
+}
+
+export function toggleInfo(trigger, popup, content) {
+  if (popup.matches(":popover-open")) {
+    popup.hidePopover();
+    return;
+  }
+  if (content && popup.childNodes.length === 1) popup.append(content());
+  popup.style.removeProperty("--popup-top");
+  popup.showPopover({ source: trigger });
+  const anchor = trigger.getBoundingClientRect();
+  const { width, height } = popup.getBoundingClientRect();
+  const rail = trigger.closest(".map-dock")?.getBoundingClientRect();
+  const left =
+    rail && rail.left >= width + 20
+      ? rail.left - width - 8
+      : anchor.left >= width + 20
+        ? anchor.left - width - 8
+        : anchor.right + 8;
+  popup.style.left =
+    Math.max(12, Math.min(left, innerWidth - width - 12)) + "px";
+  popup.style.setProperty(
+    "--popup-top",
+    Math.max(12, Math.min(anchor.top, innerHeight - height - 12)) + "px",
+  );
 }
 
 export function operatorCards(view, options, choose, busy = false) {

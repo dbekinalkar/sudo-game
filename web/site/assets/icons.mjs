@@ -33,22 +33,27 @@ const seatFiles = [
 ];
 const defaultIcon = seatFiles[2];
 
-function gameIcon(file) {
+function gameIcon(image) {
   const icon = document.createElement("span");
   icon.className = "game-icon";
   icon.setAttribute("aria-hidden", "true");
-  const image = new URL("icons/" + file, import.meta.url);
-  icon.style.setProperty("--icon-image", `url("${image.href}")`);
+  icon.style.setProperty("--icon-image", image);
   return icon;
 }
 
-export const uiIcon = (name) => gameIcon("ui/" + name + ".svg");
+function iconImage(file) {
+  return `url("${new URL("icons/" + file, import.meta.url).href}")`;
+}
 
-export function factionIcon(seat, faction) {
-  return gameIcon(
+export const uiIcon = (name) => gameIcon(iconImage("ui/" + name + ".svg"));
+
+export function factionIconImage(seat, faction) {
+  return iconImage(
     factionFiles.get(faction) ?? seatFiles[seat - 1] ?? defaultIcon,
   );
 }
+
+export const factionIcon = (seat, faction) => gameIcon(factionIconImage(seat, faction));
 
 const serviceFiles = new Map([
   ["Build Server", "buildings/build-server.svg"],
@@ -65,7 +70,7 @@ const serviceFiles = new Map([
 ]);
 
 export function serviceIcon(name) {
-  return gameIcon(serviceFiles.get(name) ?? defaultIcon);
+  return gameIcon(iconImage(serviceFiles.get(name) ?? defaultIcon));
 }
 
 export const factionTone = (faction) =>
@@ -101,7 +106,7 @@ const tokenFiles = new Map([
 
 export function tokenIcon(name, faction) {
   return gameIcon(
-    tokenFiles.get(name) ?? factionFiles.get(faction) ?? defaultIcon,
+    iconImage(tokenFiles.get(name) ?? factionFiles.get(faction) ?? defaultIcon),
   );
 }
 
@@ -110,8 +115,10 @@ const modules = new Set([
   "Exploit", "CPU", "Data Cache", "Scanner",
 ]);
 
-export function moduleIcon(name) {
-  return gameIcon(modules.has(name)
+export function moduleIconImage(name) {
+  return iconImage(modules.has(name)
     ? "modules/" + factionTone(name) + ".svg"
     : defaultIcon);
 }
+
+export const moduleIcon = (name) => gameIcon(moduleIconImage(name));

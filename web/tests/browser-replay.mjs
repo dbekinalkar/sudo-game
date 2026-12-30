@@ -1592,11 +1592,19 @@ async function moduleOwnership() {
     const compilerTile = page.locator('.module-tile[data-module="Compiler"]');
     assert.equal(await compilerTile.count(), 1);
     assert.equal(await compilerTile.getAttribute("data-owner"), "Worm");
-    await compilerTile.getByRole("button", { name: "Info: Compiler" }).click();
+    const compilerInfo = compilerTile.getByRole("button", { name: "Info: Compiler" });
+    await compilerInfo.click();
     const info = page.locator(":popover-open");
     await info.getByText(/repair a damaged module/).waitFor();
     await info.getByText("Worm · Thief", { exact: true }).waitFor();
+    const beforeUpdate = await compilerInfo.boundingBox();
+    play(2, "end");
+    const nextRevision = call("view", 1).revision;
+    await page.locator(`.match-shell[data-revision="${nextRevision}"]`).waitFor();
+    await info.getByText("Worm · Thief", { exact: true }).waitFor();
+    assert.deepEqual(await compilerInfo.boundingBox(), beforeUpdate);
     await page.keyboard.press("Escape");
+    assert(await compilerInfo.evaluate((element) => element === document.activeElement));
     const starterTiles = page.getByRole("heading", { name: "Worm starting modules" })
       .locator("..")
       .locator('.module-tile[data-owner="Worm"]');

@@ -15,6 +15,7 @@ From any directory inside the repository, use absolute paths to build the core a
 ```sh
 sudo_repo="$(git rev-parse --show-toplevel)"
 npm ci --prefix "$sudo_repo/web/activity"
+npm ci --prefix "$sudo_repo/web/client"
 direnv allow "$sudo_repo" &&
   SUDO_CONAN_PROFILE=wasm direnv exec "$sudo_repo" emcmake cmake \
     -S "$sudo_repo/web" -B "$sudo_repo/web/build" -G Ninja -DCMAKE_BUILD_TYPE=Release &&
@@ -25,6 +26,7 @@ Direnv sources the WASM Conan script for these commands and sets `EMSDK_PYTHON` 
 
 ```sh
 npm ci --prefix web/activity
+npm ci --prefix web/client
 emcmake cmake -S web -B web/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build web/build
 ```

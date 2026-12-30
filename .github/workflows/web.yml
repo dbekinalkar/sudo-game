@@ -28,6 +28,7 @@ jobs:
           version: 3.1.73
           no-cache: true
       - run: npm ci --prefix web/activity
+      - run: npm ci --prefix web/client
       - run: emcmake cmake -S web -B web/build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build web/build --parallel 2
       - run: npm install --no-save --no-package-lock playwright-core@1.57.0 wrangler@4.177.0

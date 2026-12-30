@@ -24,46 +24,42 @@ function regionPosition(layout, id, boundary) {
     : [50, 50];
 }
 
+const matchTerms = new RegExp(factionPattern.source + "|\\b(?:Init|Run|Sync)\\b", "gi");
+
+export function matchTextParts(text, players) {
+  const parts = [];
+  let offset = 0;
+  for (const match of text.matchAll(matchTerms)) {
+    const value = match[0];
+    const word = value.toLowerCase().replace(/\s+/g, " ");
+    if (["Init", "Run", "Sync"].includes(value)) {
+      parts.push(text.slice(offset, match.index),
+        { tag: "strong", className: "phase-keyword phase-" + word, value });
+    } else {
+      const seatFaction = players[Number(word.at(-1)) - 1]?.faction;
+      const faction = factionForTerm.get(word) ?? (seatFaction ? factionTone(seatFaction) : null);
+      if (!faction || faction === "unassigned") continue;
+      parts.push(text.slice(offset, match.index),
+        { tag: "span", className: "faction-text faction-" + faction, value });
+    }
+    offset = match.index + value.length;
+  }
+  return [...parts, text.slice(offset)];
+}
+
 export function decorateMatchText(root, players) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const terms = new RegExp(
-    factionPattern.source + "|\\b(?:Init|Run|Sync)\\b",
-    "gi",
-  );
   const entries = [];
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    if (node.parentElement.closest("option, .faction-text, .phase-keyword"))
+    if (node.parentElement.closest("option, .faction-text, .phase-keyword, [data-react-module-market]"))
       continue;
-    const matches = [...node.data.matchAll(terms)];
-    if (matches.length) entries.push([node, matches]);
+    const parts = matchTextParts(node.data, players);
+    if (parts.length > 1) entries.push([node, parts]);
   }
-  for (const [node, matches] of entries) {
-    const parts = [];
-    let offset = 0;
-    for (const match of matches) {
-      const word = match[0].toLowerCase().replace(/\s+/g, " ");
-      if (["Init", "Run", "Sync"].includes(match[0])) {
-        parts.push(
-          node.data.slice(offset, match.index),
-          h("strong", { class: "phase-keyword phase-" + word }, match[0]),
-        );
-        offset = match.index + match[0].length;
-        continue;
-      }
-      const seatFaction = players[Number(word.at(-1)) - 1]?.faction;
-      const faction =
-        factionForTerm.get(word) ??
-        (seatFaction ? factionTone(seatFaction) : null);
-      if (!faction || faction === "unassigned") continue;
-      parts.push(
-        node.data.slice(offset, match.index),
-        h("span", { class: "faction-text faction-" + faction }, match[0]),
-      );
-      offset = match.index + match[0].length;
-    }
-    if (parts.length) node.replaceWith(...parts, node.data.slice(offset));
-  }
+  for (const [node, parts] of entries)
+    node.replaceWith(...parts.map((part) => typeof part === "string"
+      ? part : h(part.tag, { class: part.className }, part.value)));
 }
 
 function draw(canvas, view, layout) {

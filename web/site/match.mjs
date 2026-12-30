@@ -1,3 +1,4 @@
+import { mountModuleMarket } from "./react/module-market.mjs";
 import {
   profileInfo,
   subroutineMarket,
@@ -26,7 +27,7 @@ import {
   spaceXOperationLabel,
 } from "./descriptions.mjs";
 import { soundMixer } from "./cues.mjs";
-import { currentStep, info, operatorCards, turnSheet } from "./turn.mjs";
+import { currentStep, info, operatorCards, toggleInfo, turnSheet } from "./turn.mjs";
 import { button, element as h, field, panel, titleCase } from "./ui.mjs";
 import {
   cardRule,
@@ -36,12 +37,13 @@ import {
   suitClass,
   suitBadge,
 } from "./rules.mjs";
-import { decorateMatchText, mapPanel } from "./board.mjs";
+import { decorateMatchText, mapPanel, matchTextParts } from "./board.mjs";
 import {
   factionClass,
   factionIcon,
+  factionIconImage,
   factionTone,
-  moduleIcon,
+  moduleIconImage,
   serviceIcon,
   suitIcons,
   uiIcon,
@@ -432,73 +434,15 @@ function microsoftTracks(tracks) {
   );
 }
 
-function moduleMarket(view) {
-  if (!view.moduleMarket) return null;
-  const copies = [];
-  const starters = [];
-  for (const { name, available, owners } of view.moduleMarket) {
-    for (let index = 0; index < available; index++)
-      copies.push({ name, location: "Available to compile" });
-    for (const [index, count] of owners.entries()) {
-      for (let copy = 0; copy < count; copy++)
-        copies.push({ name, owner: view.players[index], location: "Compiled" });
-    }
-  }
-  for (const [index, player] of view.players.entries()) {
-    for (const module of view.worms?.[index]?.modules ?? []) {
-      const group = module.starting ? starters : copies;
-      group.push({
-        name: module.name,
-        owner: player,
-        location: module.starting ? "Worm starting module" : "Worm modules",
-        state: module.damaged ? "Damaged" : module.ready ? "Ready" : "Exhausted",
-      });
-    }
-    if (player.faction === "AI Swarm" && view.swarm) {
-      for (const track of ["command", "capacity"])
-        for (const name of view.swarm[track])
-          copies.push({ name, owner: player, location: titleCase(track) + " rack" });
-    }
-    if (player.faction === "Dancing Bears" && view.bears) {
-      for (const module of view.bears.arsenal)
-        copies.push({
-          name: module.name,
-          owner: player,
-          location: "Arsenal",
-          state: module.ready ? "Ready" : "Exhausted",
-        });
-    }
-  }
-  const tiles = (items) =>
-    h("ul", { class: "module-grid" }, items.map(({ name, owner, location, state }) =>
-      h(
-        "li",
-        {
-          class: "module-tile" + (owner ? " " + factionClass(owner) : ""),
-          "data-module": name,
-          "data-owner": owner?.faction,
-        },
-        h("div", { class: "module-tile-face" },
-          moduleIcon(name),
-          info(name, h("div", {},
-            h("p", {}, moduleRules[name]),
-            h("dl", { class: "player-summary" },
-              h("dt", {}, "Owner"), h("dd", {}, owner ? wormName(owner) : "Unclaimed"),
-              h("dt", {}, "Location"), h("dd", {}, location),
-              state ? [h("dt", {}, "State"), h("dd", {}, state)] : null,
-            ),
-          )),
-        ),
-        h("span", { class: "screen-reader" }, name + " · " + (owner?.faction ?? location)),
-        owner ? factionIcon(owner.seat, owner.faction) : null,
-      ),
-    ));
-  return panel(
-    "Modules",
-    copies.length ? tiles(copies) : h("p", { class: "muted" }, "No modules in play."),
-    starters.length ? h("section", {}, h("h3", {}, "Worm starting modules"), tiles(starters)) : null,
-  );
-}
+const moduleAssets = {
+  rules: moduleRules,
+  factionClass,
+  factionImage: factionIconImage,
+  moduleImage: moduleIconImage,
+  ownerName: wormName,
+  textParts: matchTextParts,
+  toggleInfo,
+};
 
 function virusGarden(view, showTarget = false) {
   if (!view.virusGarden) return null;
@@ -658,6 +602,7 @@ export function createMatchScreen(
   root.replaceChildren(live, main, effects);
   let view, selected, rival, sheetSeat, draft, boardObserver, notice;
   let actionsLoaded = false;
+  let moduleMarket;
   const setupDraftKey = () =>
     "sudo:placement:" + location.pathname + ":" + view.seat;
   const setupCommand = (command) =>
@@ -1691,6 +1636,11 @@ export function createMatchScreen(
           : h("p", {}, "Your hand is empty."),
       );
     let content, drawBoard;
+    const keepModuleMarket = tab === "Modules" && Boolean(moduleMarket);
+    if (tab !== "Modules" && moduleMarket) {
+      moduleMarket.unmount();
+      moduleMarket = null;
+    }
     let boardView = view;
     main.classList.toggle("reduce-map-motion", feedback.reduced());
     if (tab === "Board") {
@@ -1837,7 +1787,6 @@ export function createMatchScreen(
           break;
         }
         case "Modules":
-          section = moduleMarket(view);
           break;
         case "Log":
           section = history(view);
@@ -1864,129 +1813,139 @@ export function createMatchScreen(
           );
           break;
       }
-      content = h(
-        "div",
-        { class: "tab-scroll", tabindex: 0, "aria-label": tab },
-        section,
-      );
+      if (!keepModuleMarket) {
+        content = h(
+          "div",
+          { class: "tab-scroll", tabindex: 0, "aria-label": tab,
+            "data-react-module-market": tab === "Modules" ? "" : null },
+          section,
+        );
+        if (tab === "Modules") moduleMarket = mountModuleMarket(content, moduleAssets);
+      }
     }
     main.dataset.revision = view.revision;
     main.dataset.step = view.step ?? "setup";
     const sections = phone.matches ? ["Actions", ...tabs] : tabs;
     const viewer = view.players[view.seat - 1];
-    main.replaceChildren(
-      h(
-        "header",
-        { class: "match-nav" },
-        h(
-          "div",
-          { class: "match-chrome" },
-          h("a", {
-            class: "match-home",
-            href: activityClientId ? activityHref("/my-rooms") : "/",
-            "aria-label": activityClientId ? "My rooms" : "Home",
-          }, h("img", {
-            src: "/assets/icons/ui/sudo.svg",
-            alt: "",
-            width: 32,
-            height: 32,
-          })),
-          phone.matches
-            ? button([uiIcon("menu"), tab === "Faction" ? "Turn sheet" : tab], () => {
-                phoneMenu = !phoneMenu;
-                render();
-                if (phoneMenu) focus(`[data-tab="${tab}"]`);
-              }, {
-                id: "phone-menu",
-                "aria-label": "Match menu · " + tab,
-                "aria-expanded": String(phoneMenu),
-              })
-            : null,
-          phone.matches ? h("span", {
-            class: "match-viewer " + factionClass(viewer),
-            "aria-label": viewer.faction === "Unassigned" ? "Seat " + viewer.seat : viewer.faction,
-            role: "img",
-          }, factionIcon(viewer.seat, viewer.faction)) : null,
-          scores(view),
-          preferences(),
-        ),
-        phone.matches && tab !== "Actions" ? turnProgress(view) : null,
-        h(
-          "nav",
-          {
-            class: "match-tabs",
-            role: "tablist",
-            "aria-label": "Match sections",
-            hidden: phone.matches && !phoneMenu,
-            onkeydown: (event) => {
-              if (event.key === "Escape" && phone.matches) {
-                selectTab(tab);
-                return;
-              }
-              if (
-                !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
-              )
-                return;
-              const index = sections.indexOf(event.target.dataset.tab ?? tab);
-              const next =
-                event.key === "Home"
-                  ? 0
-                  : event.key === "End"
-                    ? sections.length - 1
-                    : (index +
-                        (event.key === "ArrowRight" ? 1 : -1) +
-                        sections.length) %
-                      sections.length;
-              event.preventDefault();
-              if (phone.matches) focus(`[data-tab="${sections[next]}"]`);
-              else selectTab(sections[next]);
-            },
-          },
-          sections.map((name) =>
-            button(
-              name === "Faction" ? "Turn sheet" : name,
-              () => selectTab(name),
-              {
-                id: `match-tab-${name}`,
-                role: "tab",
-                "data-tab": name,
-                "aria-selected": String(tab === name),
-                "aria-controls": "match-panel",
-                tabindex: tab === name ? 0 : -1,
-              },
-            ),
-          ),
-        ),
-      ),
+    const header = h(
+      "header",
+      { class: "match-nav" },
       h(
         "div",
+        { class: "match-chrome" },
+        h("a", {
+          class: "match-home",
+          href: activityClientId ? activityHref("/my-rooms") : "/",
+          "aria-label": activityClientId ? "My rooms" : "Home",
+        }, h("img", {
+          src: "/assets/icons/ui/sudo.svg",
+          alt: "",
+          width: 32,
+          height: 32,
+        })),
+        phone.matches
+          ? button([uiIcon("menu"), tab === "Faction" ? "Turn sheet" : tab], () => {
+              phoneMenu = !phoneMenu;
+              render();
+              if (phoneMenu) focus(`[data-tab="${tab}"]`);
+            }, {
+              id: "phone-menu",
+              "aria-label": "Match menu · " + tab,
+              "aria-expanded": String(phoneMenu),
+            })
+          : null,
+        phone.matches ? h("span", {
+          class: "match-viewer " + factionClass(viewer),
+          "aria-label": viewer.faction === "Unassigned" ? "Seat " + viewer.seat : viewer.faction,
+          role: "img",
+        }, factionIcon(viewer.seat, viewer.faction)) : null,
+        scores(view),
+        preferences(),
+      ),
+      phone.matches && tab !== "Actions" ? turnProgress(view) : null,
+      h(
+        "nav",
         {
-          id: "match-panel",
-          role: "tabpanel",
-          "aria-labelledby": `match-tab-${tab}`,
+          class: "match-tabs",
+          role: "tablist",
+          "aria-label": "Match sections",
+          hidden: phone.matches && !phoneMenu,
+          onkeydown: (event) => {
+            if (event.key === "Escape" && phone.matches) {
+              selectTab(tab);
+              return;
+            }
+            if (
+              !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
+            )
+              return;
+            const index = sections.indexOf(event.target.dataset.tab ?? tab);
+            const next =
+              event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? sections.length - 1
+                  : (index +
+                      (event.key === "ArrowRight" ? 1 : -1) +
+                      sections.length) %
+                    sections.length;
+            event.preventDefault();
+            if (phone.matches) focus(`[data-tab="${sections[next]}"]`);
+            else selectTab(sections[next]);
+          },
         },
-        h(
-          "div",
-          { class: "board-workspace", "data-section": tab },
-          tab === "Actions" ? null : content,
-          phone.matches && tab !== "Actions" ? null : h(
-            "aside",
-            { class: "map-dock", "aria-label": "Match actions" },
-            turnProgress(view),
-            h(
-              "div",
-              {
-                class: "action-scroll",
-                "data-action-key": actionKey,
-                tabindex: 0,
-                "aria-label": "Available actions",
-              },
-              view.winner ? outcome(view) : decisions(),
-            ),
+        sections.map((name) =>
+          button(
+            name === "Faction" ? "Turn sheet" : name,
+            () => selectTab(name),
+            {
+              id: `match-tab-${name}`,
+              role: "tab",
+              "data-tab": name,
+              "aria-selected": String(tab === name),
+              "aria-controls": "match-panel",
+              tabindex: tab === name ? 0 : -1,
+            },
           ),
         ),
       ),
     );
+    const nextPanel = h(
+      "div",
+      {
+        id: "match-panel",
+        role: "tabpanel",
+        "aria-labelledby": `match-tab-${tab}`,
+      },
+      h(
+        "div",
+        { class: "board-workspace", "data-section": tab },
+        tab === "Actions" ? null : content,
+        phone.matches && tab !== "Actions" ? null : h(
+          "aside",
+          { class: "map-dock", "aria-label": "Match actions" },
+          turnProgress(view),
+          h(
+            "div",
+            {
+              class: "action-scroll",
+              "data-action-key": actionKey,
+              tabindex: 0,
+              "aria-label": "Available actions",
+            },
+            view.winner ? outcome(view) : decisions(),
+          ),
+        ),
+      ),
+    );
+    if (keepModuleMarket) {
+      // Keep the React pane connected while the legacy match shell refreshes.
+      main.firstElementChild.replaceWith(header);
+      actionScroll?.closest(".map-dock")?.remove();
+      const dock = nextPanel.querySelector(".map-dock");
+      if (dock) workspace.append(dock);
+    } else main.replaceChildren(header, nextPanel);
+    if (tab === "Modules") moduleMarket.render(view);
     drawBoard?.();
     // Match renders replace controls. Keep every ring on the same timeline,
     // including an unchanged control that was just recreated or revealed.
@@ -2021,7 +1980,7 @@ export function createMatchScreen(
         actionTop;
     if (matchNotice.contains(activeControl))
       activeControl.focus({ preventScroll: true });
-    else if (restore) focus(restore);
+    else if (restore && activeControl !== document.activeElement) focus(restore);
     if (tab === "Board" && result) highlightResult(main, result);
     if (animateNext && !feedback.reduced()) {
       animateResult(main, effects, result, scoreChanges, changedPhase);

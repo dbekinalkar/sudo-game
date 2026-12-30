@@ -2,5 +2,6 @@
 /dist/
 /.wrangler/
 /node_modules/
+/client/node_modules/
 .dev.vars*
 .env*

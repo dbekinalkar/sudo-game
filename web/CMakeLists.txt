@@ -80,6 +80,21 @@ set_target_properties(sudo_web_core PROPERTIES
 )
 
 find_program(NPM_EXECUTABLE npm REQUIRED)
+set(client_source "${CMAKE_CURRENT_SOURCE_DIR}/client")
+set(module_market "${site_dir}/react/module-market.mjs")
+add_custom_command(
+  OUTPUT "${module_market}"
+  COMMAND "${NPM_EXECUTABLE}" --prefix "${client_source}" run build
+    -- --outDir "${CMAKE_CURRENT_BINARY_DIR}/react"
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${site_dir}/react"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    "${CMAKE_CURRENT_BINARY_DIR}/react/module-market.mjs" "${module_market}"
+  DEPENDS client/module-market.tsx client/vite.config.mjs client/tsconfig.json
+    client/package.json client/package-lock.json
+  VERBATIM
+)
+add_custom_target(sudo_react_client ALL DEPENDS "${module_market}")
+
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   activity/package-lock.json activity/sdk.mjs)
 file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/activity/package-lock.json" activity_lock_hash)

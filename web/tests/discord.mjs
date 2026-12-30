@@ -813,6 +813,20 @@ try {
   );
   await guestHome.close();
   assert.deepEqual(await view(recovery), privateView);
+  const profileLobby = (await api(recovery, "/api/v1/rooms", {})).headers().location;
+  const profileViewer = await unrelated.newPage();
+  await profileViewer.goto(origin + profileLobby);
+  await profileViewer.getByText(/campus\.admin/).waitFor();
+  const profileLobbyApi = "/api/v1" + profileLobby + "/lobby";
+  const beforeRefresh = await (await api(unrelated, profileLobbyApi)).json();
+  usernames.set(accountId, "campus.ops");
+  await finish(recovery, await begin(recovery, "refresh", profileLobby), accountId, "profile-updated", profileLobby);
+  const afterRefresh = await (await api(unrelated, profileLobbyApi)).json();
+  assert.equal(afterRefresh.revision, beforeRefresh.revision);
+  await profileViewer.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await profileViewer.getByText(/campus\.ops/).waitFor();
+  await profileViewer.close();
+  usernames.set(accountId, "campus.admin");
   const otherTab = await recovery.newPage();
   const subscriptionOpened = otherTab.waitForEvent("websocket", {
     predicate: (socket) => socket.url().endsWith("/events"),

@@ -314,6 +314,23 @@ try {
     await page.locator('.match-shell[data-revision="0"]').waitFor();
     const thirdSeat = await guest.request.get(origin + threeSeats + "/view");
     assert.equal((await thirdSeat.json()).seat, 3);
+    const beforeRestore = frames.filter((f) => f.type === "ready").length;
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new PageTransitionEvent("pagehide", { persisted: true }),
+      );
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      );
+    });
+    await waitFor(
+      () => frames.filter((f) => f.type === "ready").length > beforeRestore,
+      "A restored page did not reopen its subscription",
+    );
+    assert.equal(
+      await page.locator(".match-shell").getAttribute("data-revision"),
+      "0",
+    );
     console.log(
       "Room events passed origin checks, lobby upgrade, seat privacy, idle reads, deduplication, fallback, and reconnect.",
     );

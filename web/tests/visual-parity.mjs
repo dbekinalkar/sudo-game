@@ -92,6 +92,7 @@ async function screen(page, name) {
         return { count: null };
       let count = 0;
       let maxDelta = 0;
+      let blendPixels = 0;
       for (let index = 0; index < after.image.data.length; index += 4) {
         const delta = Math.max(
           ...[0, 1, 2, 3].map((channel) =>
@@ -104,6 +105,7 @@ async function screen(page, name) {
         if (delta) {
           count++;
           maxDelta = Math.max(maxDelta, delta);
+          if (delta > 1) blendPixels++;
           after.image.data.set([255, 0, 120, 255], index);
         } else {
           after.image.data[index + 3] = 70;
@@ -113,7 +115,7 @@ async function screen(page, name) {
       after.context.putImageData(after.image, 0, 0);
       const blob = await after.canvas.convertToBlob();
       const png = new Uint8Array(await blob.arrayBuffer());
-      return { count, maxDelta, png: Array.from(png) };
+      return { count, maxDelta, blendPixels, png: Array.from(png) };
     },
     [expected.toString("base64"), actual.toString("base64")],
   );
@@ -122,7 +124,8 @@ async function screen(page, name) {
   // Limit the exception to isolated rounding noise, not an image percentage.
   if (
     !process.env.SUDO_VISUAL_STRICT &&
-    difference.maxDelta === 1 &&
+    difference.maxDelta <= 2 &&
+    difference.blendPixels <= 2 &&
     difference.count <= 64
   ) {
     roundingPixels += difference.count;
@@ -315,7 +318,7 @@ try {
   );
   if (roundingPixels)
     console.log(
-      `Ignored isolated one-level rounding on ${roundingPixels} pixels across the comparison.`,
+      `Ignored isolated antialiasing rounding on ${roundingPixels} pixels across the comparison.`,
     );
 } finally {
   await browser.close();

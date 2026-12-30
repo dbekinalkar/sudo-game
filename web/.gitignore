@@ -3,5 +3,6 @@
 /.wrangler/
 /node_modules/
 /client/node_modules/
+/client/.storybook/storybook.lock
 .dev.vars*
 .env*

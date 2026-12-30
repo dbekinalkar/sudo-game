@@ -6,9 +6,9 @@ export default defineConfig({
     target: "es2022",
     copyPublicDir: false,
     lib: {
-      entry: "module-market.tsx",
+      entry: "match-pane.tsx",
       formats: ["es"],
-      fileName: () => "module-market.mjs",
+      fileName: () => "match-pane.mjs",
     },
     // Bundle the runtime with this entry while the surrounding client uses
     // native browser modules.

@@ -69,9 +69,9 @@ const serviceFiles = new Map([
   ["Labeling Center", "buildings/labeling-center.svg"],
 ]);
 
-export function serviceIcon(name) {
-  return gameIcon(iconImage(serviceFiles.get(name) ?? defaultIcon));
-}
+export const serviceIconImage = (name) => iconImage(serviceFiles.get(name) ?? defaultIcon);
+
+export const serviceIcon = (name) => gameIcon(serviceIconImage(name));
 
 export const factionTone = (faction) =>
   faction.toLowerCase().replace(/[^a-z0-9]+/g, "-");

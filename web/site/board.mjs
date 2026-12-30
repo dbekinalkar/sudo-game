@@ -52,7 +52,7 @@ export function decorateMatchText(root, players) {
   const entries = [];
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    if (node.parentElement.closest("option, .faction-text, .phase-keyword, [data-react-module-market]"))
+    if (node.parentElement.closest("option, .faction-text, .phase-keyword, [data-react-pane]"))
       continue;
     const parts = matchTextParts(node.data, players);
     if (parts.length > 1) entries.push([node, parts]);

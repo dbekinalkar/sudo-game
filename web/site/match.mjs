@@ -1,9 +1,8 @@
-import { mountModuleMarket } from "./react/module-market.mjs";
+import { mountMatchPane } from "./react/match-pane.mjs";
+import { matchAssets } from "./match-assets.mjs";
 import {
   profileInfo,
-  subroutineMarket,
   wormName,
-  wormPanel,
 } from "./worms.mjs";
 import { actionNames } from "./action-names.mjs";
 import { activityClientId } from "./api.mjs";
@@ -16,35 +15,29 @@ import {
   abendNotice,
   resultCue,
 } from "./results.mjs";
-import { expansionPanel, expansionTurnSheet } from "./expansions.mjs";
 import {
   actionDescription,
   actionLabel as label,
   actionOptionDescription,
   continueLabel,
   termDescription,
-  moduleRules,
   spaceXOperationLabel,
 } from "./descriptions.mjs";
 import { soundMixer } from "./cues.mjs";
-import { currentStep, info, operatorCards, toggleInfo, turnSheet } from "./turn.mjs";
-import { button, element as h, field, panel, titleCase } from "./ui.mjs";
+import { currentStep, info, operatorCards } from "./turn.mjs";
+import { button, element as h, field, panel } from "./ui.mjs";
 import {
   cardRule,
   cardTile,
-  factionGuide,
   rules,
   suitClass,
   suitBadge,
 } from "./rules.mjs";
-import { decorateMatchText, mapPanel, matchTextParts } from "./board.mjs";
+import { decorateMatchText, mapPanel } from "./board.mjs";
 import {
   factionClass,
   factionIcon,
-  factionIconImage,
   factionTone,
-  moduleIconImage,
-  serviceIcon,
   suitIcons,
   uiIcon,
 } from "./assets/icons.mjs";
@@ -314,259 +307,7 @@ function scores(view) {
   );
 }
 
-function queuePanel(view) {
-  const queue = view.ibm;
-  if (!queue) return null;
-  const columns = ["Recruit", "Move", "Battle", "Build"];
-  const active = view.players[view.active - 1].faction === "IBM";
-  const pending = active && view.response && queue.lastColumn;
-  return panel(
-    "IBM job queue",
-    pending
-      ? null
-      : h(
-          "p",
-          { class: "muted" },
-          queue.running
-            ? queue.next
-              ? "Next column · " + titleCase(queue.next)
-              : "Queue complete"
-            : "Jobs execute in column order during Run.",
-        ),
-    h(
-      "div",
-      { class: "queue-columns" },
-      columns.map((column) =>
-        h(
-          "section",
-          {
-            class: `job-column${active && queue.next?.toLowerCase() === column.toLowerCase() ? " next-job" : ""}`,
-          },
-          h("h3", {}, column),
-          h(
-            "ol",
-            {},
-            queue.jobs
-              .filter(
-                (job) => job.column.toLowerCase() === column.toLowerCase(),
-              )
-              .map((job) => {
-                const resolving =
-                  pending &&
-                  queue.lastColumn.toLowerCase() === column.toLowerCase() &&
-                  queue.lastIndex === job.index;
-                return h(
-                  "li",
-                  {
-                    class:
-                      suitClass(job.suit) + (resolving ? " resolving-job" : ""),
-                  },
-                  h("span", { class: "job-number" }, job.index),
-                  h(
-                    "span",
-                    {
-                      class: "job-suit",
-                      "aria-label": job.suit,
-                      role: "img",
-                      title: job.suit,
-                    },
-                    suitIcons[job.suit] ?? "◇",
-                  ),
-                  h(
-                    "span",
-                    { class: "job-status" },
-                    resolving
-                      ? "Resolving"
-                      : job.done
-                        ? [
-                            h("span", { "aria-hidden": "true" }, "✓"),
-                            h("span", { class: "screen-reader" }, "Complete"),
-                          ]
-                        : "Queued",
-                  ),
-                );
-              }),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-function microsoftTracks(tracks) {
-  if (!tracks) return null;
-  return panel(
-    "Microsoft service tracks",
-    h(
-      "p",
-      { class: "muted" },
-      "Filled slots show services on the board. VP is awarded when placed. Draw bonuses repeat in Sync.",
-    ),
-    h(
-      "div",
-      { class: "service-tracks" },
-      Object.entries(microsoftServices).map(([key, name]) =>
-        h(
-          "div",
-          { class: "service-track" },
-          h("h3", {}, serviceIcon(name), " " + name),
-          h(
-            "ol",
-            {},
-            tracks[key].map(({ placed, points, draws }, index) =>
-              h(
-                "li",
-                { class: placed ? "service-placed" : null },
-                h(
-                  "span",
-                  { class: "screen-reader" },
-                  `Slot ${index + 1} · ${placed ? "Placed" : "Available"}`,
-                ),
-                placed ? h("span", { "aria-hidden": "true" }, "✓") : null,
-                h("span", {}, `+${points} VP`),
-                draws ? h("span", {}, "+1 draw") : null,
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-const moduleAssets = {
-  rules: moduleRules,
-  factionClass,
-  factionImage: factionIconImage,
-  moduleImage: moduleIconImage,
-  ownerName: wormName,
-  textParts: matchTextParts,
-  toggleInfo,
-};
-
-function virusGarden(view, showTarget = false) {
-  if (!view.virusGarden) return null;
-  const { hosts, points, targetSuit, exposed, matchingClearings } = view.virusGarden;
-  return panel("Virus garden",
-    showTarget ? h(
-      "dl",
-      { class: "player-summary virus-target" },
-      h("dt", {}, "Target suit"),
-      h("dd", {}, suitBadge(targetSuit)),
-      h("dt", {}, "Status"),
-      h("dd", {}, exposed ? "Exposed" : "Target"),
-      h("dt", {}, "Matching clearings"),
-      h("dd", {}, matchingClearings?.join(", ") || "None"),
-    ) : null,
-    h("div", { class: "service-tracks" },
-      ["Compute", "Storage", "Network"].map((suit, index) =>
-        h("div", { class: "service-track" },
-          h("h3", {}, suitBadge(suit)),
-          h("ol", {}, points.map((value, position) =>
-            h("li", { class: position < hosts[index] ? "service-placed" : null },
-              h("span", { class: "screen-reader" }, position < hosts[index] ? "Host on map" : "In supply"),
-              h("span", {}, value + " VP"),
-            ),
-          )),
-        ),
-      ),
-    ),
-  );
-}
-
-function factionTabs(view, group, seat, choose, content) {
-  const id = `faction-${group}`;
-  const label = group === "players" ? "Public information by faction" : "Turn sheets by faction";
-  return h("div", { class: "faction-browser" },
-    h("div", {
-      class: "faction-tabs",
-      role: "tablist",
-      "aria-label": label,
-      onkeydown: (event) => {
-        const last = view.players.length;
-        const next = {
-          ArrowLeft: seat === 1 ? last : seat - 1,
-          ArrowRight: seat === last ? 1 : seat + 1,
-          Home: 1,
-          End: last,
-        }[event.key];
-        if (!next) return;
-        event.preventDefault();
-        choose(next);
-      },
-    }, view.players.map((player) =>
-      button(
-        [factionIcon(player.seat, player.faction), playerName(view, player.seat)],
-        () => choose(player.seat),
-        {
-          id: `${id}-${player.seat}`,
-          class: factionClass(player),
-          role: "tab",
-          "data-rival": group === "players" ? player.seat : null,
-          "aria-controls": `${id}-panel`,
-          "aria-selected": String(seat === player.seat),
-          tabindex: seat === player.seat ? 0 : -1,
-        },
-      ),
-    )),
-    h("div", {
-      id: `${id}-panel`,
-      class: "faction-subpanel",
-      role: "tabpanel",
-      "aria-labelledby": `${id}-${seat}`,
-      tabindex: 0,
-    }, content),
-  );
-}
-
-function opponent(view, rival) {
-  const player = view.players[rival - 1];
-  return [
-    panel(
-      h("span", { class: factionClass(player) + " faction-detail-row" },
-        factionIcon(player.seat, player.faction),
-        wormName(player),
-        player.profile ? profileInfo(player.profile) : null,
-        " · Public information",
-      ),
-      h(
-        "dl",
-        { class: "player-summary" },
-        [
-          ["Score", player.scoreRemoved ? "Marker removed" : player.score + " VP"],
-          ["Cards in hand", player.handCount],
-          ["Licenses in reserve", player.reserve],
-          ["Processes in reserve", player.processReserve],
-          ["Source cards", player.repoCount],
-          ["Maintainers", player.maintainers],
-          ["Samples", player.samples],
-        ]
-          .filter(([, value]) => value != null)
-          .flatMap(([label, value]) => [h("dt", {}, label), h("dd", {}, value)]),
-      ),
-      player.effects.length
-        ? h(
-            "details",
-            { class: "public-effects" },
-            h("summary", {}, `Public effects · ${player.effects.length}`),
-            h(
-              "div",
-              { class: "card-grid" },
-              player.effects.map((card) => cardTile(card)),
-            ),
-          )
-        : null,
-    ),
-    expansionPanel(view, player),
-    wormPanel(view, player, undefined, false),
-    view.worms?.[player.seat - 1] ? subroutineMarket(view) : null,
-    player.faction === "IBM" ? queuePanel(view) : null,
-    player.faction === "Virus" ? virusGarden(view, true) : null,
-    player.faction === "Microsoft"
-      ? microsoftTracks(view.microsoftTracks)
-      : null,
-  ].filter(Boolean);
-}
+const reactTabs = new Set(["Modules", "Players", "Faction"]);
 
 function outcome(view) {
   const victor = view.players[view.winner - 1];
@@ -602,7 +343,7 @@ export function createMatchScreen(
   root.replaceChildren(live, main, effects);
   let view, selected, rival, sheetSeat, draft, boardObserver, notice;
   let actionsLoaded = false;
-  let moduleMarket;
+  let matchPane;
   const setupDraftKey = () =>
     "sudo:placement:" + location.pathname + ":" + view.seat;
   const setupCommand = (command) =>
@@ -1636,10 +1377,11 @@ export function createMatchScreen(
           : h("p", {}, "Your hand is empty."),
       );
     let content, drawBoard;
-    const keepModuleMarket = tab === "Modules" && Boolean(moduleMarket);
-    if (tab !== "Modules" && moduleMarket) {
-      moduleMarket.unmount();
-      moduleMarket = null;
+    const reactPane = reactTabs.has(tab);
+    const keepReactPane = reactPane && workspace?.dataset.section === tab;
+    if (!keepReactPane && matchPane) {
+      matchPane.unmount();
+      matchPane = null;
     }
     let boardView = view;
     main.classList.toggle("reduce-map-motion", feedback.reduced());
@@ -1755,39 +1497,6 @@ export function createMatchScreen(
         case "Hand":
           section = hand();
           break;
-        case "Players":
-          section = factionTabs(view, "players", rival, (seat) => {
-            rival = seat;
-            render();
-            focus(`#faction-players-${seat}`);
-          }, opponent(view, rival));
-          break;
-        case "Faction": {
-          const seat = sheetSeat ?? view.seat;
-          const player = view.players[seat - 1];
-          const own = seat === view.seat;
-          section = factionTabs(view, "sheet", seat, (next) => {
-            sheetSeat = next;
-            render();
-            focus(`#faction-sheet-${next}`);
-          }, [
-            expansionTurnSheet(view, player) ?? turnSheet(view, player) ??
-              panel("Turn sheet", h("p", {}, "Available once this seat has a faction.")),
-            own ? expansionPanel(view, player, true) : null,
-            own ? wormPanel(view, player, {
-              options: draft?.choices?.options,
-              pending: draft?.loading || sending,
-              choose: chooseOption,
-            }) : null,
-            factionGuide(player.faction),
-            own && player.faction === "Virus" ? virusGarden(view) : null,
-            own && player.faction === "IBM" ? queuePanel(view) : null,
-            own && diagnostics ? panel("Faction state", h("pre", {}, view.details)) : null,
-          ]);
-          break;
-        }
-        case "Modules":
-          break;
         case "Log":
           section = history(view);
           break;
@@ -1813,14 +1522,14 @@ export function createMatchScreen(
           );
           break;
       }
-      if (!keepModuleMarket) {
+      if (!keepReactPane) {
         content = h(
           "div",
           { class: "tab-scroll", tabindex: 0, "aria-label": tab,
-            "data-react-module-market": tab === "Modules" ? "" : null },
+            "data-react-pane": reactPane ? "" : null },
           section,
         );
-        if (tab === "Modules") moduleMarket = mountModuleMarket(content, moduleAssets);
+        if (reactPane) matchPane = mountMatchPane(content, matchAssets);
       }
     }
     main.dataset.revision = view.revision;
@@ -1938,14 +1647,36 @@ export function createMatchScreen(
         ),
       ),
     );
-    if (keepModuleMarket) {
+    if (keepReactPane) {
       // Keep the React pane connected while the legacy match shell refreshes.
       main.firstElementChild.replaceWith(header);
       actionScroll?.closest(".map-dock")?.remove();
       const dock = nextPanel.querySelector(".map-dock");
       if (dock) workspace.append(dock);
     } else main.replaceChildren(header, nextPanel);
-    if (tab === "Modules") moduleMarket.render(view);
+    if (matchPane) {
+      const showFaction = (group, seat) => {
+        if (group === "players") rival = seat;
+        else sheetSeat = seat;
+        render();
+        focus(`#faction-${group}-${seat}`);
+      };
+      matchPane.render(view, tab === "Players" ? {
+        name: tab,
+        seat: rival,
+        choose: (seat) => showFaction("players", seat),
+      } : tab === "Faction" ? {
+        name: tab,
+        seat: sheetSeat ?? view.seat,
+        choose: (seat) => showFaction("sheet", seat),
+        diagnostics,
+        choice: {
+          options: draft?.choices?.options,
+          pending: Boolean(draft?.loading || sending),
+          choose: chooseOption,
+        },
+      } : { name: "Modules" });
+    }
     drawBoard?.();
     // Match renders replace controls. Keep every ring on the same timeline,
     // including an unchanged control that was just recreated or revealed.

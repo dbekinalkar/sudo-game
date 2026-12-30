@@ -1,42 +1,13 @@
-import { useId, useRef } from "react";
-import type { CSSProperties, ReactNode } from "react";
-import { flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
-
-interface Player {
-  seat: number;
-  faction: string;
-  profile?: string;
-}
-
-interface ModuleEntry {
-  name: string;
-  ready: boolean;
-}
-
-interface MatchView {
-  players: Player[];
-  moduleMarket?: { name: string; available: number; owners: number[] }[];
-  worms?: ({
-    modules: (ModuleEntry & { starting: boolean; damaged: boolean })[];
-  } | null)[];
-  swarm?: { command: string[]; capacity: string[] };
-  bears?: { arsenal: ModuleEntry[] };
-}
-
-type TextPart =
-  | string
-  | { tag: "strong" | "span"; className: string; value: string };
-
-interface MarketAssets {
-  rules: Record<string, string>;
-  factionClass: (player: Player) => string;
-  factionImage: (seat: number, faction: string) => string;
-  moduleImage: (name: string) => string;
-  ownerName: (player: Player) => string;
-  textParts: (text: string, players: Player[]) => TextPart[];
-  toggleInfo: (trigger: HTMLButtonElement, popup: HTMLElement) => void;
-}
+import {
+  FactionIcon,
+  GameIcon,
+  Info,
+  ModuleTile,
+  Panel,
+  Text,
+  useMatchUI,
+} from "./components";
+import type { MatchView, Player } from "./view";
 
 interface Tile {
   key: string;
@@ -113,104 +84,35 @@ function marketTiles(view: MatchView) {
   return { copies, starters };
 }
 
-function GameIcon({ image }: { image: string }) {
-  return (
-    <span
-      className="game-icon"
-      aria-hidden="true"
-      style={{ "--icon-image": image } as CSSProperties}
-    />
-  );
-}
-
-function Info({
-  title,
-  toggle,
-  children,
-}: {
-  title: string;
-  toggle: MarketAssets["toggleInfo"];
-  children: ReactNode;
-}) {
-  const id = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const popup = useRef<HTMLElement>(null);
-  return (
-    <span className="term-help">
-      <button
-        ref={trigger}
-        type="button"
-        className="term-help-trigger"
-        aria-label={`Info: ${title}`}
-        data-help={title}
-        popoverTarget={id}
-        onClick={(event) => {
-          event.preventDefault();
-          if (popup.current) toggle(event.currentTarget, popup.current);
-        }}
-      >
-        i
-      </button>
-      <section
-        id={id}
-        ref={popup}
-        className="term-popover"
-        popover="auto"
-        aria-label={title}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.preventDefault();
-          event.currentTarget.hidePopover();
-          trigger.current?.focus({ preventScroll: true });
-        }}
-      >
-        <strong>{title}</strong>
-        {children}
-      </section>
-    </span>
-  );
-}
-
-function ModuleMarket({
-  view,
-  assets,
-}: {
-  view: MatchView;
-  assets: MarketAssets;
-}) {
+export function ModuleMarket({ view }: { view: MatchView }) {
+  const { assets } = useMatchUI();
   if (!view.moduleMarket) return null;
   const { copies, starters } = marketTiles(view);
-  const text = (value: string) =>
-    assets.textParts(value, view.players).map((part, index) => {
-      if (typeof part === "string") return part;
-      const Tag = part.tag;
-      return (
-        <Tag className={part.className} key={index}>
-          {part.value}
-        </Tag>
-      );
-    });
   const tiles = (items: Tile[]) => (
     <ul className="module-grid">
       {items.map(({ key, name, owner, location, state }) => (
-        <li
+        <ModuleTile
           key={key}
-          className={
-            "module-tile" + (owner ? " " + assets.factionClass(owner) : "")
-          }
-          data-module={name}
-          data-owner={owner?.faction}
+          name={name}
+          className={owner && assets.factionClass(owner)}
+          owner={owner?.faction}
         >
           <div className="module-tile-face">
             <GameIcon image={assets.moduleImage(name)} />
-            <Info title={name} toggle={assets.toggleInfo}>
+            <Info title={name}>
               <div>
-                <p>{text(assets.rules[name] ?? "")}</p>
+                <p>
+                  <Text>{assets.rules[name] ?? ""}</Text>
+                </p>
                 <dl className="player-summary">
                   <dt>Owner</dt>
-                  <dd>{text(owner ? assets.ownerName(owner) : "Unclaimed")}</dd>
+                  <dd>
+                    <Text>{owner ? assets.ownerName(owner) : "Unclaimed"}</Text>
+                  </dd>
                   <dt>Location</dt>
-                  <dd>{text(location)}</dd>
+                  <dd>
+                    <Text>{location}</Text>
+                  </dd>
                   {state && (
                     <>
                       <dt>State</dt>
@@ -222,18 +124,15 @@ function ModuleMarket({
             </Info>
           </div>
           <span className="screen-reader">
-            {text(name + " · " + (owner?.faction ?? location))}
+            <Text>{name + " · " + (owner?.faction ?? location)}</Text>
           </span>
-          {owner && (
-            <GameIcon image={assets.factionImage(owner.seat, owner.faction)} />
-          )}
-        </li>
+          {owner && <FactionIcon player={owner} />}
+        </ModuleTile>
       ))}
     </ul>
   );
   return (
-    <section className="panel">
-      <h2>Modules</h2>
+    <Panel heading="Modules">
       {copies.length ? (
         tiles(copies)
       ) : (
@@ -241,27 +140,12 @@ function ModuleMarket({
       )}
       {starters.length > 0 && (
         <section>
-          <h3>{text("Worm starting modules")}</h3>
+          <h3>
+            <Text>Worm starting modules</Text>
+          </h3>
           {tiles(starters)}
         </section>
       )}
-    </section>
+    </Panel>
   );
-}
-
-export function mountModuleMarket(
-  container: HTMLElement,
-  assets: MarketAssets,
-) {
-  const root = createRoot(container);
-  return {
-    render(view: MatchView) {
-      flushSync(() =>
-        root.render(<ModuleMarket view={view} assets={assets} />),
-      );
-    },
-    unmount() {
-      root.unmount();
-    },
-  };
 }

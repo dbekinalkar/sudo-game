@@ -1,11 +1,11 @@
-import { rules, factionNotes } from "./descriptions.mjs";
+import { rules } from "./descriptions.mjs";
 export { rules } from "./descriptions.mjs";
 import { suitClass, suitIcons } from "./assets/icons.mjs";
 export { suitClass, suitIcons } from "./assets/icons.mjs";
 import { catalog } from "./cards.mjs";
-import { element as h, panel } from "./ui.mjs";
+import { element as h } from "./ui.mjs";
 
-const flavor = {
+export const cardFlavor = {
   "Kernel Interrupt": "The scheduler has other plans.",
   Firewall: "Some packets never make it through.",
   "Cron Job": "It runs whether you remember it or not.",
@@ -67,17 +67,7 @@ export function cardTile(card, action) {
       {},
       rule?.effect ?? "See its faction reference for timing and cost.",
     ),
-    flavor[card.name] ? h("p", { class: "flavor" }, flavor[card.name]) : null,
+    cardFlavor[card.name] ? h("p", { class: "flavor" }, cardFlavor[card.name]) : null,
     action,
-  );
-}
-
-export function factionGuide(name) {
-  const note = factionNotes[name === "Worm 2" ? "Worm" : name];
-  if (!note) return null;
-  return panel(
-    name,
-    h("p", { class: "flavor" }, note[0]),
-    h("p", {}, note[1]),
   );
 }

@@ -1,5 +1,5 @@
 import { turnPlans, operators } from "./descriptions.mjs";
-import { element as h, panel, titleCase } from "./ui.mjs";
+import { element as h, titleCase } from "./ui.mjs";
 
 const phases = ["Init", "Run", "Sync"];
 let helpId = 0;
@@ -115,92 +115,4 @@ export function currentStep(view) {
   return turnPlans[faction === "Worm 2" ? "Worm" : faction]?.[
     phases.indexOf(view.phase)
   ]?.find(([step]) => step === view.step)?.[1];
-}
-
-export function turnSheet(view, { seat, faction }, suppliedPlan, overview) {
-  const plan = suppliedPlan ?? turnPlans[faction === "Worm 2" ? "Worm" : faction];
-  if (!plan) return null;
-  const current =
-    seat === view.active && !view.winner ? phases.indexOf(view.phase) : -1;
-  const response =
-    view.response &&
-    h(
-      "p",
-      { class: "muted" },
-      [
-        view.response.node && `Clearing ${view.response.node}`,
-        `${view.players[view.response.responder - 1].faction} responds`,
-      ].filter(Boolean).join(" · "),
-    );
-  return panel(
-    faction + " turn sheet",
-    overview ? h("p", {}, overview) : null,
-    h(
-      "div",
-      { class: "turn-sheet" },
-      plan.map((steps, phase) => {
-        const activeIndex =
-          phase === current ? steps.findIndex(([id]) => id && id === view.step) : -1;
-        return h(
-          "section",
-          {
-            class:
-              phase === current ? "sheet-phase active-sheet" : "sheet-phase",
-          },
-          h(
-            "h3",
-            { "aria-current": phase === current && activeIndex < 0 ? "step" : null },
-            phases[phase],
-          ),
-          h(
-            "ol",
-            {},
-            steps.map(([key, title, kind, detail], index) => {
-              const active = index === activeIndex;
-              const passed =
-                phase < current || (phase === current && activeIndex > index);
-              const conditionalSkipped =
-                passed && (view.skippedSteps ?? []).includes(key);
-              return h(
-                "li",
-                {
-                  class: active
-                    ? "sheet-current"
-                    : passed
-                      ? "sheet-past"
-                      : null,
-                  "aria-current": active ? "step" : null,
-                },
-                h(
-                  "div",
-                  { class: "sheet-row" },
-                  h("span", {}, title),
-                  kind || active
-                    ? h(
-                        "small",
-                        {},
-                        active
-                          ? view.response
-                            ? "Waiting · " + view.response.step
-                            : "Current"
-                          : conditionalSkipped
-                            ? "Skipped"
-                            : passed
-                              ? kind === "Required" || kind === "Automatic"
-                                ? "Complete"
-                                : kind + " · Earlier"
-                              : kind,
-                      )
-                    : null,
-                  info(title, detail),
-                ),
-                active ? response : null,
-              );
-            }),
-          ),
-          phase === current && activeIndex < 0 ? response : null,
-        );
-      }),
-    ),
-  );
 }

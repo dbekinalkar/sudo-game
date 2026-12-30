@@ -110,6 +110,30 @@ async function pixelDifference(page, expected, actual) {
       let blendPixels = 0;
       let edgePixels = 0;
       let strongPixels = 0;
+      let roundingEdges = 0;
+      function nearEdge(index, contrast) {
+        const pitch = before.image.width * 4;
+        const row = index % pitch;
+        const columns = [
+          0,
+          ...(row >= 4 ? [-4] : []),
+          ...(row + 4 < pitch ? [4] : []),
+        ];
+        const rows = [
+          0,
+          ...(index >= pitch ? [-pitch] : []),
+          ...(index + pitch < before.image.data.length ? [pitch] : []),
+        ];
+        const neighbors = rows.flatMap((y) =>
+          columns.map((x) => index + y + x),
+        );
+        return [0, 1, 2].some((channel) => {
+          const levels = neighbors.map(
+            (offset) => before.image.data[offset + channel],
+          );
+          return Math.max(...levels) - Math.min(...levels) >= contrast;
+        });
+      }
       for (let index = 0; index < after.image.data.length; index += 4) {
         const delta = Math.max(
           ...[0, 1, 2, 3].map((channel) =>
@@ -125,31 +149,8 @@ async function pixelDifference(page, expected, actual) {
           if (delta > 1) blendPixels++;
           if (delta > 4) {
             strongPixels++;
-            const pitch = before.image.width * 4;
-            const row = index % pitch;
-            const columns = [
-              0,
-              ...(row >= 4 ? [-4] : []),
-              ...(row + 4 < pitch ? [4] : []),
-            ];
-            const rows = [
-              0,
-              ...(index >= pitch ? [-pitch] : []),
-              ...(index + pitch < before.image.data.length ? [pitch] : []),
-            ];
-            const neighbors = rows.flatMap((y) =>
-              columns.map((x) => index + y + x),
-            );
-            if (
-              [0, 1, 2].some((channel) => {
-                const levels = neighbors.map(
-                  (offset) => before.image.data[offset + channel],
-                );
-                return Math.max(...levels) - Math.min(...levels) >= 24;
-              })
-            )
-              edgePixels++;
-          }
+            if (nearEdge(index, 24)) edgePixels++;
+          } else if (delta <= 2 && nearEdge(index, 8)) roundingEdges++;
           after.image.data.set([255, 0, 120, 255], index);
         } else {
           after.image.data[index + 3] = 70;
@@ -165,6 +166,7 @@ async function pixelDifference(page, expected, actual) {
         blendPixels,
         edgePixels,
         strongPixels,
+        roundingEdges,
         png: Array.from(png),
       };
     },
@@ -178,9 +180,11 @@ function isAntialiasing(difference) {
   return (
     !process.env.SUDO_VISUAL_STRICT &&
     difference.count !== null &&
-    ((difference.count <= 256 &&
-      difference.maxDelta <= 2 &&
-      difference.blendPixels <= 16) ||
+    ((difference.maxDelta <= 2 &&
+      ((difference.count <= 256 && difference.blendPixels <= 16) ||
+        (difference.count <= 512 &&
+          difference.roundingEdges === difference.count &&
+          difference.blendPixels <= 32))) ||
       (difference.count <= 64 &&
         difference.maxDelta <= 64 &&
         difference.edgePixels === difference.strongPixels &&

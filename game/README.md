@@ -1,8 +1,6 @@
 # SUDO C++ development
 
-See the [game framework design](../design/game/FRAMEWORK.md) for state ownership, player views, replay, and undo/redo.
 See the [SUDO implementation design](../design/game/SUDO_DESIGN.md) for how the tabletop rules map to software components and delivery milestones.
-Track the current implementation order in the [development TODO](TODO.md).
 
 Use a C++20 compiler, CMake 3.23 or newer, Ninja, and Conan 2 (verified with 2.36). Run the commands below from `game/`. Create a default Conan profile once with `conan profile detect`, or use your existing profile.
 

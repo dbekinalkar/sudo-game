@@ -1,10 +1,8 @@
 # SUDO web
 
-SUDO runs guest matches for two to four players. The browser renders a seat-specific view. A Cloudflare Worker and a SQLite-backed Durable Object run the authoritative C++ rules as WASM and persist accepted actions. [Hosting research and multiplayer design](../design/web/HOSTING.md).
+SUDO runs guest matches for two to four players. The browser renders a seat-specific view. A Cloudflare Worker and a SQLite-backed Durable Object run the authoritative C++ rules as WASM and persist accepted actions.
 
 See the [web interface specification](../design/web/DESIGN.html) for the browser layouts, guest lobby, and multiplayer action flows.
-
-See the [web development TODO](TODO.md) for milestones and the [release runbook](RELEASE.md) for staging, rollback, and capacity checks.
 
 ## Run locally
 
@@ -45,7 +43,7 @@ Refresh or reopen the invite in the same browser profile to resume your seat. Se
 
 When Discord sign-in is enabled, choose **Account → Sign in with Discord**. You can sign in before joining a room, or sign in as a guest to link your existing seats on first use. During a match, find **Account** in **Help**. To recover a seat on another device, open the same invitation and sign in with the same Discord account. [Discord setup and account lifecycle](DISCORD.md)
 
-All six maps support two to four players. Advanced draft is available at each seat count when the eligible faction pool meets the setup rules. The lobby shows placement options and any required roster changes. [Core roadmap](../game/TODO.md)
+All six maps support two to four players. Advanced draft is available at each seat count when the eligible faction pool meets the setup rules. The lobby shows placement options and any required roster changes.
 
 Choose clearings, off-grid regions, and defenders directly on the board or in its keyboard-accessible node list. A yellow border marks legal targets. The action panel explains each step and offers card, quantity, and confirmation controls. During Microsoft’s March, the first move plays on the board before you choose a second move or confirm. The preview is visible only to you and Back or Cancel can undo it before submission.
 
@@ -81,7 +79,7 @@ node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/D
 SUDO_EXPANSION_REPLAY=1 node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
 ```
 
-The four-player audit uses the local Worker and regular browser controls through a win or turn 20. After each accepted action it visits every match tab in all four sessions, compares public player summaries and module ownership, and checks each hand against its seat-scoped view. Run it without roster flags for Microsoft, IBM, GNU, and Virus. Use the three rosters above to cover the remaining factions and the second Worm seat. Set `SUDO_AUDIT_SCREENSHOTS` to a private local directory to capture the first turn of each faction. These images can contain private hands and logs. The [audit ledger](UNSLOP-TODO.md) records findings and retests.
+The four-player audit uses the local Worker and regular browser controls through a win or turn 20. After each accepted action it visits every match tab in all four sessions, compares public player summaries and module ownership, and checks each hand against its seat-scoped view. Run it without roster flags for Microsoft, IBM, GNU, and Virus. Use the three rosters above to cover the remaining factions and the second Worm seat. Set `SUDO_AUDIT_SCREENSHOTS` to a private local directory to capture the first turn of each faction. These images can contain private hands and logs.
 
 The replay check uses seeded WASM fixtures for variant maps, IBM battle reconnect, private keep-three, and victories. Set `SUDO_GUIDED_ONLY=1` to omit victory replays. The expansion replay covers both setup modes at two to four seats, expansion factions, Worm abilities, and shared defense, Constellation, Transit, and Lease fixtures. Set `SUDO_EXPANSION_CASE=interactions` to run only those native interaction fixtures.
 
@@ -94,7 +92,7 @@ SUDO_FACTION_SAMPLES=1 SUDO_GUIDED_ONLY=1 node tests/browser-replay.mjs http://1
 SUDO_TRIAL=all node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
 ```
 
-Set `SUDO_TRIAL` to one fixture name, such as `wormTrim`, for a targeted rerun. See the [playtest ledger](PLAYTEST.md) for the coverage matrix, defect reruns, and audio measurements.
+Set `SUDO_TRIAL` to one fixture name, such as `wormTrim`, for a targeted rerun.
 
 To verify durable storage, run `tests/rooms.mjs` with the Worker URL, `save`, and a temporary path outside the repository. Use `save-expansion` for the expansion roster. Restart Wrangler with the same persistence directory, then run the same command with `restore`. Remove the temporary file after the check because it contains test session cookies.
 

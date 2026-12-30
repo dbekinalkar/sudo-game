@@ -1,6 +1,6 @@
 # SUDO Implementation Design
 
-This plan applies the [game framework](FRAMEWORK.md) to the [SUDO rulebook](README.md). The native prototype implements seeded cards, Campus movement and service slots, battles with Interrupts, Base module compilation, scoring, projected logs, and history in local and two-client CLI modes. The first complete match target is a two-player Standard Setup game on Campus with the Base deck, Microsoft, and IBM. The near-term playable client is a native TUI that shows the board, the current seat’s log, and available commands together. The line-based CLI remains available for scripting and tests. Those factions meet the recommended two-player Reach of 17 and exercise both flexible actions and a fixed job queue. [Standard Setup and Reach](LAW.md#law-95)
+This plan describes how the engine implements the [SUDO rulebook](README.md). The native prototype implements seeded cards, Campus movement and service slots, battles with Interrupts, Base module compilation, scoring, projected logs, and history in local and two-client CLI modes. The first complete match target is a two-player Standard Setup game on Campus with the Base deck, Microsoft, and IBM. The near-term playable client is a native TUI that shows the board, the current seat’s log, and available commands together. The line-based CLI remains available for scripting and tests. Those factions meet the recommended two-player Reach of 17 and exercise both flexible actions and a fixed job queue. [Standard Setup and Reach](LAW.md#law-95)
 
 ## How the rules become software
 
@@ -77,7 +77,7 @@ Each listed subsystem owns its own typed state and action rules. It requests sha
 
 Project fields and events for the authorized viewer after each commit, undo, or redo. Ordinary hands show identities to the owner and counts to others, while AT&T's hand is public. The shared deck order stays with the authority. Face-down Payload locations may be public while their type is visible to Botnet. Scale AI samples expose type while concealing value until the rules reveal it. Model private `Show` and public `Reveal` as distinct operations with distinct audiences. Apply the same visibility rules to decision prompts, target IDs, errors, and event history. [Public and private information](LAW.md#law-15) · [Reveal and Show](LAW.md#law-2559) · [Component faces](COMPONENTS.md#information-shown-on-pieces)
 
-Each frame includes the active procedure, pending choice, visibility state, and RNG position. Use stable ordering for deterministic setup and resolution, and record any player-selected order as a command. Project the current frame after history navigation. Keep full replay data with the authority, especially for a remote browser match. Host policy governs rewinds that would expose previously hidden outcomes. [Framework replay and authority](FRAMEWORK.md#deterministic-setup-and-replay)
+Each frame includes the active procedure, pending choice, visibility state, and RNG position. Use stable ordering for deterministic setup and resolution, and record any player-selected order as a command. Project the current frame after history navigation. Keep full replay data with the authority, especially for a remote browser match. Host policy governs rewinds that would expose previously hidden outcomes.
 
 ## Delivery order and acceptance checks
 

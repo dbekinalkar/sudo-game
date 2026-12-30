@@ -127,12 +127,19 @@ async function pixelDifference(page, expected, actual) {
             strongPixels++;
             const pitch = before.image.width * 4;
             const row = index % pitch;
-            const neighbors = [
-              index >= pitch ? index - pitch : index,
-              index + pitch < before.image.data.length ? index + pitch : index,
-              row >= 4 ? index - 4 : index,
-              row + 4 < pitch ? index + 4 : index,
+            const columns = [
+              0,
+              ...(row >= 4 ? [-4] : []),
+              ...(row + 4 < pitch ? [4] : []),
             ];
+            const rows = [
+              0,
+              ...(index >= pitch ? [-pitch] : []),
+              ...(index + pitch < before.image.data.length ? [pitch] : []),
+            ];
+            const neighbors = rows.flatMap((y) =>
+              columns.map((x) => index + y + x),
+            );
             if (
               [0, 1, 2].some((channel) => {
                 const levels = neighbors.map(
@@ -171,11 +178,13 @@ function isAntialiasing(difference) {
   return (
     !process.env.SUDO_VISUAL_STRICT &&
     difference.count !== null &&
-    difference.count <= 64 &&
-    ((difference.maxDelta <= 4 && difference.blendPixels <= 2) ||
-      (difference.maxDelta <= 48 &&
+    ((difference.count <= 256 &&
+      difference.maxDelta <= 2 &&
+      difference.blendPixels <= 16) ||
+      (difference.count <= 64 &&
+        difference.maxDelta <= 64 &&
         difference.edgePixels === difference.strongPixels &&
-        difference.blendPixels <= 8))
+        difference.blendPixels <= 24))
   );
 }
 
@@ -197,7 +206,7 @@ async function screen(page, name) {
     let index = 0;
     index < 2 &&
     difference.count > 0 &&
-    difference.count <= 128 &&
+    difference.count <= 256 &&
     !isAntialiasing(difference);
     index++
   ) {

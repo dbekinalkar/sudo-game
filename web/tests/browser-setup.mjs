@@ -93,7 +93,7 @@ try {
     .getByText(new RegExp(first))
     .waitFor();
   await microsoft.getByRole("button", { name: "Show node list" }).click();
-  assert(await microsoft.locator(".clearing-list [data-next-option]").count());
+  await microsoft.locator(".clearing-list [data-next-option]").first().waitFor();
   await finish(microsoft);
   await synchronize(2);
 

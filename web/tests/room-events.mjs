@@ -196,8 +196,33 @@ try {
       revision: 99,
     });
     assert.equal(rejected.status(), 409);
+    let oldSnapshotHeld = false;
+    const releaseSnapshot = Promise.withResolvers();
+    await page.route(
+      "**/view",
+      async (route) => {
+        const response = await route.fetch();
+        const snapshot = await response.json();
+        assert.equal(snapshot.revision, 0);
+        oldSnapshotHeld = true;
+        await releaseSnapshot.promise;
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await waitFor(() => oldSnapshotHeld, "Foreground refresh did not start");
     const accepted = await post(actor, room + "/action", action);
     assert.deepEqual(await accepted.json(), { revision: 1 });
+    await waitFor(
+      () =>
+        frames.some(
+          (f) =>
+            f.type === "changed" && f.revision === 1 && f.scope === "match",
+        ),
+      "Notice did not arrive during the old HTTP snapshot",
+    );
+    releaseSnapshot.resolve();
     await page.locator('.match-shell[data-revision="1"]').waitFor();
     const retry = await post(actor, room + "/action", action);
     assert.deepEqual(await retry.json(), { revision: 1 });
@@ -257,6 +282,38 @@ try {
     await page.locator('.match-shell[data-revision="2"]').waitFor();
     assert.equal((await seatView(guest)).seat, 2);
     assert.equal((await seatView(guest)).revision, 2);
+
+    const secondRoom = await post(host, "/api/v1/rooms", {});
+    const secondPath = secondRoom.headers().location;
+    const threeSeats = "/api/v1" + secondPath;
+    assert.equal(secondRoom.status(), 201);
+    assert(
+      (
+        await post(host, threeSeats + "/configure", {
+          players: 3,
+          map: "campus",
+          deck: "base",
+          setup: "standard",
+          factions: ["microsoft", "ibm", "gnu"],
+          landmarks: 0,
+        })
+      ).ok(),
+    );
+    assert((await post(outsider, threeSeats + "/join", { seat: 2 })).ok());
+    await page.goto(origin + secondPath);
+    await page.getByRole("button", { name: "Claim seat 3" }).click();
+    await waitFor(
+      () => frames.some((f) => f.type === "ready" && f.seat === 3),
+      "Third seat did not subscribe",
+    );
+    for (const context of [host, outsider, guest])
+      assert(
+        (await post(context, threeSeats + "/ready", { ready: true })).ok(),
+      );
+    assert((await post(host, threeSeats + "/start", {})).ok());
+    await page.locator('.match-shell[data-revision="0"]').waitFor();
+    const thirdSeat = await guest.request.get(origin + threeSeats + "/view");
+    assert.equal((await thirdSeat.json()).seat, 3);
     console.log(
       "Room events passed origin checks, lobby upgrade, seat privacy, idle reads, deduplication, fallback, and reconnect.",
     );

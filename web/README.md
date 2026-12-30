@@ -41,7 +41,7 @@ For persistent local setup, add `LOCAL_GUEST_HOSTS=true` to the ignored `web/.de
 
 Refresh or reopen the invite in the same browser profile to resume your seat. Seats stay claimed for the life of the room. Tabs in the same profile share a seat and a stale tab must resync before acting. Room membership expires seven days after creation. Keep the host browser's guest session to start an existing lobby.
 
-When Discord sign-in is enabled, choose **Account → Sign in with Discord**. You can sign in before joining a room, or sign in as a guest to link your existing seats on first use. During a match, find **Account** in **Help**. To recover a seat on another device, open the same invitation and sign in with the same Discord account. [Discord setup and account lifecycle](DISCORD.md)
+When Discord sign-in is enabled, choose **Account → Sign in with Discord**. You can sign in before joining a room, or sign in as a guest to link your existing seats on first use. During a match, find **Account** in **Help**. To recover a seat on another device, open the same invitation and sign in with the same Discord account.
 
 All six maps support two to four players. Advanced draft is available at each seat count when the eligible faction pool meets the setup rules. The lobby shows placement options and any required roster changes.
 

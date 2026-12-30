@@ -43,7 +43,14 @@ let exchanges = 0;
 
 async function start(
   port,
-  { discordOnly = false, allowlist = "", localGuestHosts = false, activity = false } = {},
+  {
+    discordOnly = false,
+    allowlist = "",
+    localGuestHosts = false,
+    activity = false,
+    roomSockets = discordOnly,
+    activitySockets = false,
+  } = {},
 ) {
   const wasm = (await readdir(directory)).find((file) =>
     file.endsWith(".wasm"),
@@ -88,6 +95,8 @@ async function start(
         STAGING_DISCORD_ONLY: String(discordOnly),
         STAGING_DISCORD_IDS: allowlist,
         LOCAL_GUEST_HOSTS: String(localGuestHosts),
+        ROOM_WEBSOCKETS: String(roomSockets),
+        ACTIVITY_WEBSOCKETS: String(activitySockets),
       },
       async outboundService(request) {
         const url = new URL(request.url);
@@ -204,9 +213,40 @@ const activityApi = (path, { body, cookie, headers = {} } = {}) =>
 const exchange = (code, instance = activityInstance, headers) =>
   activityApi("/api/v1/auth/discord/activity", { body: { code, instance }, headers });
 
+const upgrade = (path, requestOrigin, credential) => worker.dispatchFetch(
+  origin + path + "/events",
+  { headers: { Upgrade: "websocket", Origin: requestOrigin, Cookie: credential } },
+);
+
+async function subscribeActivity(path, cookie, seat) {
+  // The simulated proxy sends no custom Activity header on upgrade.
+  const response = await upgrade(path, activityOrigin, cookie);
+  assert.equal(response.status, 101);
+  const socket = response.webSocket;
+  const changes = [];
+  const ready = new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("Activity socket did not send ready")), 4000);
+    socket.addEventListener("message", ({ data }) => {
+      const event = JSON.parse(data);
+      if (event.type === "ready") {
+        clearTimeout(timeout);
+        resolve(event);
+      } else changes.push(event);
+    });
+  });
+  socket.accept();
+  const { leaseMs, ...received } = await ready;
+  assert(leaseMs > 0 && leaseMs <= 600000);
+  assert.deepEqual(received, { v: 1, type: "ready", scope: "match", seat });
+  return { socket, changes };
+}
+
 async function checkActivityIframe() {
   const context = await browser.newContext();
   const page = await context.newPage();
+  // Playwright's fake HTTPS proxy forwards HTTP only. A blocked socket should
+  // leave the Activity usable over the existing HTTP transport.
+  await page.routeWebSocket("**/events", (socket) => socket.close({ code: 1012 }));
   let invited = false;
   await context.exposeFunction("nextActivityCode", () => {
     const code = crypto.randomUUID();
@@ -368,6 +408,9 @@ async function checkActivityMatch(port, browserAccount) {
   const views = await Promise.all(seats.map((seat) => callSeat(seat, "view")));
   assert.deepEqual(views.map(({ seat }) => seat), seats);
   assert.equal(new Set(views.flatMap(({ hand }) => hand.map(({ id }) => id))).size, 12);
+  const sockets = await Promise.all(clients.map((client, index) =>
+    subscribeActivity(endpoint, client.cookie, index + 1),
+  ));
   const browserView = await api(browserAccount, `${endpoint}/view`);
   const accountSeat = sessions[hosts[0]] === sessions[0] ? 1 : 2;
   assert.deepEqual(await browserView.json(), views[accountSeat - 1]);
@@ -408,10 +451,20 @@ async function checkActivityMatch(port, browserAccount) {
   }
   assert(actions > 0);
   const before = await call(isolated, `${endpoint}/view`);
+  const noticeDeadline = Date.now() + 4000;
+  while (sockets.some(({ changes }) => changes.length < actions) && Date.now() < noticeDeadline)
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  for (const { socket, changes } of sockets) {
+    assert.deepEqual(changes, Array.from({ length: actions }, (_, index) => ({
+      v: 1, type: "changed", scope: "match", revision: index + 1,
+    })));
+    socket.close();
+  }
   await worker.dispose();
   worker = await start(port, { discordOnly: true, allowlist: activityAllowlist, activity: true });
   await worker.ready;
   assert.deepEqual(await call(isolated, `${endpoint}/view`), before);
+  assert.equal((await upgrade(endpoint, activityOrigin, isolated.cookie)).status, 404);
   assert.equal((await signIn(accountId, raceInstance)).room, id);
   assert.equal((await call(isolated, shared, { instance: raceInstance })).room, id);
   console.log(`Four Activity players reached ${ending} after ${actions} actions. Room and seat survived restart.`);
@@ -745,7 +798,7 @@ try {
   assert.equal(exchanges, previousExchanges);
 
   await worker.dispose();
-  worker = await start(port);
+  worker = await start(port, { roomSockets: true });
   await worker.ready;
   assert.equal((await api(rival, "/api/v1/rooms", {})).status(), 401);
   assert.equal((await api(unrelated, "/api/v1/rooms", {})).status(), 401);
@@ -760,7 +813,23 @@ try {
   );
   await guestHome.close();
   assert.deepEqual(await view(recovery), privateView);
-  assert.equal((await api(recovery, "/api/v1/auth/signout", {})).status(), 204);
+  const otherTab = await recovery.newPage();
+  const subscriptionOpened = otherTab.waitForEvent("websocket", {
+    predicate: (socket) => socket.url().endsWith("/events"),
+  });
+  await otherTab.goto(origin + room);
+  await otherTab.locator(".match-shell").waitFor();
+  const subscriptionClosed = (await subscriptionOpened).waitForEvent("close");
+  const signedInDesk = await recovery.newPage();
+  await signedInDesk.goto(origin);
+  await signedInDesk.locator(".site-tools .account-menu summary").click();
+  const signedOut = signedInDesk.waitForResponse((response) => response.url().endsWith("/signout"));
+  await signedInDesk.getByRole("button", { name: "Sign out", exact: true }).click();
+  assert.equal((await signedOut).status(), 204);
+  await subscriptionClosed;
+  await otherTab.locator(".match-shell").waitFor({ state: "detached" });
+  await otherTab.close();
+  await signedInDesk.close();
   assert.equal((await api(recovery, `${roomApi}/view`)).status(), 403);
   await finish(
     recovery,
@@ -841,10 +910,19 @@ try {
   const activityView = await activityApi(`${roomApi}/view`, { cookie });
   assert.equal(activityView.status, 200);
   assert.deepEqual(await activityView.json(), privateView);
+  assert.equal((await upgrade(roomApi, activityOrigin, cookie)).status, 404);
+  assert.equal((await upgrade(roomApi, origin, cookie)).status, 401);
+  await worker.dispose();
+  worker = await start(port, { discordOnly: true, allowlist: activityAllowlist, activity: true, activitySockets: true });
+  await worker.ready;
+  assert.equal((await upgrade(roomApi, activityOrigin, "")).status, 401);
+  const { socket } = await subscribeActivity(roomApi, cookie, 1);
+  socket.close();
   assert.equal((await exchange("approved")).status, 401);
   assert.equal((await fetch(origin + `${roomApi}/view`, { headers: { Cookie: cookie } })).status, 401);
   assert.equal((await activityApi("/api/v1/auth/signout", { body: {}, cookie })).status, 204);
   assert.equal((await activityApi(`${roomApi}/view`, { cookie })).status, 401);
+  assert.equal((await upgrade(roomApi, activityOrigin, cookie)).status, 401);
   assert.deepEqual(await view(recovery), privateView);
   await checkActivityIframe();
   await checkActivityMatch(port, recovery);

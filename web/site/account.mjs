@@ -3,6 +3,7 @@ import { mountAccountMenu, mountNotifications } from "./react/site-routes.mjs";
 import { requestApi } from "./api.mjs";
 
 const endpoint = "/api/v1/auth";
+const signoutEvent = "sudo:signout";
 const outcomes = new Map([
   ["linked", "Discord linked. Your seat stays yours."],
   ["signed-in", "Signed in with Discord."],
@@ -78,6 +79,14 @@ function createNotifications() {
 }
 
 export function createAccountControls(message, checkSession = true) {
+  const accountChanges = typeof BroadcastChannel === "undefined"
+    ? null
+    : new BroadcastChannel("sudo:account");
+  accountChanges?.addEventListener("message", ({ data }) => {
+    if (data !== signoutEvent) return;
+    window.dispatchEvent(new Event(signoutEvent));
+    location.reload();
+  });
   const destination = () => {
     const page = location.pathname.replace(/\/$/, "");
     return /^\/rooms\/[a-f0-9]{32}$/.test(page) || ["/my-rooms", "/lobbies"].includes(page) ? page : "/";
@@ -113,6 +122,8 @@ export function createAccountControls(message, checkSession = true) {
 
   async function signOut() {
     await request("/signout", {});
+    window.dispatchEvent(new Event(signoutEvent));
+    accountChanges?.postMessage(signoutEvent);
     location.replace(destination());
   }
 

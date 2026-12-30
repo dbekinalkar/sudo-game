@@ -117,20 +117,24 @@ try {
   await test("browser.mjs", worker.url);
   await worker.stop();
 
-  worker = await startWorker("advanced-setup");
+  const subscriptions = ["--var", "ROOM_WEBSOCKETS:true"];
+  worker = await startWorker("advanced-setup", subscriptions);
+  await test("room-events.mjs", worker.url);
   await test("browser-setup.mjs", worker.url);
   await worker.stop();
 
   // Desktop and touch are separate playtests. Give each its own local rate budget.
-  worker = await startWorker("touch");
+  worker = await startWorker("touch", subscriptions);
   await test("browser.mjs", worker.url, [], { SUDO_MOBILE: "1" });
   await worker.stop();
 
   worker = await startWorker("short-lived-rooms", [
+    ...subscriptions,
     "--var",
     "ROOM_TTL_SECONDS:2",
   ]);
   await test("rooms.mjs", worker.url, ["expiry"]);
+  await test("room-events.mjs", worker.url, ["expiry"]);
   await test("rooms.mjs", worker.url, ["rate"]);
 } finally {
   await worker?.stop();

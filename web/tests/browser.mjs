@@ -357,6 +357,9 @@ try {
     mobile ? 390 : 1440,
   );
   await host.context().clearCookies();
+  // Cookie deletion in the automation API emits no browser event. Recheck
+  // access as it would be checked when the player returns to this tab.
+  await host.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await host
     .locator("#status")
     .getByText("Claim a seat to access the match.")

@@ -123,10 +123,11 @@ export async function resolvePlayer(request, env, activity) {
     64,
   );
   const tokenHash = token ? await digest(token) : null;
-  const subject = tokenHash
-    ? await env.ACCOUNTS.getByName("accounts").resolve(tokenHash)
+  const session = tokenHash
+    ? await env.ACCOUNTS.getByName("accounts").session(tokenHash)
     : null;
-  return { guest, tokenHash, subject, player: subject ?? guest };
+  const subject = session?.subject ?? null;
+  return { guest, tokenHash, subject, player: subject ?? guest, expires: session?.expires };
 }
 
 function result(url, outcome, returnTo = "/", token) {

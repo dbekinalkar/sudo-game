@@ -93,7 +93,7 @@ add_custom_command(
     "${CMAKE_CURRENT_BINARY_DIR}/react" "${site_dir}/react"
   DEPENDS client/match-pane.tsx client/components.tsx client/view.ts client/module-market.tsx
     client/factions.tsx client/expansion-panels.tsx client/worm-panel.tsx
-    client/protocol.ts client/room-data.ts client/match-state.ts
+    client/protocol.ts client/room-data.ts client/room-events.ts client/match-state.ts
     client/match-header.tsx client/match-views.tsx client/board.tsx client/action-rail.tsx
     client/site-routes.tsx client/lobby.tsx client/account-ui.tsx
     client/vite.config.mjs client/tsconfig.json

@@ -48,6 +48,8 @@ const apiStarted = new WeakMap();
 const latestViews = new WeakMap();
 const recentRequests = [];
 const actionTimings = [];
+const observerTimings = [];
+let acceptedSockets = 0;
 const factionActions = new Map();
 const auditStarted = performance.now();
 let previousElapsed = 0;
@@ -78,6 +80,8 @@ async function saveProgress() {
       presses,
       apiRequests: [...apiRequests],
       actionTimings,
+      observerTimings,
+      acceptedSockets,
       recentRequests: recentRequests.filter(
         (time) => time > Date.now() - 60000,
       ),
@@ -120,6 +124,8 @@ async function restoreProgress() {
   for (const [operation, count] of saved.apiRequests ?? [])
     apiRequests.set(operation, count);
   actionTimings.push(...(saved.actionTimings ?? []));
+  observerTimings.push(...(saved.observerTimings ?? []));
+  acceptedSockets = saved.acceptedSockets ?? 0;
   recentRequests.push(...(saved.recentRequests ?? []));
   previousElapsed = saved.elapsed ?? 0;
   for (const [faction, commands] of saved.factionActions)
@@ -223,7 +229,9 @@ async function synchronize(revision, description) {
       await page.bringToFront();
     await current.waitFor({ state: "attached" });
   }
+  const rendered = performance.now();
   await check(description);
+  return rendered;
 }
 
 async function reviewViews(revision, command) {
@@ -461,7 +469,9 @@ async function play(page, command, revision) {
       .locator(`.match-shell[data-revision="${revision + 1}"]`)
       .waitFor({ state: "attached" });
     assert(pending?.ok(), "Action was not accepted: " + command);
-    await synchronize(revision + 1, command + " accepted");
+    const rendered = await synchronize(revision + 1, command + " accepted");
+    const started = apiStarted.get(pending.request());
+    if (started !== undefined) observerTimings.push(rendered - started);
   } catch (error) {
     if (browserLost) throw error;
     checkpoint.rendered = await page.evaluate(() => ({
@@ -713,6 +723,13 @@ async function openPlayers() {
     page.on("pageerror", () =>
       record("Uncaught browser error", pages.indexOf(page) + 1, "Render", null),
     );
+    page.on("websocket", (socket) => {
+      if (!new URL(socket.url()).pathname.endsWith("/events")) return;
+      socket.on("framereceived", ({ payload }) => {
+        if (typeof payload === "string" && payload.includes('"type":"ready"'))
+          acceptedSockets++;
+      });
+    });
     page.on("request", (request) => {
       const path = new URL(request.url()).pathname;
       if (!path.startsWith("/api/v1/rooms")) return;
@@ -949,6 +966,7 @@ try {
         acceptedActions,
         tabChecks,
         browserApiRequests: Object.fromEntries(apiRequests),
+        acceptedSockets,
         elapsedSeconds: Number(
           ((previousElapsed + performance.now() - auditStarted) / 1000).toFixed(
             1,
@@ -959,6 +977,13 @@ try {
               actionTimings
                 .sort((a, b) => a - b)
                 [Math.ceil(actionTimings.length * 0.95) - 1].toFixed(1),
+            )
+          : null,
+        actionToAllSeatsRenderedP95Ms: observerTimings.length
+          ? Number(
+              observerTimings
+                .sort((a, b) => a - b)
+                [Math.ceil(observerTimings.length * 0.95) - 1].toFixed(1),
             )
           : null,
         issues: [...issues.values()],

@@ -26,6 +26,7 @@ let preview;
 const operations = {
   lobby: "GET",
   view: "GET",
+  events: "GET",
   join: "POST",
   ready: "POST",
   configure: "POST",
@@ -127,16 +128,29 @@ export default {
     if (request.method !== method)
       return failure(`Use ${method}`, 405, { Allow: method });
 
-    const activityRequest = request.headers.get("X-Sudo-Activity") === "1";
-    const activity = activityRequest ? activityConfiguration(env) : null;
+    const subscription = operation === "events";
+    const origin = request.headers.get("Origin");
+    const activityConfig = activityConfiguration(env);
+    const activityRequest = subscription
+      ? Boolean(activityConfig && origin === activityConfig.origin)
+      : request.headers.get("X-Sudo-Activity") === "1";
+    const activity = activityRequest ? activityConfig : null;
     if ((activityRequest || sharedRoom) && !activity)
       return failure("The Discord Activity is unavailable.", 404);
     if (!isDiscordCallback(url.pathname) || activity) {
-      const origin = request.headers.get("Origin");
-      if ((method === "POST" || origin) && origin !== (activity?.origin ?? url.origin))
+      if ((subscription || method === "POST" || origin) && origin !== (activity?.origin ?? url.origin))
         return failure("Origin mismatch.", 403);
       if (request.headers.get("Sec-Fetch-Site") === "cross-site")
         return failure("Cross-site API requests are blocked.", 403);
+    }
+
+    const roomEvents = activity
+      ? env.ACTIVITY_WEBSOCKETS === "true"
+      : env.ROOM_WEBSOCKETS === "true";
+    if (subscription) {
+      if (!roomEvents) return failure("Room subscriptions are disabled.", 404);
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
+        return failure("Use a WebSocket upgrade.", 426, { Upgrade: "websocket" });
     }
 
     const client = request.headers.get("CF-Connecting-IP") ?? "local";
@@ -201,6 +215,13 @@ export default {
     if (auth) return accountRequest(request, env, url, body, activity);
 
     const { player } = identity;
+    if (subscription) {
+      const headers = new Headers({ Upgrade: "websocket" });
+      if (activity) headers.set("X-Room-Surface", "activity");
+      if (player) headers.set("X-Room-Player", player);
+      if (identity.expires) headers.set("X-Room-Session-Expiry", String(identity.expires));
+      return env.ROOMS.getByName(route[1]).fetch("https://room.internal/events", { headers });
+    }
     if (sharedRoom) {
       if (!validActivityInstance(body.instance))
         return failure("Invalid Discord Activity instance.", 400);
@@ -262,8 +283,10 @@ export default {
         (operation === "lobby" && url.searchParams.has("remember")))
     )
       await rememberRoom(env, session, room, result);
-    if (!result.ok || (!create && !issueSession)) return result;
+    const advertiseEvents = roomEvents && (operation === "lobby" || operation === "view");
+    if (!result.ok || (!create && !issueSession && !advertiseEvents)) return result;
     const headers = new Headers(result.headers);
+    if (advertiseEvents) headers.set("X-Sudo-Room-Events", "1");
     if (issueSession) headers.set("Set-Cookie", issueGuest(url, session));
     if (create) headers.set("Location", `/rooms/${room}`);
     return new Response(result.body, { status: result.status, headers });

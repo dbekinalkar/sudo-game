@@ -149,16 +149,18 @@ export class Accounts extends DurableObject {
     return attempt;
   }
 
+  session(tokenHash) {
+    return this.sql
+      .exec(
+        "SELECT subject, expires FROM account_session WHERE token_hash = ? AND expires > ?",
+        tokenHash,
+        Date.now(),
+      )
+      .toArray()[0] ?? null;
+  }
+
   resolve(tokenHash) {
-    return (
-      this.sql
-        .exec(
-          "SELECT subject FROM account_session WHERE token_hash = ? AND expires > ?",
-          tokenHash,
-          Date.now(),
-        )
-        .toArray()[0]?.subject ?? null
-    );
+    return this.session(tokenHash)?.subject ?? null;
   }
 
   linked(provider, subject) {

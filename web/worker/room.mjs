@@ -15,6 +15,9 @@ const maps = [
 ];
 const decks = ["base", "extensions", "automation"];
 const roomLifetime = 7 * 24 * 60 * 60 * 1000;
+const eventLease = 10 * 60 * 1000;
+const lobbyConnections = 12;
+const seatConnections = 2;
 export function roomLifetimeMs(env) {
   const ttl = Number(env.ROOM_TTL_SECONDS);
   return Number.isSafeInteger(ttl) && ttl > 0
@@ -41,6 +44,14 @@ function response(value, status = 200) {
 
 function failure(error, status = 400) {
   return response({ error }, status);
+}
+
+function closeSubscription(socket, code, reason) {
+  try {
+    socket.close(code, reason);
+  } catch {
+    // The connection may already be gone.
+  }
 }
 
 function validArgument(command, value) {
@@ -126,8 +137,83 @@ export class Room extends DurableObject {
   }
 
   async fetch(request) {
+    if (new URL(request.url).pathname === "/events" &&
+        request.headers.get("Upgrade")?.toLowerCase() === "websocket")
+      return this.subscribe(request);
     const event = await request.json();
     return this.ctx.blockConcurrencyWhile(() => this.dispatch(event));
+  }
+
+  subscribe(request) {
+    const room = this.read();
+    const now = Date.now();
+    if (!room || now >= room.expires)
+      return failure("This invite is missing or expired.", 404);
+    const player = request.headers.get("X-Room-Player");
+    const seat = player ? room.members.findIndex((member) => member?.session === player) + 1 : 0;
+    if (!seat && room.record)
+      return failure("Claim a seat to access the match.", 403);
+    const expires = Math.min(
+      room.expires,
+      now + eventLease,
+      Number(request.headers.get("X-Room-Session-Expiry")) || Infinity,
+    );
+    if (expires <= now) return failure("Sign in again.", 401);
+    const tag = seat ? `seat-${seat}` : "lobby";
+    let open = 0;
+    for (const socket of this.ctx.getWebSockets(tag)) {
+      if (socket.readyState !== WebSocket.OPEN) continue;
+      if (socket.deserializeAttachment()?.expires > now) open++;
+      else closeSubscription(socket, 4001, "Renew subscription");
+    }
+    if (open >= (seat ? seatConnections : lobbyConnections))
+      return failure("Too many room subscriptions.", 429);
+
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server, [tag]);
+    const activity = request.headers.get("X-Room-Surface") === "activity";
+    server.serializeAttachment({ seat, expires, activity });
+    server.send(JSON.stringify({
+      v: 1,
+      type: "ready",
+      scope: room.record ? "match" : "lobby",
+      seat,
+      leaseMs: expires - now,
+    }));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async publish(scope, revision) {
+    const sockets = this.ctx.getWebSockets();
+    if (!sockets.length) return;
+    await this.ctx.storage.sync();
+    const frame = JSON.stringify({ v: 1, type: "changed", scope, revision });
+    const now = Date.now();
+    for (const socket of sockets) {
+      try {
+        const subscription = socket.deserializeAttachment();
+        if (!subscription || subscription.expires <= now)
+          closeSubscription(socket, 4001, "Renew subscription");
+        else if ((subscription.activity
+          ? this.env.ACTIVITY_WEBSOCKETS
+          : this.env.ROOM_WEBSOCKETS) !== "true")
+          closeSubscription(socket, 1012, "Room events unavailable");
+        else if (!subscription.seat && scope === "match")
+          closeSubscription(socket, 4003, "Lobby closed");
+        else if (socket.readyState === WebSocket.OPEN)
+          socket.send(frame);
+      } catch {
+        closeSubscription(socket, 1011, "Subscription interrupted");
+      }
+    }
+  }
+
+  webSocketMessage(socket) {
+    closeSubscription(socket, 1008, "Room events are read-only");
+  }
+
+  webSocketClose(socket) {
+    closeSubscription(socket, 1000, "Subscription closed");
   }
 
   async alarm() {
@@ -136,6 +222,8 @@ export class Room extends DurableObject {
       this.sql.exec("DELETE FROM room");
       this.engine = null;
       this.loaded = null;
+      for (const socket of this.ctx.getWebSockets())
+        closeSubscription(socket, 4004, "Room expired");
     } else if (room) {
       await this.ctx.storage.setAlarm(room.expires);
     }
@@ -346,6 +434,7 @@ export class Room extends DurableObject {
         };
         this.save(room);
         this.loaded = saved;
+        await this.publish("match", revision + 1);
         return response({ revision: revision + 1 });
       }
       if (room.record) return failure("Match settings are locked.", 409);
@@ -412,6 +501,8 @@ export class Room extends DurableObject {
     }
     room.revision++;
     this.save(room);
+    if (operation === "start") await this.publish("match", 0);
+    else await this.publish("lobby", room.revision);
     return response(await this.lobby(room, session));
   }
 }

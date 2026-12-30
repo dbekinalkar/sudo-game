@@ -1,6 +1,6 @@
 import { element as h } from "./ui.mjs";
 import { createAccountControls } from "./account.mjs";
-import { createRoomData, reduceSubmission } from "./react/room-data.mjs";
+import { createRoomData, createRoomEvents, reduceSubmission } from "./react/room-data.mjs";
 import { mountLobby, mountSite, mountStagingGate } from "./react/site-routes.mjs";
 import { activityClientId, requestApi } from "./api.mjs";
 import { activityHref, canInviteToActivity, hasLaunch, openDiscordInvite, openSharedRoom } from "./activity.mjs";
@@ -36,10 +36,14 @@ function openRoom(room, app, session) {
   const base = `/api/v1/rooms/${room}`;
   const roomData = createRoomData(room, request);
   roomData.updateIdentity(session?.discordId ?? null);
-  let lobby, lobbyView, match, revision;
+  let lobby, lobbyView, match, revision, scope;
   let busy = false;
   let online = true;
-  let refreshing = false;
+  let refreshing;
+  let readRequested = false;
+  let pendingChange;
+  let generation = 0;
+  let eventsAvailable = false;
   let accessEnded = false;
   let retryAt = 0;
   let lastUpdate = Date.now();
@@ -47,6 +51,7 @@ function openRoom(room, app, session) {
   let timer;
   let closed = false;
   let disposed = false;
+  const events = createRoomEvents(base + "/events", onRoomEvent, () => retryAt);
 
   function enterMatch(createMatchScreen) {
     lobbyView?.unmount();
@@ -77,7 +82,10 @@ function openRoom(room, app, session) {
 
   async function request(path, body) {
     try {
-      return await requestApi(base + path, body);
+      const result = await requestApi(base + path, body);
+      if (path.startsWith("/lobby") || path === "/view")
+        eventsAvailable = result.response.headers.get("X-Sudo-Room-Events") === "1";
+      return result;
     } catch (error) {
       if (error.status === 429) retryAt = Date.now() + error.retryAfter * 1000;
       throw error;
@@ -91,6 +99,8 @@ function openRoom(room, app, session) {
     try {
       const { data } = await request(`/${operation}`, body);
       if (disposed) return;
+      // A lobby read that began before the mutation may still be in flight.
+      generation++;
       lobby = data;
       await refresh();
       if (!match) renderLobby();
@@ -99,6 +109,7 @@ function openRoom(room, app, session) {
       message(error.message);
     } finally {
       busy = false;
+      drainEvents();
     }
   }
 
@@ -129,6 +140,7 @@ function openRoom(room, app, session) {
       return false;
     } finally {
       busy = false;
+      drainEvents();
     }
   }
 
@@ -136,34 +148,41 @@ function openRoom(room, app, session) {
     return (await request("/choices", selection)).data;
   }
 
-  function noteRevision(next) {
-    if (revision !== next) lastUpdate = Date.now();
+  function noteRevision(nextScope, next) {
+    if (scope !== nextScope || revision !== next) lastUpdate = Date.now();
+    scope = nextScope;
     revision = next;
-    pendingSubmission = reduceSubmission(pendingSubmission, { type: "revision", revision: next });
+    if (scope === "match")
+      pendingSubmission = reduceSubmission(pendingSubmission, { type: "revision", revision: next });
   }
 
-  async function refresh() {
-    if (disposed || refreshing || accessEnded || Date.now() < retryAt) return;
-    refreshing = true;
+  function active() {
+    return !disposed && !closed && !accessEnded;
+  }
+
+  async function readSnapshot() {
+    const started = generation;
+    const current = () => active() && started === generation;
     try {
       if (match || (lobby?.started && lobby?.seat)) {
         const data = await roomData.view();
-        if (disposed) return;
-        noteRevision(data.revision);
+        if (!current()) return;
+        noteRevision("match", data.revision);
         if (!match) {
           const { createMatchScreen } = await import("./match.mjs");
-          if (disposed) return;
+          if (!current()) return;
           enterMatch(createMatchScreen);
-
           identity.textContent = `Seat ${data.seat}`;
         }
         match.update(data, online);
+        events.follow(eventsAvailable ? data.seat : null);
       } else {
         const data = await roomData.lobby(!lobby);
-        if (disposed) return;
+        if (!current()) return;
         const changed =
           !lobby ||
           lobby.revision !== data.revision ||
+          lobby.seat !== data.seat ||
           lobby.seats?.some(
             (entry, index) => entry.name !== data.seats?.[index]?.name,
           );
@@ -171,21 +190,23 @@ function openRoom(room, app, session) {
         if (lobby.started && lobby.seat) {
           const view = await roomData.view();
           const { createMatchScreen } = await import("./match.mjs");
-          if (disposed) return;
+          if (!current()) return;
           enterMatch(createMatchScreen);
 
-          noteRevision(view.revision);
+          noteRevision("match", view.revision);
           match.update(view);
-        } else if (changed) {
-          noteRevision(data.revision);
-          renderLobby();
+          events.follow(eventsAvailable ? view.seat : null);
+        } else {
+          noteRevision("lobby", data.revision);
+          if (changed) renderLobby();
+          events.follow(eventsAvailable && !data.started ? data.seat : null);
         }
       }
       if (!online) message("Reconnected.");
       online = true;
       root.inert = false;
     } catch (error) {
-      if (disposed) return;
+      if (!current()) return;
       online = false;
       if (
         staging &&
@@ -196,6 +217,7 @@ function openRoom(room, app, session) {
         showStagingGate();
       } else if ([403, 404].includes(error.status)) {
         accessEnded = true;
+        events.follow(null);
         roomData.clear();
         match?.dispose();
         lobbyView?.unmount();
@@ -216,14 +238,55 @@ function openRoom(room, app, session) {
             : "Connection interrupted. Reconnecting…",
         );
       }
-    } finally {
-      refreshing = false;
     }
+  }
+
+  function isNew(change) {
+    if (!change) return false;
+    return change.scope === scope
+      ? change.revision > revision
+      : change.scope === "match";
+  }
+
+  function onRoomEvent(change) {
+    if (!active()) return;
+    if (!change) readRequested = true;
+    else if (isNew(change) && (
+      !pendingChange ||
+      (pendingChange.scope === change.scope
+        ? pendingChange.revision < change.revision
+        : change.scope === "match")
+    )) pendingChange = change;
+    drainEvents();
+  }
+
+  function drainEvents() {
+    if (!busy && (readRequested || isNew(pendingChange))) void refresh(false);
+    schedule();
+  }
+
+  function refresh(force = true) {
+    if (force) readRequested = true;
+    if (refreshing) return refreshing;
+    if (!active() || Date.now() < retryAt) return;
+    refreshing = (async () => {
+      while (active() && Date.now() >= retryAt && (readRequested || isNew(pendingChange))) {
+        readRequested = false;
+        pendingChange = undefined;
+        await readSnapshot();
+      }
+    })().finally(() => {
+      refreshing = undefined;
+      schedule();
+    });
+    return refreshing;
   }
 
   const schedule = () => {
     clearTimeout(timer);
-    if (accessEnded || closed || disposed) return;
+    if (!active() || refreshing) return;
+    const awaitingRead = readRequested || isNew(pendingChange);
+    if (events.connected && online && !awaitingRead) return;
     const idle = Date.now() - lastUpdate > 60000;
     const delay = document.hidden ? 30000 : idle && online ? 15000 : 2000;
     timer = setTimeout(poll, Math.max(delay, retryAt - Date.now()));
@@ -241,6 +304,8 @@ function openRoom(room, app, session) {
   };
   const hide = () => {
     closed = true;
+    generation++;
+    events.follow(null);
     roomData.clear();
     clearTimeout(timer);
   };
@@ -254,13 +319,20 @@ function openRoom(room, app, session) {
   document.addEventListener("visibilitychange", visibility);
   window.addEventListener("pagehide", hide);
   window.addEventListener("pageshow", restore);
+  window.addEventListener("online", visibility);
+  window.addEventListener("offline", visibility);
+  window.addEventListener("sudo:signout", hide);
   return () => {
     disposed = true;
+    events.follow(null);
     clearTimeout(timer);
     roomData.clear();
     document.removeEventListener("visibilitychange", visibility);
     window.removeEventListener("pagehide", hide);
     window.removeEventListener("pageshow", restore);
+    window.removeEventListener("online", visibility);
+    window.removeEventListener("offline", visibility);
+    window.removeEventListener("sudo:signout", hide);
     root.classList.remove("match-app");
     root.inert = false;
     account.showHeaderNotifications(true);

@@ -82,20 +82,22 @@ set_target_properties(sudo_web_core PROPERTIES
 find_program(NPM_EXECUTABLE npm REQUIRED)
 set(client_source "${CMAKE_CURRENT_SOURCE_DIR}/client")
 set(match_pane "${site_dir}/react/match-pane.mjs")
+set(room_data "${site_dir}/react/room-data.mjs")
 add_custom_command(
-  OUTPUT "${match_pane}"
+  OUTPUT "${match_pane}" "${room_data}"
   COMMAND "${NPM_EXECUTABLE}" --prefix "${client_source}" run build
     -- --outDir "${CMAKE_CURRENT_BINARY_DIR}/react"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${site_dir}/react"
-  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-    "${CMAKE_CURRENT_BINARY_DIR}/react/match-pane.mjs" "${match_pane}"
+  COMMAND "${CMAKE_COMMAND}" -E copy_directory
+    "${CMAKE_CURRENT_BINARY_DIR}/react" "${site_dir}/react"
   DEPENDS client/match-pane.tsx client/components.tsx client/view.ts client/module-market.tsx
     client/factions.tsx client/expansion-panels.tsx client/worm-panel.tsx
+    client/protocol.ts client/room-data.ts client/match-state.ts
     client/vite.config.mjs client/tsconfig.json
     client/package.json client/package-lock.json
   VERBATIM
 )
-add_custom_target(sudo_react_client ALL DEPENDS "${match_pane}")
+add_custom_target(sudo_react_client ALL DEPENDS "${match_pane}" "${room_data}")
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   activity/package-lock.json activity/sdk.mjs)

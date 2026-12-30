@@ -58,7 +58,9 @@ async function attach(context, seat, debug = false, project = (view) => view) {
     if (url.pathname.endsWith("/action")) {
       const { revision, command, args } = route.request().postDataJSON();
       const result = call("action", seat, revision, actionText(command, args));
-      return route.fulfill({ status: result.error ? 422 : 200, json: result });
+      return route.fulfill(result.error
+        ? { status: result.stale ? 409 : 422, json: result }
+        : { json: { revision: revision + 1 } });
     }
     await route.abort();
   });
@@ -1756,6 +1758,7 @@ async function replayExpansion(
     for (const [seat, action] of actions) {
       const [command, ...args] = action.split(" ");
       const page = pages[seat - 1];
+      await page.bringToFront();
       const view = call("view", seat);
       await page
         .locator(`.match-shell[data-revision="${view.revision}"]`)
@@ -1779,6 +1782,17 @@ async function replayExpansion(
           );
         }
       }
+      if (command === "keep") {
+        const hand = page.getByRole("heading", { name: "Keep three starting cards" });
+        await hand.waitFor();
+        for (const card of args)
+          await page.locator(`#keep-card-${card}`).press("Enter");
+        const accepted = page.waitForResponse((item) => item.url().endsWith("/action"));
+        await page.getByRole("button", { name: "Confirm starting hand" }).press("Enter");
+        assert((await accepted).ok(), `${name} · ${seat} · ${action}`);
+        await page.locator(`.match-shell[data-revision="${view.revision + 1}"]`).waitFor();
+        continue;
+      }
       const selectedOption = command === "spacex" ? `[data-open-option="${args[0]}"]` : "";
       const control = page.locator(`[data-open-action="${command}"]${selectedOption}:enabled`);
       if (
@@ -1793,7 +1807,10 @@ async function replayExpansion(
         if (view.botnet.step === 1)
           await control.getByText("Begin Recruit", { exact: true }).waitFor();
       }
-      const preselected = await control.getAttribute("data-open-option");
+      const preselected = await control.getAttribute("data-open-option").catch(async (cause) => {
+        const rail = await page.locator(".action-scroll").innerText();
+        throw new Error(`${action} at revision ${view.revision}. ${rail}`, { cause });
+      });
       if (name === "spacex" && command === "spacex" && args[0] === "deploy") {
         await page.getByRole("button", { name: "Deploy", exact: true }).waitFor();
         await page.getByRole("button", { name: "Escalate", exact: true }).waitFor();

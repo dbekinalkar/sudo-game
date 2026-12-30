@@ -1,3 +1,4 @@
+import { reconcileDraft, reduceNavigation, reducePrefix } from "./react/room-data.mjs";
 import { mountMatchPane } from "./react/match-pane.mjs";
 import { matchAssets } from "./match-assets.mjs";
 import {
@@ -341,7 +342,9 @@ export function createMatchScreen(
   const main = h("div", { class: "match-shell" });
   const effects = h("div", { class: "match-effects", "aria-hidden": "true" });
   root.replaceChildren(live, main, effects);
-  let view, selected, rival, sheetSeat, draft, boardObserver, notice;
+  let view, rival, sheetSeat, draft, boardObserver, notice;
+  let navigation = { tab: "Board", selected: null, phoneMenu: false };
+  const navigate = (event) => { navigation = reduceNavigation(navigation, event); };
   let actionsLoaded = false;
   let matchPane;
   const setupDraftKey = () =>
@@ -359,11 +362,10 @@ export function createMatchScreen(
   const mixer = soundMixer();
   const phone = matchMedia("(max-width: 760px)");
   phone.addEventListener("change", () => {
-    if (!phone.matches && tab === "Actions") tab = "Board";
+    if (!phone.matches && navigation.tab === "Actions") navigate({ type: "tab", tab: "Board" });
     render();
   });
   let audition = "response";
-  let phoneMenu = false;
   let settingsOpen = false;
   let handIndex = 0;
   for (const event of ["pointerdown", "keydown"])
@@ -492,8 +494,7 @@ export function createMatchScreen(
         ),
       ),
     );
-  let tab = "Board",
-    mode = matchMedia("(max-width: 760px)").matches ? "list" : "graph",
+  let mode = matchMedia("(max-width: 760px)").matches ? "list" : "graph",
     actions = [],
     spaceXOperations = [];
   let loadingActions = true;
@@ -517,33 +518,29 @@ export function createMatchScreen(
     ).join(" · ")}`;
 
   function selectTab(name) {
-    tab = name;
-    phoneMenu = false;
+    navigate({ type: "tab", tab: name, closeMenu: true });
     render();
     focus(phone.matches ? "#phone-menu" : `[data-tab="${name}"]`);
   }
 
   function deselectNode() {
-    if (!selected) return;
-    selected = null;
+    if (!navigation.selected) return;
+    navigate({ type: "select", site: null });
     render();
   }
 
   function selectNode(id) {
-    selected = id;
+    navigate({ type: "select", site: id });
     if (draft?.awsExtras?.some((option) => option.value === id)) {
       if (draft.loading || sending) return;
-      selected = null;
+      navigate({ type: "select", site: null });
       const index = draft.prefix.indexOf(id, 1);
       const { extras } = awsSetupDistribution(view, draft.prefix[0]);
       if (index >= 1) {
-        for (const list of [draft.prefix, draft.sites, draft.labels])
-          list.splice(index, 1);
+        Object.assign(draft, reducePrefix(draft, { type: "remove", index }));
       } else if (draft.prefix.length <= extras) {
         const option = draft.awsExtras.find((entry) => entry.value === id);
-        draft.prefix.push(id);
-        draft.sites.push(id);
-        draft.labels.push(option.label);
+        Object.assign(draft, reducePrefix(draft, { type: "add", option: { ...option, site: id } }));
       }
       const complete = draft.prefix.length === extras + 1;
       draft.choices = {
@@ -576,35 +573,29 @@ export function createMatchScreen(
     try {
       const query = (prefix) =>
         requestChoices({ revision, command: activeDraft.command, prefix });
-      let prefix = [...activeDraft.prefix];
-      let reply = await query(prefix);
-      // Recheck a previous draft after resync and retain its longest legal prefix.
-      while (prefix.length && !reply.complete && !reply.options.length) {
-        prefix.pop();
-        reply = await query(prefix);
-      }
+      const current = () => id === epoch && view.revision === revision && draft === activeDraft;
+      const checked = await reconcileDraft(activeDraft.prefix, query, current);
+      if (!checked) return;
+      const { prefix, reply } = checked;
       const awsMultiselect =
         activeDraft.command === "setup-aws" && view.draftPlacement && prefix.length;
       // Keep the homeland's legal options available when a completed split is edited.
       const awsExtras = awsMultiselect
         ? (prefix.length === 1 ? reply : await query(prefix.slice(0, 1))).options
         : null;
-      if (id !== epoch || view.revision !== revision || draft !== activeDraft)
-        return;
+      if (!current()) return;
       if (activeDraft.fixedOption && prefix[0] !== activeDraft.fixedOption) {
         draft = null;
         render();
         return;
       }
-      activeDraft.prefix = prefix;
-      activeDraft.labels.length = prefix.length;
-      activeDraft.sites.length = prefix.length;
+      Object.assign(activeDraft, reducePrefix(activeDraft, { type: "trim", size: prefix.length }));
       activeDraft.choices = reply;
       activeDraft.awsExtras = awsExtras;
       for (const option of reply.options)
         if (option.site) activeDraft.offeredSites.add(option.site);
-      if (awsExtras || reply.options.some(mapOption)) tab = "Board";
-      else if (phone.matches && activeDraft.command !== "keep") tab = "Actions";
+      if (awsExtras || reply.options.some(mapOption)) navigate({ type: "tab", tab: "Board" });
+      else if (phone.matches && activeDraft.command !== "keep") navigate({ type: "tab", tab: "Actions" });
       const march = activeDraft.command === "march" && prefix.length >= 3;
       if (!march) activeDraft.firstMove = null;
       if (
@@ -613,7 +604,7 @@ export function createMatchScreen(
       ) {
         const [from, site, count] = prefix;
         const change = { kind: "move", from, site, count: Number(count) };
-        const inMotion = tab === "Board" && !feedback.reduced();
+        const inMotion = navigation.tab === "Board" && !feedback.reduced();
         const firstMove = { ...change, revision, inMotion };
         activeDraft.firstMove = firstMove;
         if (inMotion) {
@@ -709,13 +700,8 @@ export function createMatchScreen(
       void play(draft.command, [value]);
       return;
     }
-    draft.labels.push(
-      (draft.command === "build" && !draft.prefix.length
-        ? microsoftServices[value]
-        : null) ?? option.label,
-    );
-    draft.prefix.push(value);
-    draft.sites.push(option.site ?? null);
+    const label = draft.command === "build" && !draft.prefix.length ? microsoftServices[value] : undefined;
+    Object.assign(draft, reducePrefix(draft, { type: "add", option, label }));
     void queryDraft();
   }
 
@@ -726,12 +712,7 @@ export function createMatchScreen(
     const revision = view.revision;
     render();
     try {
-      const accepted = await submit(
-        command,
-        args,
-        crypto.randomUUID(),
-        revision,
-      );
+      const accepted = await submit(command, args, revision);
       if (accepted && draft === current) {
         draft = null;
         ++epoch;
@@ -784,6 +765,7 @@ export function createMatchScreen(
   }
 
   function decisions() {
+    const { tab } = navigation;
     if (choosingStartingCards(view))
       return panel(
         "Starting hand",
@@ -955,7 +937,7 @@ export function createMatchScreen(
           ? h(
               "p",
               { class: "muted" },
-              tab === "Board"
+              navigation.tab === "Board"
                 ? "Choose a highlighted target on the board."
                 : button("Return to board", () => {
                     selectTab("Board");
@@ -1104,10 +1086,9 @@ export function createMatchScreen(
                 draft.awsExtras ? "Change homeland" : "Back",
                 () => {
                   if (draft.awsExtras) draft.offeredSites.clear();
-                  for (const list of [draft.prefix, draft.labels, draft.sites]) {
-                    if (draft.awsExtras) list.length = 0;
-                    else list.pop();
-                  }
+                  Object.assign(draft, reducePrefix(draft, {
+                    type: "trim", size: draft.awsExtras ? 0 : draft.prefix.length - 1,
+                  }));
                   draft.awsExtras = null;
                   void queryDraft();
                 },
@@ -1252,6 +1233,7 @@ export function createMatchScreen(
 
   function render() {
     if (!view) return;
+    const { tab, selected, phoneMenu } = navigation;
     saveSetupDraft();
     const activeControl = document.activeElement;
     const actionScroll = main.querySelector(".action-scroll");
@@ -1554,9 +1536,9 @@ export function createMatchScreen(
         })),
         phone.matches
           ? button([uiIcon("menu"), tab === "Faction" ? "Turn sheet" : tab], () => {
-              phoneMenu = !phoneMenu;
+              navigate({ type: "menu", open: !phoneMenu });
               render();
-              if (phoneMenu) focus(`[data-tab="${tab}"]`);
+              if (navigation.phoneMenu) focus(`[data-tab="${tab}"]`);
             }, {
               id: "phone-menu",
               "aria-label": "Match menu · " + tab,
@@ -1770,11 +1752,11 @@ export function createMatchScreen(
       const key = next.response
         ? `${next.response.node}/${next.response.step}/${next.response.responder}`
         : next.commands;
-      if (next.response && key !== promptKey) selected = next.response.node;
+      if (next.response && key !== promptKey) navigate({ type: "select", site: next.response.node ?? null });
       view = next;
       if (choosingStartingCards(next) && !choosingStartingCards(previous)) {
         draft = null;
-        tab = "Hand";
+        navigate({ type: "tab", tab: "Hand" });
       } else if (!choosingStartingCards(next)) {
         startingCards.clear();
       }

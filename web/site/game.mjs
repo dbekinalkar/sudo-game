@@ -7,6 +7,7 @@ import {
   titleCase,
 } from "./ui.mjs";
 import { createAccountControls } from "./account.mjs";
+import { createRoomData, reduceSubmission } from "./react/room-data.mjs";
 import { activityClientId, requestApi } from "./api.mjs";
 import {
   activityHref,
@@ -29,6 +30,7 @@ const status = document.getElementById("status");
 const identity = document.getElementById("identity");
 const room = location.pathname.match(/^\/rooms\/([a-f0-9]{32})\/?$/)?.[1];
 const base = room ? `/api/v1/rooms/${room}` : "/api/v1/rooms";
+const roomData = room ? createRoomData(room, request) : null;
 let lobby;
 let match;
 let busy = false;
@@ -38,6 +40,7 @@ let accessEnded = false;
 let retryAt = 0;
 let lastUpdate = Date.now();
 let revision;
+let pendingSubmission = null;
 
 function message(text = "") {
   status.textContent = text;
@@ -495,15 +498,22 @@ function renderLobby() {
   if (existingSettings?.contains(focused)) focused.focus();
 }
 
-async function submit(command, args, id, revision) {
+async function submit(command, args, revision) {
   if (busy || !online) return false;
   busy = true;
+  const attempt = reduceSubmission(pendingSubmission, {
+    type: "stage", command, args, revision, generateId: () => crypto.randomUUID(),
+  });
+  pendingSubmission = attempt;
   try {
-    await request("/action", { id, revision, command, args });
+    await request("/action", attempt);
+    pendingSubmission = reduceSubmission(pendingSubmission, { type: "settled", id: attempt.id });
     message("");
     await refresh();
     return true;
   } catch (error) {
+    if (error.status >= 400 && error.status < 500 && error.status !== 429)
+      pendingSubmission = reduceSubmission(pendingSubmission, { type: "settled", id: attempt.id });
     await refresh();
     message(
       error.status
@@ -523,6 +533,7 @@ async function matchChoices(selection) {
 function noteRevision(next) {
   if (revision !== next) lastUpdate = Date.now();
   revision = next;
+  pendingSubmission = reduceSubmission(pendingSubmission, { type: "revision", revision: next });
 }
 
 async function refresh() {
@@ -530,7 +541,7 @@ async function refresh() {
   refreshing = true;
   try {
     if (match || (lobby?.started && lobby?.seat)) {
-      const { data } = await request("/view");
+      const data = await roomData.view();
       noteRevision(data.revision);
       if (!match) {
         const { createMatchScreen } = await import("./match.mjs");
@@ -539,7 +550,7 @@ async function refresh() {
       }
       match.update(data, online);
     } else {
-      const { data } = await request(lobby ? "/lobby" : "/lobby?remember=1");
+      const data = await roomData.lobby(!lobby);
       const changed =
         !lobby ||
         lobby.revision !== data.revision ||
@@ -548,7 +559,7 @@ async function refresh() {
         );
       lobby = data;
       if (lobby.started && lobby.seat) {
-        const { data: view } = await request("/view");
+        const view = await roomData.view();
         const { createMatchScreen } = await import("./match.mjs");
         match = createMatchScreen(app, submit, matchChoices, account);
         noteRevision(view.revision);
@@ -572,6 +583,7 @@ async function refresh() {
       showStagingGate();
     } else if ([403, 404].includes(error.status)) {
       accessEnded = true;
+      roomData.clear();
       match = null;
       lobby = null;
       app.classList.remove("match-app");
@@ -596,9 +608,10 @@ const stagingSession = staging ? await account.ready : null;
 if (staging && !stagingSession?.stagingAllowed) {
   showStagingGate(Boolean(stagingSession?.signedIn));
 } else if (room) {
-  void account.ready.then((session) =>
-    showNavigation(path, Boolean(session?.signedIn)),
-  );
+  void account.ready.then((session) => {
+    roomData.updateIdentity(session?.discordId ?? null);
+    showNavigation(path, Boolean(session?.signedIn));
+  });
   let timer;
   let closed = false;
   const schedule = () => {
@@ -622,6 +635,7 @@ if (staging && !stagingSession?.stagingAllowed) {
   });
   window.addEventListener("pagehide", () => {
     closed = true;
+    roomData.clear();
     clearTimeout(timer);
   });
   window.addEventListener("pageshow", (event) => {

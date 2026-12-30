@@ -6,12 +6,13 @@ export default defineConfig({
     target: "es2022",
     copyPublicDir: false,
     lib: {
-      entry: "match-pane.tsx",
+      entry: { "match-pane": "match-pane.tsx", "room-data": "room-data.ts" },
       formats: ["es"],
-      fileName: () => "match-pane.mjs",
+      fileName: (_format, entry) => entry + ".mjs",
     },
     // Bundle the runtime with this entry while the surrounding client uses
     // native browser modules.
     minify: true,
+    emptyOutDir: true,
   },
 });

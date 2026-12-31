@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
+import type { BrowserContext, WebSocketRoute } from "playwright-core";
+import type { MatchProjection } from "../client/protocol.ts";
 import { chromium } from "playwright-core";
 
 const origin = new URL(process.argv[2]).origin;
@@ -7,7 +9,7 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
 });
 
-async function waitFor(check, description) {
+async function waitFor<T>(check: () => T | undefined | false, description: string) {
   const deadline = Date.now() + 8_000;
   while (Date.now() < deadline) {
     const value = check();
@@ -21,7 +23,7 @@ try {
   const host = await browser.newContext();
   const guest = await browser.newContext();
   const outsider = await browser.newContext();
-  const post = (context, path, data) =>
+  const post = (context: BrowserContext, path: string, data: Record<string, unknown>) =>
     context.request.post(origin + path, { data, headers: { Origin: origin } });
   const created = await post(host, "/api/v1/rooms", {});
   assert.equal(created.status(), 201);
@@ -58,7 +60,7 @@ try {
   } else {
     const lobby = await guest.request.get(origin + room + "/lobby");
     assert.equal(lobby.headers()["x-sudo-room-events"], "1");
-    const requestEvents = (headers) =>
+    const requestEvents = (headers: Record<string, string>) =>
       host.request.get(origin + room + "/events", { headers });
     assert.equal((await requestEvents({})).status(), 403);
     assert.equal(
@@ -68,7 +70,7 @@ try {
     assert.equal((await requestEvents({ Origin: origin })).status(), 426);
 
     const page = await guest.newPage();
-    let socketRoute;
+    let socketRoute: WebSocketRoute | undefined;
     let allowSocket = true;
     await page.routeWebSocket("**/events", (socket) => {
       if (!allowSocket) {
@@ -77,11 +79,11 @@ try {
       }
       socketRoute = socket;
       socket.connectToServer().onMessage((data) => {
-        frames.push(JSON.parse(data));
+        frames.push(JSON.parse(data.toString()));
         socket.send(data);
       });
     });
-    const frames = [];
+    const frames: { type: string; revision?: number; scope?: string; seat?: number }[] = [];
     let snapshotReads = 0;
     page.on("request", (request) => {
       const path = new URL(request.url()).pathname;
@@ -157,7 +159,7 @@ try {
       room + "/events",
     );
     assert.equal(blocked, true);
-    const seatView = async (context) =>
+    const seatView = async (context: BrowserContext): Promise<MatchProjection> =>
       (await context.request.get(origin + room + "/view")).json();
     const [first, second] = await Promise.all([
       seatView(host),
@@ -178,7 +180,7 @@ try {
     await delay(2400);
     assert.equal(snapshotReads, beforeIdle, "Connected match still polls");
 
-    const actions = {
+    const actions: Record<string, string[]> = {
       "setup-microsoft": ["A1", "A2", "A1", "B1"],
       "setup-ibm": ["D3", "compiler"],
     };
@@ -197,7 +199,7 @@ try {
     });
     assert.equal(rejected.status(), 409);
     let oldSnapshotHeld = false;
-    const releaseSnapshot = Promise.withResolvers();
+    const releaseSnapshot = Promise.withResolvers<void>();
     await page.route(
       "**/view",
       async (route) => {
@@ -234,6 +236,7 @@ try {
       ],
     );
     const beforeDuplicate = snapshotReads;
+    assert(socketRoute);
     socketRoute.send(
       JSON.stringify({ v: 1, type: "changed", scope: "match", revision: 1 }),
     );
@@ -248,6 +251,7 @@ try {
     );
 
     allowSocket = false;
+    assert(socketRoute);
     await socketRoute.close({ code: 1012 });
     await page.getByText("Connection interrupted. Reconnecting…").waitFor();
     const beforeDisconnect = snapshotReads;

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import type { Locator, Page } from "playwright-core";
+import type { MatchProjection } from "../client/protocol.ts";
 import { chromium } from "playwright-core";
 
 const base = process.argv[2] ?? "http://127.0.0.1:8787";
 const mobile = process.env.SUDO_MOBILE === "1";
-async function openSection(page, name) {
+async function openSection(page: Page, name: string) {
   if (mobile)
     await page.getByRole("button", { name: /^Match menu/ }).tap();
   await page.getByRole("tab", { name, exact: true }).click();
@@ -24,13 +26,13 @@ try {
       }),
     ),
   );
-  const activate = (control) => (mobile ? control.tap() : control.click());
-  const submitChoice = (control) =>
+  const activate = (control: Locator) => (mobile ? control.tap() : control.click());
+  const submitChoice = (control: Locator) =>
     mobile ? control.tap() : control.press("Enter");
   const [host, ...guests] = await Promise.all(
     contexts.map((context) => context.newPage()),
   );
-  const rejected = [];
+  const rejected: string[] = [];
   for (const page of [host, ...guests]) {
     page.on("response", (response) => {
       const path = new URL(response.url()).pathname;
@@ -69,7 +71,7 @@ try {
   await activate(lobbyControls);
   await host.getByRole("status").filter({ hasText: "Invite copied" }).waitFor();
   assert.deepEqual(await settingsPosition(), beforeCopy);
-  const ownSeat = (page) =>
+  const ownSeat = (page: Page) =>
     page.getByRole("listitem").filter({
       has: page.getByText("You", { exact: true }),
     });
@@ -89,7 +91,8 @@ try {
       hasText: new RegExp(`^Seat ${index + 2} .*Guest [A-F0-9]{6}`),
     });
     await seat.waitFor();
-    const name = (await seat.locator(".seat-name").textContent()).trim();
+    const name = (await seat.locator(".seat-name").textContent())?.trim();
+    assert(name);
     const hostRow = host.getByRole("listitem").filter({
       hasText: new RegExp(`^Seat ${index + 2} .*${name}`),
     });
@@ -104,7 +107,7 @@ try {
   const clients = [host, ...guests];
   for (const page of clients)
     await page.locator(".match-shell[data-revision]").waitFor();
-  const current = async (page) => {
+  const current = async (page: Page): Promise<MatchProjection> => {
     const id = new URL(url).pathname.split("/").at(-1);
     return (await page.request.get(`${base}/api/v1/rooms/${id}/view`)).json();
   };
@@ -131,7 +134,7 @@ try {
         : null;
     await submitChoice(action);
     if (command !== "setup-gnu") {
-      const sizes = {
+      const sizes: Record<string, number> = {
         "setup-microsoft": 4,
         "setup-ibm": 2,
         "setup-virus": 2,
@@ -162,7 +165,7 @@ try {
     }
   }
   await host.bringToFront();
-  assert((await host.locator(".match-app [aria-live]").textContent()).trim());
+  assert((await host.locator(".match-app [aria-live]").textContent())?.trim());
   await host.locator('.match-shell[data-revision="4"]').waitFor();
   const start = await current(host);
   const actor = clients[(start.response?.responder ?? start.active) - 1];
@@ -200,9 +203,9 @@ try {
     assert(response.ok(), await response.text());
   } catch (error) {
     const screen = await actor.evaluate(() => ({
-      status: document.querySelector("#status").textContent,
-      revision: document.querySelector(".match-shell")?.dataset.revision,
-      blocked: document.querySelector("#app").inert,
+      status: document.querySelector("#status")?.textContent,
+      revision: document.querySelector<HTMLElement>(".match-shell")?.dataset.revision,
+      blocked: document.querySelector<HTMLElement>("#app")?.inert,
       draft: Boolean(document.querySelector(".decision-grid")),
     }));
     throw new Error(
@@ -250,10 +253,10 @@ try {
   await host.locator(".match-shell[data-revision]").waitFor();
   assert.deepEqual(await current(host), before);
   const top = host.locator(".match-chrome");
-  assert.match(await top.getByRole("link", { name: "Home" }).locator("img").getAttribute("src"), /sudo\.svg$/);
+  assert.match(await top.getByRole("link", { name: "Home" }).locator("img").getAttribute("src") ?? "", /sudo\.svg$/);
   const scoreGutter = await top.evaluate((node) => {
-    const lastScore = node.querySelector(".match-scores li:last-child").getBoundingClientRect();
-    return node.querySelector(".feedback-tools").getBoundingClientRect().left - lastScore.right;
+    const lastScore = node.querySelector(".match-scores li:last-child")!.getBoundingClientRect();
+    return node.querySelector(".feedback-tools")!.getBoundingClientRect().left - lastScore.right;
   });
   if (!mobile) assert(scoreGutter > 100, "Desktop scores should stay compact near Home");
   if (mobile) {
@@ -261,8 +264,8 @@ try {
     assert.equal(await host.getByRole("tab").first().textContent(), "Actions");
     await top.getByRole("button", { name: /^Match menu/ }).tap();
     const header = await top.evaluate((node) => {
-      const rect = (selector) => node.querySelector(selector).getBoundingClientRect();
-      const rows = [...node.querySelectorAll(".match-scores li")].map((item) => item.offsetTop);
+      const rect = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
+      const rows = [...node.querySelectorAll<HTMLElement>(".match-scores li")].map((item) => item.offsetTop);
       return {
         topLine: [".match-home", "#phone-menu", ".match-viewer", "#match-settings", ".notice-trigger"]
           .map((selector) => rect(selector).top + rect(selector).height / 2),
@@ -281,8 +284,8 @@ try {
     assert.equal(await virus.getAttribute("aria-selected"), "true");
     await host.getByRole("heading", { name: "Virus · Public information" }).waitFor();
     assert.deepEqual(await host.evaluate(() => {
-      const outer = document.scrollingElement;
-      const panel = document.querySelector(".board-workspace");
+      const outer = document.scrollingElement!;
+      const panel = document.querySelector(".board-workspace")!;
       panel.scrollTop = panel.scrollHeight;
       if (outer.scrollHeight > outer.clientHeight + 1)
         throw new Error(JSON.stringify({
@@ -300,7 +303,7 @@ try {
         }));
       return {
         outerScrolls: outer.scrollHeight > outer.clientHeight + 1,
-        nestedOverflow: getComputedStyle(panel.querySelector(".tab-scroll")).overflowY,
+        nestedOverflow: getComputedStyle(panel.querySelector(".tab-scroll")!).overflowY,
         panelOverflow: getComputedStyle(panel).overflowY,
         darkCanvas: getComputedStyle(document.documentElement).backgroundColor === getComputedStyle(document.body).backgroundColor,
       };
@@ -313,9 +316,9 @@ try {
     await host.getByRole("button", { name: "Settings", exact: true }).tap();
     if (before.hand.length > 1) {
       const carousel = host.locator("#phone-hand");
-      assert.match(await carousel.getAttribute("aria-label"), /^Card 1 of/);
+      assert.match(await carousel.getAttribute("aria-label") ?? "", /^Card 1 of/);
       const stack = await carousel.evaluate((node) => ({
-        active: node.querySelector(".card-tile").getBoundingClientRect().height,
+        active: node.querySelector(".card-tile")!.getBoundingClientRect().height,
         others: [...node.querySelectorAll(".hand-neighbor")].map((card) => card.getBoundingClientRect().height),
         gap: getComputedStyle(node).columnGap,
       }));
@@ -323,12 +326,12 @@ try {
       assert(stack.others.every((height) => height === stack.active));
       assert.equal(stack.gap, "normal");
       await carousel.evaluate((node) => {
-        for (const [type, clientX] of [["touchstart", 225], ["touchend", 120]])
+        for (const [type, clientX] of [["touchstart", 225], ["touchend", 120]] as const)
           node.dispatchEvent(new TouchEvent(type, { bubbles: true, changedTouches: [
             new Touch({ identifier: 1, target: node, clientX }),
           ] }));
       });
-      assert.match(await carousel.getAttribute("aria-label"), /^Card 2 of/);
+      assert.match(await carousel.getAttribute("aria-label") ?? "", /^Card 2 of/);
     }
   }
   const foreign = (await Promise.all(guests.map(current))).flatMap(

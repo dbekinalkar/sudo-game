@@ -108,26 +108,26 @@ try {
   const expansion = join(temporary, "expansion.json");
   worker = await startWorker("durable-state");
   await test("smoke.mts", worker.url);
-  await test("rooms.mjs", worker.url, ["save", base]);
-  await test("rooms.mjs", worker.url, ["save-expansion", expansion]);
+  await test("rooms.mts", worker.url, ["save", base]);
+  await test("rooms.mts", worker.url, ["save-expansion", expansion]);
   await worker.stop();
 
   worker = await startWorker("durable-state");
   await checkFailedBundle();
-  await test("rooms.mjs", worker.url, ["restore", base]);
-  await test("rooms.mjs", worker.url, ["restore", expansion]);
-  await test("browser.mjs", worker.url);
+  await test("rooms.mts", worker.url, ["restore", base]);
+  await test("rooms.mts", worker.url, ["restore", expansion]);
+  await test("browser.mts", worker.url);
   await worker.stop();
 
   const subscriptions = ["--var", "ROOM_WEBSOCKETS:true"];
   worker = await startWorker("advanced-setup", subscriptions);
-  await test("room-events.mjs", worker.url);
-  await test("browser-setup.mjs", worker.url);
+  await test("room-events.mts", worker.url);
+  await test("browser-setup.mts", worker.url);
   await worker.stop();
 
   // Desktop and touch are separate playtests. Give each its own local rate budget.
   worker = await startWorker("touch", subscriptions);
-  await test("browser.mjs", worker.url, [], { SUDO_MOBILE: "1" });
+  await test("browser.mts", worker.url, [], { SUDO_MOBILE: "1" });
   await worker.stop();
 
   worker = await startWorker("short-lived-rooms", [
@@ -135,9 +135,9 @@ try {
     "--var",
     "ROOM_TTL_SECONDS:2",
   ]);
-  await test("rooms.mjs", worker.url, ["expiry"]);
-  await test("room-events.mjs", worker.url, ["expiry"]);
-  await test("rooms.mjs", worker.url, ["rate"]);
+  await test("rooms.mts", worker.url, ["expiry"]);
+  await test("room-events.mts", worker.url, ["expiry"]);
+  await test("rooms.mts", worker.url, ["rate"]);
 } finally {
   await worker?.stop();
   await rm(temporary, { recursive: true, force: true });

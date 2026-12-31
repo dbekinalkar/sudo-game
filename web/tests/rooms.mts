@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { ActionMenu, MatchProjection } from "../client/protocol.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -12,7 +13,7 @@ function guest(initialCookie = "") {
     get cookie() {
       return cookie;
     },
-    async call(path, body, extraHeaders = {}) {
+    async call(path: string, body?: unknown, extraHeaders: Record<string, string> = {}) {
       const response = await fetch(new URL(path, base), {
         headers: {
           Cookie: cookie,
@@ -31,7 +32,7 @@ function guest(initialCookie = "") {
         assert.equal(issued.includes("; Secure"), base.protocol === "https:");
         cookie = issued.split(";")[0];
       }
-      return [response, await response.json()];
+      return [response, await response.json()] as const;
     },
   };
 }
@@ -91,7 +92,7 @@ if (phase === "restore") {
   const createMs = performance.now() - creatingAt;
   assert.equal(create.status, 201);
   const endpoint = "/api/v1" + create.headers.get("Location");
-  const call = async (client, operation, body, expected = 200) => {
+  const call = async (client: ReturnType<typeof guest>, operation: string, body?: unknown, expected = 200) => {
     const [response, value] = await client.call(
       endpoint + "/" + operation,
       body,
@@ -117,11 +118,12 @@ if (phase === "restore") {
   await call(outsider, "ready", { ready: true }, 403);
   await call(others[0], "join", { seat: 2 });
   await call(others[1], "join", { seat: 3 });
-  for (const headers of [
+  const blockedHeaders: Record<string, string>[] = [
     { Origin: "https://cross-site.example" },
     { Origin: "null" },
     { "Sec-Fetch-Site": "cross-site" },
-  ]) {
+  ];
+  for (const headers of blockedHeaders) {
     const [blocked] = await host.call(
       endpoint + "/ready",
       { ready: true },
@@ -143,7 +145,7 @@ if (phase === "restore") {
   );
   await call(host, "start", {});
   await call(outsider, "view", undefined, 403);
-  const initial = await Promise.all(
+  const initial: MatchProjection[] = await Promise.all(
     clients.map((client) => call(client, "view")),
   );
   const cards = new Set();
@@ -164,13 +166,13 @@ if (phase === "restore") {
   const actorClient = clients[placement.seat - 1];
   const observer = clients[placement.seat % 4];
   const revision = placement.revision;
-  const options = await call(actorClient, "choices", { revision });
+  const options: ActionMenu = await call(actorClient, "choices", { revision });
   assert(options.actions.some((action) => action.startsWith("setup-")));
   assert.deepEqual((await call(observer, "choices", { revision })).actions, []);
   await call(outsider, "choices", { revision }, 403);
   await call(actorClient, "choices", { revision: revision + 1 }, 409);
 
-  const commands = {
+  const commands: Record<string, string[]> = {
     "setup-microsoft": ["A1", "A2", "A1", "B1"],
     "setup-ibm": ["D3", "compiler"],
     "setup-gnu": [],

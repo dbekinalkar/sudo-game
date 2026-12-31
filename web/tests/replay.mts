@@ -4,6 +4,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import createEngine from "../dist/engine/sudo_core.mjs";
+import type { EngineOperation } from "../engine/bridge.mts";
+import type { ChoiceView, ChoiceProbe } from "../engine/choice-view.mts";
 import { engineCall } from "../engine/bridge.mts";
 import { legalChoices } from "../engine/choices.mts";
 
@@ -12,12 +14,12 @@ const wasmBinary = await readFile(
 );
 const create = () => createEngine({ wasmBinary });
 let engine = await create();
-const call = (operation, ...args) =>
+const call = (operation: EngineOperation, ...args: (number | string)[]) =>
   JSON.parse(engineCall(engine, operation, ...args));
-const view = (seat) => call("view", seat);
+const view = (seat: number): ChoiceView & { winner?: number; victory?: string; log: string; map: string; battle?: { responder: number } } => call("view", seat);
 const start = (
-  seed,
-  roster,
+  seed: number,
+  roster: string[],
   setup = "standard",
   map = "campus",
   deck = "base",
@@ -31,7 +33,7 @@ const fixtures = await readFile(
   new URL("../../game/tests/terminal_victory.py", import.meta.url),
   "utf8",
 );
-const scenarios = [
+const scenarios: [number, string[], string, string][] = [
   [42, ["microsoft", "ibm"], "ROUNDS", "Points"],
   [53, ["microsoft", "gnu", "worm"], "THREE_SEAT_POINTS", "Points"],
   [56, ["microsoft", "gnu", "worm", "virus"], "FOUR_SEAT_MONOPOLY", "Monopoly"],
@@ -50,7 +52,7 @@ else:
 print(json.dumps(logs))
 `;
 
-function act(seat, command) {
+function act(seat: number, command: string) {
   const revision = view(seat).revision;
   const reply = call("action", seat, revision, command);
   assert.deepEqual(
@@ -61,7 +63,7 @@ function act(seat, command) {
   assert.equal(view(seat).revision, revision + 1);
 }
 
-async function replayState(seats) {
+async function replayState(seats: number[]) {
   const views = seats.map(view);
   const record = engineCall(engine, "save");
   engine = await create();
@@ -89,12 +91,14 @@ for (const [seed, roster, name, outcome] of scenarios) {
   )?.[1];
   assert(script, name);
   for (const [index, line] of script.trim().split("\n").entries()) {
-    const [, seat, commands] = line.match(/^(\d+) (.+)$/);
+    const step = line.match(/^(\d+) (.+)$/);
+    assert(step, line);
+    const [, seat, commands] = step;
     for (const action of commands.split("|")) {
       const actor = Number(seat);
       const current = view(actor);
       const [command, ...args] = action.split(" ");
-      const probe = (batch) =>
+      const probe: ChoiceProbe = (batch) =>
         engineCall(engine, "probe", actor, current.revision, batch.join("\n"));
       for (const [index, value] of args.entries()) {
         const choice = legalChoices(
@@ -117,7 +121,7 @@ for (const [seed, roster, name, outcome] of scenarios) {
   assert.equal(view(1).winner, 1);
   assert.equal(view(1).victory, outcome);
   const logs = roster.map((_, index) => view(index + 1).log.trimEnd());
-  const expected = JSON.parse(
+  const expected: string[] = JSON.parse(
     execFileSync(
       python,
       [
@@ -146,7 +150,7 @@ for (const [seed, roster, name, outcome] of scenarios) {
   );
 }
 
-const combat = [
+const combat: [number, string][] = [
   [3, "setup-ibm D3 strike"],
   [4, "setup-worm ranger F1"],
   [2, "setup-microsoft A1 A2 A1 B1"],
@@ -159,13 +163,13 @@ const combat = [
 ];
 start(278, ["virus", "microsoft", "ibm", "worm"]);
 for (const [seat, action] of combat) act(seat, action);
-assert.equal(view(1).battle.responder, 1);
-assert(view(1).interrupts.some((card) => card.id === 2));
+assert.equal(view(1).battle?.responder, 1);
+assert(view(1).interrupts?.some((card) => card.id === 2));
 assert.equal(view(4).interrupts, undefined);
 const rejected = call("action", 4, view(4).revision, "pass");
 assert(rejected.error.includes("designated seat"));
 act(1, "interrupt 2");
-assert.equal(view(3).battle.responder, 3);
+assert.equal(view(3).battle?.responder, 3);
 assert.deepEqual(view(3).interrupts, []);
 assert.equal(view(4).interrupts, undefined);
 await replayState([1, 2, 3, 4]);
@@ -189,7 +193,8 @@ const drafter = [1, 2, 3].find((seat) =>
   view(seat).commands.startsWith("draft "),
 );
 assert(drafter);
-const locked = view(drafter).draft.find((card) => card.locked);
+const locked = view(drafter).draft?.find((card) => card.locked);
+assert(locked);
 assert.equal(locked.profile, "thief");
 assert(
   call("action", drafter, 0, "draft " + locked.faction.toLowerCase()).error,
@@ -205,7 +210,7 @@ for (const [seat, action] of [
   [3, "setup-worm ranger F1"],
   [4, "setup-virus D3 Compute"],
   [2, "setup-gnu"],
-])
+] as const)
   act(seat, action);
 const kept = view(4)
   .hand.slice(0, 3)
@@ -299,9 +304,9 @@ for (const [seat, action] of [
   [1, "end"],
   [1, "battle A2"],
   [2, "pass"],
-])
+] as const)
   act(seat, action);
-function projectedChoices(seat, command, prefix = []) {
+function projectedChoices(seat: number, command: string, prefix: string[] = []) {
   const current = view(seat);
   return legalChoices(current, command, prefix, (batch) =>
     engineCall(engine, "probe", seat, current.revision, batch.join("\n")),

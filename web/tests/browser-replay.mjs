@@ -2029,7 +2029,7 @@ async function expansionReplays() {
     (!interactionOnly &&
       !/^(defense|constellation|transit-|lease-)/.test(selected))
   ) {
-    const { expansionFixtures } = await import("./choices.mjs");
+    const { expansionFixtures } = await import("./choices.mts");
     const factions = new Set([
       "aws",
       "att",

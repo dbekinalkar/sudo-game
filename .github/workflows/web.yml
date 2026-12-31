@@ -50,7 +50,7 @@ jobs:
           name: web-visual-diffs
           path: web/build/visual-diffs/
           if-no-files-found: ignore
-      - run: node web/tests/choices.mjs
+      - run: node web/tests/choices.mts
       - run: node web/tests/feedback.mts
       - run: node web/tests/capacity.mts
       - run: node web/tests/discord.mjs

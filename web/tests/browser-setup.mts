@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import type { Page } from "playwright-core";
+import type { ChoiceView, ChoiceCard } from "../engine/choice-view.mts";
 import { chromium } from "playwright-core";
 import { awsSetupDistribution } from "../site/setup.mts";
 
@@ -27,7 +29,7 @@ try {
     .waitFor();
   await host.getByRole("button", { name: "Save with Standard Setup" }).click();
   await host.waitForFunction(
-    () => document.querySelector("select[name=setup]")?.value === "standard",
+    () => document.querySelector<HTMLSelectElement>("select[name=setup]")?.value === "standard",
   );
   await host.locator("select[name=setup]").selectOption("draft");
   await host.getByLabel("AWS", { exact: true }).check();
@@ -46,20 +48,20 @@ try {
   await host.getByRole("button", { name: "Start match" }).click();
   for (const page of pages)
     await page.getByRole("tab", { name: "Board" }).waitFor();
-  const view = async (page) => (await page.request.get(api + "/view")).json();
+  const view = async (page: Page): Promise<ChoiceView & { turn: number; draftOrder: number[]; draftSeat: number }> => (await page.request.get(api + "/view")).json();
 
-  async function synchronize(revision) {
+  async function synchronize(revision: number) {
     await Promise.all(
       pages.map((page) =>
         page.locator(`[data-revision="${revision}"]`).waitFor(),
       ),
     );
   }
-  const open = (page, command) =>
+  const open = (page: Page, command: string) =>
     page.locator(`[data-open-action="${command}"]:enabled`).press("Enter");
-  const next = (page) => page.locator("[data-next-option]:enabled").first();
-  const confirm = (page) => page.locator("[data-submit-choice]:enabled");
-  const finish = async (page) => {
+  const next = (page: Page) => page.locator("[data-next-option]:enabled").first();
+  const confirm = (page: Page) => page.locator("[data-submit-choice]:enabled");
+  const finish = async (page: Page) => {
     for (let step = 0; step < 8; step++) {
       await confirm(page).or(next(page)).first().waitFor();
       if (await confirm(page).count()) {
@@ -72,7 +74,7 @@ try {
   };
 
   const opening = await view(host);
-  assert.equal(opening.draft.length, 3);
+  assert.equal(opening.draft?.length, 3);
   assert.equal(opening.draftOrder.length, 2);
   const microsoft = pages[opening.draftSeat - 1];
   await open(microsoft, "draft");
@@ -103,15 +105,15 @@ try {
   await finish(picker);
   await synchronize(3);
   const pending = await view(picker);
-  assert.equal(pending.draftPlacement.faction, "AWS");
+  assert.equal(pending.draftPlacement?.faction, "AWS");
   await open(picker, "setup-aws");
   await next(picker).waitFor();
   const legalHomes = await picker.locator("[data-next-option]").evaluateAll(
-    (controls) => controls.map((control) => control.dataset.nextOption),
+    (controls) => controls.map((control) => (control as HTMLElement).dataset.nextOption),
   );
-  const home = legalHomes.find((id) => awsSetupDistribution(pending, id).extras === 2);
+  const home = legalHomes.find((id) => id !== undefined && awsSetupDistribution(pending, id).extras === 2);
   assert(home, "Fixture needs a homeland with two extra-process choices");
-  const site = (id) => picker.locator(`button[data-node="${id}"]`);
+  const site = (id: string) => picker.locator(`button[data-node="${id}"]`);
   await site(home).click();
   await picker.getByText(/0 of 2 extra-process clearings selected/).waitFor();
   const [extraA, extraB, extraC] = awsSetupDistribution(pending, home).neighbors;
@@ -147,7 +149,7 @@ try {
     await confirm.waitFor();
     assert(await confirm.isDisabled());
     const picks = before.hand.slice(0, 3).reverse();
-    const choice = (card) => page.locator(`#keep-card-${card.id}`);
+    const choice = (card: ChoiceCard) => page.locator(`#keep-card-${card.id}`);
     for (const card of picks) await choice(card).click();
     assert(await confirm.isEnabled());
     await choice(picks[0]).click();

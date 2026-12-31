@@ -63,11 +63,11 @@ With Wrangler running, run these commands from `web/`. Generated assets go in `w
 
 ```sh
 node tests/smoke.mts
-node tests/rooms.mjs
-node tests/choices.mjs
+node tests/rooms.mts
+node tests/choices.mts
 node tests/feedback.mts
 node tests/faction-choices.mts ../game/build/native/build/Debug/sudo_game
-node tests/replay.mjs ../game/build/native/build/Debug/sudo_game
+node tests/replay.mts ../game/build/native/build/Debug/sudo_game
 ```
 
 The replay check uses the built native executable and Python 3. Set `PYTHON` if the interpreter has another name. It compares native and WASM logs across seeded victories, then checks restore, content, and visibility.
@@ -75,7 +75,7 @@ The replay check uses the built native executable and Python 3. Set `PYTHON` if 
 The web lockfile includes Playwright Core and Wrangler. To run browser checks with your local Chromium, set `CHROMIUM_PATH` to its executable.
 
 ```sh
-node tests/browser.mjs
+node tests/browser.mts
 SUDO_AUDIT_EXPANSION=1 node tests/browser-audit.mjs http://127.0.0.1:8787
 SUDO_AUDIT_ROSTER=botnet,swarm,scale,bears node tests/browser-audit.mjs http://127.0.0.1:8787
 SUDO_AUDIT_ROSTER=microsoft,aws,worm,worm-two node tests/browser-audit.mjs http://127.0.0.1:8787
@@ -98,7 +98,7 @@ SUDO_TRIAL=all node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build
 
 Set `SUDO_TRIAL` to one fixture name, such as `wormTrim`, for a targeted rerun.
 
-To verify durable storage, run `tests/rooms.mjs` with the Worker URL, `save`, and a temporary path outside the repository. Use `save-expansion` for the expansion roster. Restart Wrangler with the same persistence directory, then run the same command with `restore`. Remove the temporary file after the check because it contains test session cookies.
+To verify durable storage, run `tests/rooms.mts` with the Worker URL, `save`, and a temporary path outside the repository. Use `save-expansion` for the expansion roster. Restart Wrangler with the same persistence directory, then run the same command with `restore`. Remove the temporary file after the check because it contains test session cookies.
 
 ### Verify visual parity
 

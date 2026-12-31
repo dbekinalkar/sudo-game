@@ -11,5 +11,5 @@ git -C "$repo" worktree add --detach "$reference_dir/source" web-ui-pre-react
 # CMake stages the legacy UI. The screenshot runner supplies the same WASM
 # views and choices to both clients, so the reference needs only static assets.
 emcmake cmake -S "$reference_dir/source/web" -B "$reference_dir/build" -G Ninja -DCMAKE_BUILD_TYPE=Release
-node "$repo/web/tests/visual-parity.mjs" capture "$reference_dir/screenshots" "$reference_dir/source/web/dist"
-node "$repo/web/tests/visual-parity.mjs" compare "$reference_dir/screenshots" "$candidate" "$output"
+node "$repo/web/tests/visual-parity.mts" capture "$reference_dir/screenshots" "$reference_dir/source/web/dist"
+node "$repo/web/tests/visual-parity.mts" compare "$reference_dir/screenshots" "$candidate" "$output"

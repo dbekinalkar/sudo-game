@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve, extname, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { BrowserContext, Page, ViewportSize } from "playwright-core";
+import type { EngineOperation } from "../engine/bridge.mts";
+import type { ChoiceView, ChoiceProbe } from "../engine/choice-view.mts";
 import { chromium } from "playwright-core";
 import createEngine from "../dist/engine/sudo_core.mjs";
 import { engineCall } from "../engine/bridge.mts";
@@ -11,7 +14,7 @@ import { reachCheckpoint } from "./faction-scenarios.mts";
 const [mode, referenceArg, candidateArg, outputArg] = process.argv.slice(2);
 assert(
   ["capture", "compare"].includes(mode) && referenceArg,
-  "Usage: node web/tests/visual-parity.mjs capture|compare REFERENCE_DIR [SITE_DIR] [DIFF_DIR]",
+  "Usage: node web/tests/visual-parity.mts capture|compare REFERENCE_DIR [SITE_DIR] [DIFF_DIR]",
 );
 const reference = resolve(referenceArg);
 const dist = resolve(
@@ -21,7 +24,7 @@ const output = resolve(outputArg ?? "web/build/visual-diffs");
 const origin = "http://sudo-visual.test";
 const room = "/rooms/0123456789abcdef0123456789abcdef";
 const lobbyRoom = "/rooms/123456789abcdef0123456789abcdef0";
-const types = {
+const types: Record<string, string> = {
   ".html": "text/html",
   ".css": "text/css",
   ".js": "text/javascript",
@@ -35,7 +38,7 @@ const engine = await createEngine({
     new URL("../dist/engine/sudo_core.wasm", import.meta.url),
   ),
 });
-const call = (name, ...values) =>
+const call = (name: EngineOperation, ...values: (string | number)[]) =>
   JSON.parse(engineCall(engine, name, ...values));
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
@@ -48,11 +51,11 @@ const browser = await chromium.launch({
     "--num-raster-threads=1",
   ],
 });
-const failures = [];
+const failures: string[] = [];
 let count = 0;
 let roundingPixels = 0;
 
-async function snapshot(page, repaint = false) {
+async function snapshot(page: Page, repaint = false) {
   await page.evaluate(async (repaint) => {
     // Repaint inline images in the same frame in either renderer. Chromium can
     // resample an SVG differently when one client reuses its composited layer.
@@ -61,8 +64,8 @@ async function snapshot(page, repaint = false) {
       const root = document.documentElement;
       const opacity = root.style.opacity;
       root.style.opacity = "0.99";
-      await new Promise((ready) =>
-        requestAnimationFrame(() => requestAnimationFrame(ready)),
+      await new Promise<void>((ready) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => ready())),
       );
       root.style.opacity = opacity;
     }
@@ -70,8 +73,8 @@ async function snapshot(page, repaint = false) {
     await Promise.all(
       Array.from(document.images, (image) => image.decode().catch(() => {})),
     );
-    await new Promise((ready) =>
-      requestAnimationFrame(() => requestAnimationFrame(ready)),
+    await new Promise<void>((ready) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => ready())),
     );
   }, repaint);
   return page.screenshot({
@@ -81,16 +84,28 @@ async function snapshot(page, repaint = false) {
   });
 }
 
-async function pixelDifference(page, expected, actual) {
+type PixelChanges = {
+  count: number;
+  maxDelta: number;
+  blendPixels: number;
+  edgePixels: number;
+  strongPixels: number;
+  roundingEdges: number;
+  png: number[];
+};
+type PixelDifference = { count: 0 | null } | PixelChanges;
+
+async function pixelDifference(page: Page, expected: Buffer, actual: Buffer): Promise<PixelDifference> {
   if (actual.equals(expected)) return { count: 0 };
   return page.evaluate(
     async ([left, right]) => {
-      async function pixels(base64) {
+      async function pixels(base64: string) {
         const bitmap = await createImageBitmap(
           await (await fetch("data:image/png;base64," + base64)).blob(),
         );
         const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
         const context = canvas.getContext("2d", { willReadFrequently: true });
+        if (!context) throw new Error("Could not decode screenshot pixels.");
         context.drawImage(bitmap, 0, 0);
         return {
           canvas,
@@ -111,7 +126,7 @@ async function pixelDifference(page, expected, actual) {
       let edgePixels = 0;
       let strongPixels = 0;
       let roundingEdges = 0;
-      function nearEdge(index, contrast) {
+      function nearEdge(index: number, contrast: number) {
         const pitch = before.image.width * 4;
         const row = index % pitch;
         const columns = [
@@ -156,7 +171,7 @@ async function pixelDifference(page, expected, actual) {
           after.image.data[index + 3] = 70;
         }
       }
-      if (!count) return { count };
+      if (!count) return { count: 0 as const };
       after.context.putImageData(after.image, 0, 0);
       const blob = await after.canvas.convertToBlob();
       const png = new Uint8Array(await blob.arrayBuffer());
@@ -174,12 +189,12 @@ async function pixelDifference(page, expected, actual) {
   );
 }
 
-function isAntialiasing(difference) {
+function isAntialiasing(difference: PixelDifference): boolean {
   // Chromium may rasterize the same fractional edge differently after
   // compositing. Limit the exception to sparse, high-contrast edges.
   return (
     !process.env.SUDO_VISUAL_STRICT &&
-    difference.count !== null &&
+    "maxDelta" in difference &&
     ((difference.maxDelta <= 2 &&
       ((difference.count <= 256 && difference.blendPixels <= 16) ||
         (difference.count <= 512 &&
@@ -192,7 +207,7 @@ function isAntialiasing(difference) {
   );
 }
 
-async function screen(page, name) {
+async function screen(page: Page, name: string) {
   let actual = await snapshot(page);
   const file = name + ".png";
   count++;
@@ -209,7 +224,7 @@ async function screen(page, name) {
   for (
     let index = 0;
     index < 2 &&
-    difference.count > 0 &&
+    difference.count !== null && difference.count > 0 &&
     difference.count <= 256 &&
     !isAntialiasing(difference);
     index++
@@ -218,14 +233,14 @@ async function screen(page, name) {
     difference = await pixelDifference(page, expected, actual);
   }
   if (difference.count === 0) return;
-  if (isAntialiasing(difference)) {
+  if (difference.count !== null && isAntialiasing(difference)) {
     roundingPixels += difference.count;
     return;
   }
   await mkdir(output, { recursive: true });
   await writeFile(join(output, name + "-expected.png"), expected);
   await writeFile(join(output, name + "-actual.png"), actual);
-  if (difference.png)
+  if ("png" in difference && difference.png)
     await writeFile(
       join(output, name + "-diff.png"),
       Buffer.from(difference.png),
@@ -245,16 +260,16 @@ function start() {
   );
 }
 
-async function visit(context, path) {
+async function visit(context: BrowserContext, path: string) {
   const page = await context.newPage();
-  const errors = [];
+  const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.setDefaultTimeout(8000);
   await page.goto(origin + path);
   return { page, errors };
 }
 
-async function review(layout, viewport, phone) {
+async function review(layout: string, viewport: ViewportSize, phone: boolean) {
   const context = await browser.newContext({
     viewport,
     deviceScaleFactor: 1,
@@ -303,7 +318,7 @@ async function review(layout, viewport, phone) {
       });
     if (pathname.startsWith("/api/v1" + room + "/")) {
       const seat = 1;
-      const view = call("view", seat);
+      const view: ChoiceView = call("view", seat);
       const endpoint = pathname.split("/").at(-1);
       if (endpoint === "lobby")
         return route.fulfill({
@@ -321,7 +336,7 @@ async function review(layout, viewport, phone) {
             status: 409,
             json: { error: "Stale choices." },
           });
-        const probe = (batch) =>
+        const probe: ChoiceProbe = (batch) =>
           engineCall(engine, "probe", seat, revision, batch.join("\n"));
         return route.fulfill({
           json: command
@@ -355,7 +370,7 @@ async function review(layout, viewport, phone) {
 
     const lobby = await visit(context, lobbyRoom);
     await lobby.page.getByRole("heading", { name: "Match settings" }).waitFor();
-    // The post-migration seat badge is covered by browser.mjs.
+    // The post-migration seat badge is covered by browser.mts.
     await lobby.page.addStyleTag({ content: ".seat-you { display: none; }" });
     await screen(lobby.page, layout + "-lobby");
     assert.deepEqual(lobby.errors, []);
@@ -399,7 +414,7 @@ async function review(layout, viewport, phone) {
     );
     const { page, errors } = await visit(context, room);
     await page.locator(".match-shell[data-revision]").waitFor();
-    const select = async (tab) => {
+    const select = async (tab: string) => {
       if (phone)
         await page.getByRole("button", { name: /^Match menu/ }).click();
       await page.getByRole("tab", { name: tab, exact: true }).click();

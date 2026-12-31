@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import init from "../dist/engine/sudo_core.mjs";
+import type { EngineOperation } from "../engine/bridge.mts";
+import type { ChoiceView, ChoiceNode } from "../engine/choice-view.mts";
 import { engineCall } from "../engine/bridge.mts";
 import { actionNames, actionText, legalChoices } from "../engine/choices.mts";
 
@@ -9,18 +11,19 @@ const engine = await init({
     new URL("../dist/engine/sudo_core.wasm", import.meta.url),
   ),
 });
-export const expansionFixtures = [];
-let fixtureActions;
-const call = (operation, ...args) =>
+type FixtureAction = [seat: number, action: string];
+export const expansionFixtures: { name: string; seats: number; initial: string; actions: FixtureAction[] }[] = [];
+let fixtureActions: FixtureAction[] | undefined;
+const call = (operation: EngineOperation, ...args: (string | number)[]) =>
   JSON.parse(engineCall(engine, operation, ...args));
-function query(seat, command, prefix = []) {
-  const view = call("view", seat);
+function query(seat: number, command: string, prefix: string[] = []) {
+  const view: ChoiceView = call("view", seat);
   return legalChoices(view, command, prefix, (commands) =>
     engineCall(engine, "probe", seat, view.revision, commands.join("\n")),
   );
 }
 
-const trace = [
+const trace: [seat: number, command: string, args: string[]][] = [
   [3, "setup-ibm", ["D3", "strike"]],
   [4, "setup-worm", ["ranger", "F1"]],
   [2, "setup-microsoft", ["A1", "A2", "A1", "B1"]],
@@ -49,7 +52,7 @@ assert.deepEqual(
 );
 for (const [revision, [seat, command, args]] of trace.entries()) {
   const before = engineCall(engine, "save");
-  const prefix = [];
+  const prefix: string[] = [];
   for (const value of args) {
     const result = query(seat, command, prefix);
     assert(
@@ -81,8 +84,8 @@ console.log(
   "Legal IBM setup, queue, movement, defender selection, scoped interrupts and read-only probes passed.",
 );
 
-function chooseSetup(seat, command, selection = []) {
-  const prefix = [];
+function chooseSetup(seat: number, command: string, selection: string[] = []) {
+  const prefix: string[] = [];
   while (!query(seat, command, prefix).complete) {
     const choices = query(seat, command, prefix);
     const desired = selection[prefix.length];
@@ -205,7 +208,7 @@ for (const [map, expected] of [
       {},
     );
     for (let index = 0; index < 2; index++) {
-      const { landmarkSetup: placement, nodes } = call("view", 1);
+      const { landmarkSetup: placement, nodes }: { landmarkSetup: { name: string; seat: number }; nodes: ChoiceNode[] } = call("view", 1);
       assert(placement);
       const previous = nodes.find((node) =>
         node.landmarks.includes(expected),
@@ -220,7 +223,7 @@ for (const [map, expected] of [
       chooseSetup(placement.seat, "place-landmark", [next.value]);
       const after = call("view", 1);
       assert.equal(
-        after.nodes.find((node) => node.landmarks.includes(expected)).id,
+        after.nodes.find((node: ChoiceNode) => node.landmarks.includes(expected)).id,
         next.value,
       );
       found = true;
@@ -248,7 +251,7 @@ for (let overlays = 0; overlays < 8; overlays++) {
     overlays & 2 ? "8" : "6",
     overlays & 4 ? "13" : "12",
   ]);
-  assert(call("view", 1).nodes.every((node) => !expected.has(node.id)));
+  assert(call("view", 1).nodes.every((node: ChoiceNode) => !expected.has(node.id)));
 }
 assert.equal(actionText("network-hub", ["18", "3"]), "target 3 network-hub 18");
 console.log(
@@ -269,7 +272,7 @@ for (const count of [3, 4]) {
     if (initial.active !== 1 || initial.landmarkSetup?.name !== "Network Hub")
       continue;
     chooseSetup(initial.landmarkSetup.seat, "place-landmark", ["D2"]);
-    const actor = call("view", 1);
+    const actor: ChoiceView = call("view", 1);
     const payment = actor.hand.find(({ suit }) =>
       ["Network", "Root"].includes(suit),
     )?.id;
@@ -284,9 +287,9 @@ for (const count of [3, 4]) {
     }
     for (let seat = 1; seat <= count; seat++)
       chooseSetup(seat, "keep", seat === 1 ? [String(payment)] : []);
-    const { hand } = call("view", 1);
+    const { hand }: ChoiceView = call("view", 1);
     chooseSetup(1, "submit", [
-      String(hand.find(({ id }) => id !== payment).id),
+      String(hand.find(({ id }) => id !== payment)?.id),
       "recruit",
     ]);
     chooseSetup(1, "end");
@@ -386,7 +389,7 @@ for (const [faction, commands] of Object.entries(factionTurns)) {
     );
     used.add(state + "/" + available);
     if (seat === 1 && commands.includes(available)) steps.add(view.phase);
-    const choice = [];
+    const choice: string[] = [];
     while (!query(seat, available, choice).complete) {
       const next = query(seat, available, choice).options[0];
       assert(next);
@@ -420,8 +423,8 @@ for (const [faction, commands] of Object.entries(factionTurns)) {
   console.log("Full guided turn passed for " + faction + ".");
 }
 
-function apply(seat, command, args = []) {
-  let prefix = [];
+function apply(seat: number, command: string, args: string[] = []) {
+  let prefix: string[] = [];
   for (const arg of args) {
     assert(
       query(seat, command, prefix).options.some(({ value }) => value === arg),
@@ -451,7 +454,7 @@ function apply(seat, command, args = []) {
   );
 }
 
-function setupWorms(seed, roster, profiles) {
+function setupWorms(seed: number, roster: string, profiles: Record<number, string[]>) {
   assert.deepEqual(
     call(
       "create",
@@ -589,7 +592,7 @@ for (let seed = 1; seed <= 32 && !hostPlayed; seed++) {
   if (view.active === 1) continue;
   const options = query(view.active, "hop").options.map(({ value }) => value);
   const host = view.nodes.find(
-    (node) =>
+    (node: ChoiceNode) =>
       options.includes(node.id) &&
       node.slots.some((slot) => slot?.name === "Abandoned host"),
   );
@@ -790,7 +793,12 @@ assert.deepEqual(
   call("restore", "SUDO-MATCH-3\n9 42 0 0 1 0 10 6 12 0 0 0 0\n"),
   {},
 );
-const hqClearing = () => call("view", 2).nodes.find(({ id }) => id === "A1");
+const hqClearing = () => {
+  const view: ChoiceView = call("view", 2);
+  const clearing = view.nodes.find(({ id }) => id === "A1");
+  assert(clearing);
+  return clearing;
+};
 const emptySlots = hqClearing().slots;
 apply(1, "setup-microsoft", ["A1", "A2", "A1", "B1"]);
 assert.deepEqual(hqClearing().tokens, [

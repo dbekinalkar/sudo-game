@@ -12,7 +12,14 @@ import { Hand, TurnLog } from "../match-views";
 import type { ActionMenu, LegalChoices, MatchProjection } from "../protocol";
 
 type Pane =
-  "actions" | "board" | "hand" | "log" | "modules" | "players" | "sheet";
+  | "actions"
+  | "board"
+  | "board-actions"
+  | "hand"
+  | "log"
+  | "modules"
+  | "players"
+  | "sheet";
 type Snapshot = {
   view: MatchProjection &
     ActionControls["view"] &
@@ -54,7 +61,7 @@ function GameState({
   const player = view.players[(playerSeat ?? view.seat) - 1];
   const keeping = Boolean(view.keepReady && !view.keepReady[view.seat - 1]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const [prefix, setPrefix] = useState<string[]>([]);
   const [handIndex, setHandIndex] = useState(0);
   const container = useRef<HTMLDivElement>(null);
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
@@ -62,6 +69,14 @@ function GameState({
   const abend = view.results
     ?.at(-1)
     ?.changes.find(({ kind }) => kind === "abend");
+  const combined = pane === "board-actions";
+  const choices = prefix.length
+    ? draft?.next[JSON.stringify(prefix)]
+    : draft?.choices;
+  const choose = (value: string) => {
+    const next = [...prefix, value];
+    if (draft?.next[JSON.stringify(next)]) setPrefix(next);
+  };
   const nop = () => {};
 
   return (
@@ -70,7 +85,11 @@ function GameState({
       className="match-app"
       style={{ width, minHeight: 540 }}
     >
-      <div className="match-shell reduce-map-motion">
+      <div
+        className={
+          "match-shell reduce-map-motion" + (combined ? " board-workspace" : "")
+        }
+      >
         <MatchUI value={{ assets, players: view.players }}>
           {pane === "players" && <Players view={view} player={player} />}
           {pane === "modules" && <ModuleMarket view={view} />}
@@ -113,7 +132,7 @@ function GameState({
               }}
             />
           )}
-          {pane === "board" && (
+          {(pane === "board" || combined) && (
             <section
               className="board-surface"
               aria-label={"Board · " + view.map}
@@ -125,12 +144,18 @@ function GameState({
                   draw: board.drawBoard,
                   regionPosition: board.regionPosition,
                   selected,
-                  options: draft?.choices.options ?? [],
+                  options: choices?.options ?? [],
                   list,
-                  pick: setSelected,
+                  pick(site) {
+                    const option = combined
+                      ? choices?.options.find((option) => option.site === site)
+                      : undefined;
+                    if (option) choose(option.value);
+                    else setSelected(site);
+                  },
                   deselect: () => setSelected(null),
-                  choose: setSelected,
-                  choiceLabel: draft?.choices.label,
+                  choose: combined ? choose : setSelected,
+                  choiceLabel: choices?.label,
                   pending: false,
                   selectedSites: null,
                   toggleList: () => setList(!list),
@@ -142,25 +167,28 @@ function GameState({
               />
             </section>
           )}
-          {pane === "actions" && (
+          {(pane === "actions" || combined) && (
             <aside className="map-dock" aria-label="Match actions">
               <ActionRail
                 controls={{
                   view,
                   draft: draft && {
                     ...draft,
-                    prefix: picked ? [picked] : [],
-                    labels: picked
-                      ? [
-                          draft.choices.options.find(
-                            ({ value }) => value === picked,
-                          )?.label ?? picked,
-                        ]
-                      : [],
-                    choices: picked ? draft.next[picked] : draft.choices,
+                    prefix,
+                    labels: prefix.map((value, index) => {
+                      const previous = index
+                        ? draft.next[JSON.stringify(prefix.slice(0, index))]
+                        : draft.choices;
+                      return (
+                        previous.options.find(
+                          (option) => option.value === value,
+                        )?.label ?? value
+                      );
+                    }),
+                    choices,
                   },
                   abendPoints: abend?.pointsLost,
-                  board: false,
+                  board: combined,
                   tab: "Actions",
                   actionKey: draft?.command ?? "",
                   sending: false,
@@ -198,10 +226,10 @@ function GameState({
                   termInfo: help.termDescription,
                   selectHand: nop,
                   selectBoard: nop,
-                  choose: setPicked,
+                  choose,
                   confirm: nop,
-                  cancel: () => setPicked(undefined),
-                  back: () => setPicked(undefined),
+                  cancel: () => setPrefix([]),
+                  back: () => setPrefix(prefix.slice(0, -1)),
                   activate: nop,
                   play: nop,
                 }}
@@ -368,6 +396,22 @@ export const AttExchange: Story = {
 };
 export const BotnetPayloads: Story = {
   args: { fixture: "botnet-payloads", pane: "players" },
+};
+export const BotnetProbeGuess: Story = {
+  name: "Botnet · Guess a hidden Payload",
+  args: { fixture: "botnet-probe-guess", pane: "board-actions" },
+};
+export const BotnetProbeHit: Story = {
+  name: "Botnet · Correct Payload guess",
+  args: { fixture: "botnet-probe-hit", pane: "log" },
+};
+export const BotnetProbeMiss: Story = {
+  name: "Botnet · Incorrect Payload guess",
+  args: { fixture: "botnet-probe-miss", pane: "log" },
+};
+export const BotnetProbeMissAsBotnet: Story = {
+  name: "Botnet · Card gained from an incorrect guess",
+  args: { fixture: "botnet-probe-botnet-hand", pane: "hand" },
 };
 export const SwarmObjective: Story = {
   name: "AI Swarm · Objective",

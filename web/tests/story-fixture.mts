@@ -49,7 +49,7 @@ function start(
   reachCheckpoint(call, actions);
 }
 
-function capture(name: string, seat: number, command?: string) {
+function capture(name: string, seat: number, command?: string, depth = 1) {
   const view: ChoiceView = call("view", seat);
   const probe = (batch: string[]) =>
     engineCall(engine, "probe", seat, view.revision, batch.join("\n"));
@@ -58,16 +58,55 @@ function capture(name: string, seat: number, command?: string) {
     scenarios[name] = { view, menu };
     return;
   }
-  const choices = legalChoices(view, command, [], probe);
+  const draftCommand = command;
+  const next: Record<string, ReturnType<typeof legalChoices>> = {};
+  function captureChoices(prefix: string[]) {
+    const choices = legalChoices(view, draftCommand, prefix, probe);
+    if (prefix.length) next[JSON.stringify(prefix)] = choices;
+    if (prefix.length < depth)
+      for (const { value } of choices.options)
+        captureChoices([...prefix, value]);
+    return choices;
+  }
+  const choices = captureChoices([]);
   assert(choices.complete || choices.options.length, name);
-  const next = Object.fromEntries(
-    choices.options.map(({ value }) => [
-      value,
-      legalChoices(view, command, [value], probe),
-    ]),
-  );
   scenarios[name] = { view, menu, draft: { command, choices, next } };
 }
+
+start(
+  43,
+  "botnet microsoft",
+  `
+2 setup-microsoft A1 A1 A2 A2
+1 setup-botnet B3 A2 A3
+2 end|end|end
+1 end|end|end|botnet plant A2 ddos|end|end|end
+2 end
+`,
+);
+capture("botnet-probe-guess", 2, "probe", 3);
+const beforeProbe = engineCall(engine, "save");
+reachCheckpoint(call, "2 probe A2 lockout 24");
+const miss: ChoiceView = call("view", 2);
+const botnet: ChoiceView = call("view", 1);
+assert(
+  miss.nodes.find(({ id }) => id === "A2")?.tokens?.some(
+    ({ name }) => name === "Face-down Payload",
+  ),
+);
+assert(!miss.hand.some(({ id }) => id === 24));
+assert(botnet.hand.some(({ id }) => id === 24));
+capture("botnet-probe-miss", 2);
+capture("botnet-probe-botnet-hand", 1);
+assert.deepEqual(call("restore", beforeProbe), {});
+reachCheckpoint(call, "2 probe A2 ddos 24");
+const hit: ChoiceView = call("view", 2);
+assert(
+  !hit.nodes.find(({ id }) => id === "A2")?.tokens?.some(
+    ({ faction }) => faction === "Botnet",
+  ),
+);
+capture("botnet-probe-hit", 2);
 
 start(copyleftMatching.seed, copyleftRoster, copyleftMatching.actions);
 capture("copyleft-payment", 1, "copyleft");

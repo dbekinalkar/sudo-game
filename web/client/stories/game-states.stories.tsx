@@ -352,6 +352,11 @@ export const IbmRunningQueue: Story = {
   name: "IBM · Running queue",
   args: { fixture: "ibm-queue", pane: "players" },
 };
+export const IbmQueueOnPhone: Story = {
+  ...phoneViewport,
+  name: "IBM · Job queue on phone",
+  args: { fixture: "ibm-resolving-job", pane: "players", width: 390 },
+};
 export const BotnetPublicPayloads: Story = {
   name: "Botnet · Opponent view",
   args: { fixture: "botnet-public", pane: "board" },

@@ -90,6 +90,7 @@ start(
 );
 capture("interrupt-defender", 1);
 capture("interrupt-bystander", 4);
+capture("ibm-resolving-job", 3);
 capture("virus-garden", 1);
 
 start(

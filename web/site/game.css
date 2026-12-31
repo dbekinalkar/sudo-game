@@ -1653,6 +1653,20 @@ body:has(.match-app) .masthead {
 }
 
 @media (max-width: 760px) {
+  .queue-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .job-column ol {
+    padding-inline-start: 0;
+  }
+  .job-column li {
+    grid-template-columns: max-content max-content minmax(0, 1fr);
+    gap: 0.35rem;
+    align-items: center;
+  }
+  .job-status {
+    overflow-wrap: anywhere;
+  }
   .match-app .board-workspace {
     display: block;
   }

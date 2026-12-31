@@ -1,4 +1,6 @@
-import { accountLifetime, attemptLifetime } from "./accounts.mjs";
+import { accountLifetime, attemptLifetime } from "./accounts.mts";
+import type { ActivityConfig } from "./discord.mts";
+import type { WorkerEnv } from "./env.mts";
 import {
   activityIncludes,
   discordAuthorization,
@@ -9,7 +11,7 @@ import {
   discordUser,
   exchangeDiscordCode,
   validActivityInstance,
-} from "./discord.mjs";
+} from "./discord.mts";
 
 const prefix = "/api/v1/auth";
 const callbackPath = `${prefix}/discord/callback`;
@@ -22,7 +24,7 @@ const stageHint = "sudo_stage";
 const guestSeconds = 7 * 24 * 60 * 60;
 const encoder = new TextEncoder();
 
-export function failure(error, status, headers = {}) {
+export function failure(error: string, status: number, headers: Record<string, string> = {}) {
   return Response.json(
     { error },
     { status, headers: { "Cache-Control": "no-store", ...headers } },
@@ -33,7 +35,7 @@ export function randomId() {
   return crypto.randomUUID().replaceAll("-", "");
 }
 
-export function stagingAllows(env, discordId) {
+export function stagingAllows(env: WorkerEnv, discordId?: string | null) {
   if (env.STAGING_DISCORD_ONLY !== "true") return true;
   return Boolean(
     discordId &&
@@ -42,13 +44,13 @@ export function stagingAllows(env, discordId) {
   );
 }
 
-export async function requireActivityMembership(config, instance, discordId) {
+export async function requireActivityMembership(config: ActivityConfig, instance: string, discordId?: string | null) {
   try {
     if (discordId && (await activityIncludes(config, instance, discordId)))
       return null;
     return failure("Join this SUDO Activity in Discord to continue.", 403);
   } catch (error) {
-    if (error.retryAfter) {
+    if (error instanceof Error && "retryAfter" in error && error.retryAfter) {
       return failure("Discord is busy. Try again shortly.", 429, {
         "Retry-After": String(error.retryAfter),
       });
@@ -57,7 +59,7 @@ export async function requireActivityMembership(config, instance, discordId) {
   }
 }
 
-export function canCreateRoom(env, url, subject) {
+export function canCreateRoom(env: WorkerEnv, url: URL, subject?: string | null) {
   // Allow guest hosts on the loopback development server.
   return Boolean(
     subject ||
@@ -72,7 +74,7 @@ function secretToken() {
   return randomId() + randomId();
 }
 
-function readCookie(request, name, length) {
+function readCookie(request: Request, name: string, length: number) {
   return (
     request.headers
       .get("Cookie")
@@ -82,28 +84,28 @@ function readCookie(request, name, length) {
   );
 }
 
-function cookie(url, name, value, seconds, path = "/") {
+function cookie(url: URL, name: string, value: string, seconds: number, path = "/") {
   const secure = url.protocol === "https:" ? "; Secure" : "";
   return `${name}=${value}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure}`;
 }
 
-function activitySession(config, value, seconds) {
+function activitySession(config: ActivityConfig, value: string, seconds: number) {
   return `${activityCookie}=${value}; Domain=${new URL(config.origin).hostname}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${seconds}`;
 }
 
-export function issueGuest(url, guest) {
+export function issueGuest(url: URL, guest: string) {
   return cookie(url, guestCookie, guest, guestSeconds);
 }
 
 // UI hint only. Every staging room request verifies the HttpOnly account cookie.
-function browserStageHint(url, seconds) {
+function browserStageHint(url: URL, seconds: number) {
   return cookie(url, stageHint, seconds ? "1" : "", seconds).replace(
     "; HttpOnly",
     "",
   );
 }
 
-async function digest(value) {
+async function digest(value: string) {
   const bytes = new Uint8Array(
     await crypto.subtle.digest("SHA-256", encoder.encode(value)),
   );
@@ -115,7 +117,7 @@ async function digest(value) {
 
 // Room membership has one stable subject, with either a legacy guest cookie
 // or a separately revocable application session as its credential.
-export async function resolvePlayer(request, env, activity) {
+export async function resolvePlayer(request: Request, env: WorkerEnv, activity: ActivityConfig | null) {
   const guest = activity ? null : readCookie(request, guestCookie, 32);
   const token = readCookie(
     request,
@@ -130,7 +132,7 @@ export async function resolvePlayer(request, env, activity) {
   return { guest, tokenHash, subject, player: subject ?? guest, expires: session?.expires };
 }
 
-function result(url, outcome, returnTo = "/", token) {
+function result(url: URL, outcome: string, returnTo = "/", token?: string) {
   const destination = new URL(returnTo, url.origin);
   destination.searchParams.set("discord", outcome);
   const headers = new Headers({
@@ -155,15 +157,15 @@ const routes = new Map([
   [`${prefix}/signout`, "POST"],
 ]);
 
-export function authRoute(path) {
+export function authRoute(path: string) {
   return routes.get(path);
 }
 
-export function isDiscordCallback(path) {
+export function isDiscordCallback(path: string) {
   return path === callbackPath;
 }
 
-export async function accountRequest(request, env, url, body, activity) {
+export async function accountRequest(request: Request, env: WorkerEnv, url: URL, body: Record<string, unknown>, activity: ActivityConfig | null) {
   const config = activity ? null : discordConfiguration(env, url, callbackPath);
   const staging = env.STAGING_DISCORD_ONLY === "true";
   const { guest, tokenHash, subject } = await resolvePlayer(
@@ -315,7 +317,7 @@ export async function accountRequest(request, env, url, body, activity) {
   if (!config) return failure("Discord sign-in is unavailable here.", 503);
   const { mode, returnTo } = body;
   if (
-    !["link", "signin", "refresh"].includes(mode) ||
+    (mode !== "link" && mode !== "signin" && mode !== "refresh") ||
     typeof returnTo !== "string" ||
     !/^(?:\/|\/my-rooms|\/lobbies|\/rooms\/[a-f0-9]{32})$/.test(returnTo)
   )

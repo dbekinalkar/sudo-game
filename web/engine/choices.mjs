@@ -1,5 +1,5 @@
 import { actionNames } from "../site/action-names.mjs";
-import { awsSetupDistribution, factions } from "../site/setup.mjs";
+import { awsSetupDistribution, factions } from "../site/setup.mts";
 import {
   expansionRows,
   expansionField,

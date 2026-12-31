@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import createEngine from "../dist/engine/sudo_core.mjs";
-import { engineCall } from "../engine/bridge.mjs";
+import { engineCall } from "../engine/bridge.mts";
 import { legalChoices } from "../engine/choices.mjs";
 
 const wasmBinary = await readFile(

@@ -4,7 +4,7 @@ const source = readFileSync(
   new URL("../../design/game/DECKS.md", import.meta.url),
   "utf8",
 );
-const cards = {};
+const cards: Record<string, { cost: string; type: string; effect: string }> = {};
 for (const line of source.split("\n")) {
   if (!line.startsWith("| ")) continue;
   const [name, printing, copies, cost, type, effect] = line

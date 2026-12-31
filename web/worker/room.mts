@@ -1,8 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
-import { engineCall } from "../engine/bridge.mjs";
+import { engineCall } from "../engine/bridge.mts";
+import type { MatchEngine } from "../engine/bridge.mts";
+import type { WorkerEnv } from "./env.mts";
 import { actionMenu, actionText, legalChoices } from "../engine/choices.mjs";
-import { loadEngine } from "./engine.mjs";
-import { rosterError, wormPacks } from "../site/setup.mjs";
+import { loadEngine } from "./engine.mts";
+import { rosterError, wormPacks } from "../site/setup.mts";
 
 const defaultRoster = ["microsoft", "ibm", "gnu", "virus", "worm"];
 const maps = [
@@ -18,13 +20,44 @@ const roomLifetime = 7 * 24 * 60 * 60 * 1000;
 const eventLease = 10 * 60 * 1000;
 const lobbyConnections = 12;
 const seatConnections = 2;
-export function roomLifetimeMs(env) {
+export function roomLifetimeMs(env: WorkerEnv) {
   const ttl = Number(env.ROOM_TTL_SECONDS);
   return Number.isSafeInteger(ttl) && ttl > 0
     ? Math.min(ttl * 1000, roomLifetime)
     : roomLifetime;
 }
-const defaultConfig = {
+type RoomConfiguration = {
+  players: number;
+  map: string;
+  deck: string;
+  setup: string;
+  factions: string[];
+  landmarks: number;
+  overlays?: number;
+  wormPack?: string;
+  relocateLandmark?: boolean;
+};
+
+type Member = { session: string; ready: boolean };
+type Receipt = { id: string; action: string; expected: number; revision: number };
+type Subscription = { seat: number; expires: number; activity: boolean };
+
+type StoredRoom = {
+  config: RoomConfiguration;
+  members: (Member | null)[];
+  expires: number;
+  revision: number;
+  record: string | null;
+  receipts: Partial<Record<number, Receipt>>;
+};
+
+export type RoomRequest = {
+  operation: string;
+  session: string | null;
+  body: Record<string, unknown>;
+};
+
+const defaultConfig: RoomConfiguration = {
   players: 2,
   map: "campus",
   deck: "base",
@@ -35,18 +68,18 @@ const defaultConfig = {
   wormPack: "base",
 };
 
-function response(value, status = 200) {
+function response(value: unknown, status = 200) {
   return Response.json(value, {
     status,
     headers: { "Cache-Control": "no-store" },
   });
 }
 
-function failure(error, status = 400) {
+function failure(error: string, status = 400) {
   return response({ error }, status);
 }
 
-function closeSubscription(socket, code, reason) {
+function closeSubscription(socket: WebSocket, code: number, reason: string) {
   try {
     socket.close(code, reason);
   } catch {
@@ -54,7 +87,7 @@ function closeSubscription(socket, code, reason) {
   }
 }
 
-function validArgument(command, value) {
+function validArgument(command: string, value: unknown): value is string {
   return (
     typeof value === "string" &&
     (/^[a-z0-9-]{1,40}$/i.test(value) ||
@@ -62,7 +95,7 @@ function validArgument(command, value) {
   );
 }
 
-function validConfiguration(config) {
+function validConfiguration(config: Record<string, unknown>): config is RoomConfiguration {
   if (!config || typeof config !== "object") return false;
   const {
     players,
@@ -76,16 +109,16 @@ function validConfiguration(config) {
     relocateLandmark = false,
   } = config;
   return (
-    [2, 3, 4].includes(players) &&
-    maps.includes(map) &&
-    decks.includes(deck) &&
-    ["standard", "advanced", "draft"].includes(setup) &&
-    [0, 1, 2].includes(landmarks) &&
+    typeof players === "number" && [2, 3, 4].includes(players) &&
+    typeof map === "string" && maps.includes(map) &&
+    typeof deck === "string" && decks.includes(deck) &&
+    typeof setup === "string" && ["standard", "advanced", "draft"].includes(setup) &&
+    typeof landmarks === "number" && [0, 1, 2].includes(landmarks) &&
     (setup !== "standard" || landmarks === 0) &&
     typeof relocateLandmark === "boolean" &&
     (!relocateLandmark ||
       (landmarks > 0 && ["firewall", "switchboard"].includes(map))) &&
-    Number.isInteger(overlays) &&
+    typeof overlays === "number" && Number.isInteger(overlays) &&
     overlays >= 0 &&
     overlays <= 7 &&
     wormPacks.some(([id]) => wormPack === id) &&
@@ -93,7 +126,7 @@ function validConfiguration(config) {
   );
 }
 
-function createMatch(engine, seed, config) {
+function createMatch(engine: MatchEngine, seed: number, config: RoomConfiguration): { error?: string } {
   const {
     map,
     deck,
@@ -123,8 +156,14 @@ function createMatch(engine, seed, config) {
   );
 }
 
-export class Room extends DurableObject {
-  constructor(ctx, env) {
+export class Room extends DurableObject<WorkerEnv> {
+  private readonly lifetime: number;
+  private readonly sql: SqlStorage;
+  private readonly accounts: DurableObjectStub<import("./accounts.mts").Accounts>;
+  private engine: MatchEngine | null;
+  private loaded: string | null;
+
+  constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env);
     this.lifetime = roomLifetimeMs(env);
     this.sql = ctx.storage.sql;
@@ -136,15 +175,15 @@ export class Room extends DurableObject {
     this.loaded = null;
   }
 
-  async fetch(request) {
+  async fetch(request: Request) {
     if (new URL(request.url).pathname === "/events" &&
         request.headers.get("Upgrade")?.toLowerCase() === "websocket")
       return this.subscribe(request);
-    const event = await request.json();
+    const event = await request.json<RoomRequest>();
     return this.ctx.blockConcurrencyWhile(() => this.dispatch(event));
   }
 
-  subscribe(request) {
+  subscribe(request: Request) {
     const room = this.read();
     const now = Date.now();
     if (!room || now >= room.expires)
@@ -163,7 +202,8 @@ export class Room extends DurableObject {
     let open = 0;
     for (const socket of this.ctx.getWebSockets(tag)) {
       if (socket.readyState !== WebSocket.OPEN) continue;
-      if (socket.deserializeAttachment()?.expires > now) open++;
+      const subscription = socket.deserializeAttachment() as Subscription | null;
+      if (subscription && subscription.expires > now) open++;
       else closeSubscription(socket, 4001, "Renew subscription");
     }
     if (open >= (seat ? seatConnections : lobbyConnections))
@@ -183,7 +223,7 @@ export class Room extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  async publish(scope, revision) {
+  async publish(scope: "lobby" | "match", revision: number) {
     const sockets = this.ctx.getWebSockets();
     if (!sockets.length) return;
     await this.ctx.storage.sync();
@@ -191,7 +231,7 @@ export class Room extends DurableObject {
     const now = Date.now();
     for (const socket of sockets) {
       try {
-        const subscription = socket.deserializeAttachment();
+        const subscription = socket.deserializeAttachment() as Subscription | null;
         if (!subscription || subscription.expires <= now)
           closeSubscription(socket, 4001, "Renew subscription");
         else if ((subscription.activity
@@ -208,11 +248,11 @@ export class Room extends DurableObject {
     }
   }
 
-  webSocketMessage(socket) {
+  webSocketMessage(socket: WebSocket) {
     closeSubscription(socket, 1008, "Room events are read-only");
   }
 
-  webSocketClose(socket) {
+  webSocketClose(socket: WebSocket) {
     closeSubscription(socket, 1000, "Subscription closed");
   }
 
@@ -229,26 +269,26 @@ export class Room extends DurableObject {
     }
   }
 
-  read() {
+  read(): StoredRoom | null {
     const row = this.sql
-      .exec("SELECT data FROM room WHERE id = 1")
+      .exec<{ data: string }>("SELECT data FROM room WHERE id = 1")
       .toArray()[0];
     return row ? JSON.parse(row.data) : null;
   }
 
-  save(room) {
+  save(room: StoredRoom) {
     this.sql.exec(
       "INSERT OR REPLACE INTO room (id, data) VALUES (1, ?)",
       JSON.stringify(room),
     );
   }
 
-  async lobby(room, session, includeNames = true) {
+  async lobby(room: StoredRoom, session: string | null, includeNames = true) {
     const names = includeNames
       ? new Map(
           (
             await this.accounts.seatNames(
-              room.members.filter(Boolean).map((member) => member.session),
+              room.members.filter((member) => member !== null).map((member) => member.session),
             )
           ).map(({ subject, username }) => [subject, username]),
         )
@@ -282,7 +322,7 @@ export class Room extends DurableObject {
     };
   }
 
-  async guestName(session) {
+  async guestName(session: string) {
     const digest = await crypto.subtle.digest(
       "SHA-256",
       new TextEncoder().encode(`${this.ctx.id}:${session}`),
@@ -295,24 +335,25 @@ export class Room extends DurableObject {
     return `Guest ${code}`;
   }
 
-  async match(room) {
+  async match(record: string) {
     this.engine ??= await loadEngine();
-    if (this.loaded !== room.record) {
+    if (this.loaded !== record) {
       const restored = JSON.parse(
-        engineCall(this.engine, "restore", room.record),
+        engineCall(this.engine, "restore", record),
       );
       if (restored.error) return null;
-      this.loaded = room.record;
+      this.loaded = record;
     }
     return this.engine;
   }
 
-  async dispatch({ operation, session, body }) {
+  async dispatch({ operation, session, body }: RoomRequest) {
     let room = this.read();
     if (operation === "create" || operation === "activity-open") {
       if (!session) return failure("Guest session required.", 401);
       const shared = operation === "activity-open";
-      if (shared && body.expiresAt <= Date.now())
+      const expires = shared ? body.expiresAt : Date.now() + this.lifetime;
+      if (typeof expires !== "number" || (shared && expires <= Date.now()))
         return failure("The Activity room expired. Open it again.", 409);
       if (room) {
         if (!shared) return failure("Room ID already used.", 409);
@@ -323,7 +364,7 @@ export class Room extends DurableObject {
           ? { ...defaultConfig, players: 4, factions: defaultRoster.slice(0, 4) }
           : defaultConfig,
         members: [{ session, ready: false }],
-        expires: shared ? body.expiresAt : Date.now() + this.lifetime,
+        expires,
         revision: 0,
         record: null,
         receipts: {},
@@ -342,16 +383,17 @@ export class Room extends DurableObject {
     if (operation === "join") {
       if (index >= 0) return response(await this.lobby(room, session));
       if (room.record) return failure("The match has already started.", 409);
+      const { seat } = body;
       if (
         !session ||
-        !Number.isInteger(body.seat) ||
-        body.seat < 1 ||
-        body.seat > room.config.players
+        typeof seat !== "number" || !Number.isInteger(seat) ||
+        seat < 1 ||
+        seat > room.config.players
       )
         return failure("Choose an open seat.");
-      if (room.members[body.seat - 1])
+      if (room.members[seat - 1])
         return failure("That seat is already claimed.", 409);
-      room.members[body.seat - 1] = { session, ready: false };
+      room.members[seat - 1] = { session, ready: false };
     } else {
       if (index < 0) return failure("Claim a seat to access the match.", 403);
       if (
@@ -360,7 +402,7 @@ export class Room extends DurableObject {
         operation === "choices"
       ) {
         if (!room.record) return failure("The match has not started.", 409);
-        const engine = await this.match(room);
+        const engine = await this.match(room.record);
         if (!engine)
           return failure("The saved match could not be restored.", 500);
         if (operation === "view") {
@@ -369,9 +411,9 @@ export class Room extends DurableObject {
         if (operation === "choices") {
           const { revision, command, prefix = [] } = body;
           const view = JSON.parse(engineCall(engine, "view", index + 1));
-          if (revision !== view.revision)
+          if (typeof revision !== "number" || revision !== view.revision)
             return failure("This view is stale. Refresh your choices.", 409);
-          const probe = (batch) =>
+          const probe = (batch: string[]) =>
             engineCall(engine, "probe", index + 1, revision, batch.join("\n"));
           if (command === undefined)
             return response(actionMenu(view, probe));
@@ -388,7 +430,7 @@ export class Room extends DurableObject {
         if (
           typeof id !== "string" ||
           !/^[a-z0-9-]{1,64}$/i.test(id) ||
-          !Number.isSafeInteger(revision) ||
+          typeof revision !== "number" || !Number.isSafeInteger(revision) ||
           revision < 0 ||
           typeof command !== "string" ||
           !/^[a-z][a-z-]{0,39}$/.test(command) ||
@@ -416,7 +458,7 @@ export class Room extends DurableObject {
             ? response({ revision: receipt.revision })
             : failure("That submission ID was already used.", 409);
         }
-        const result = JSON.parse(
+        const result: { error?: string; stale?: boolean } = JSON.parse(
           engineCall(engine, "action", index + 1, revision, action),
         );
         if (result.error)
@@ -441,7 +483,8 @@ export class Room extends DurableObject {
       if (operation === "ready") {
         if (typeof body.ready !== "boolean")
           return failure("Choose a readiness state.");
-        room.members[index].ready = body.ready;
+        const member = room.members[index];
+        if (member) member.ready = body.ready;
       } else if (operation === "configure" || operation === "start") {
         if (index !== 0) return failure("Only the host can do that.", 403);
         if (operation === "configure") {

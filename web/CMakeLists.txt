@@ -8,27 +8,30 @@ endif()
 add_subdirectory(../game game-core EXCLUDE_FROM_ALL)
 
 set(site_dir "${CMAKE_CURRENT_SOURCE_DIR}/dist")
-find_program(NODE_EXECUTABLE node REQUIRED)
+find_program(NPM_EXECUTABLE npm REQUIRED)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/../design/game/MAPS.md"
-  "${CMAKE_CURRENT_SOURCE_DIR}/engine/board-positions.mjs")
-execute_process(COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/engine/board-positions.mjs"
+  "${CMAKE_CURRENT_SOURCE_DIR}/engine/board-positions.mts")
+execute_process(COMMAND "${NPM_EXECUTABLE}" exec --no -- tsx engine/board-positions.mts
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   OUTPUT_VARIABLE board_positions COMMAND_ERROR_IS_FATAL ANY)
-configure_file(site/positions.mjs.in "${site_dir}/positions.mjs" @ONLY)
+file(CONFIGURE OUTPUT "${site_dir}/positions.mjs" CONTENT "export const landscapes = @board_positions@;\n" @ONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/../design/game/DECKS.md"
-  "${CMAKE_CURRENT_SOURCE_DIR}/engine/card-text.mjs")
-execute_process(COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/engine/card-text.mjs"
+  "${CMAKE_CURRENT_SOURCE_DIR}/engine/card-text.mts")
+execute_process(COMMAND "${NPM_EXECUTABLE}" exec --no -- tsx engine/card-text.mts
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   OUTPUT_VARIABLE card_text COMMAND_ERROR_IS_FATAL ANY)
-configure_file(site/cards.mjs.in "${site_dir}/cards.mjs" @ONLY)
+file(CONFIGURE OUTPUT "${site_dir}/cards.mjs" CONTENT "export const catalog = @card_text@;\n" @ONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/../design/game/LAW.md"
-  "${CMAKE_CURRENT_SOURCE_DIR}/engine/worm-profile-text.mjs")
-execute_process(COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/engine/worm-profile-text.mjs"
+  "${CMAKE_CURRENT_SOURCE_DIR}/engine/worm-profile-text.mts")
+execute_process(COMMAND "${NPM_EXECUTABLE}" exec --no -- tsx engine/worm-profile-text.mts
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   OUTPUT_VARIABLE worm_profile_text COMMAND_ERROR_IS_FATAL ANY)
-configure_file(site/worm-profiles.mjs.in "${site_dir}/worm-profiles.mjs" @ONLY)
-foreach(asset IN ITEMS index.html entry.mjs preview.html browser.mjs preview.mjs game.mjs match.mjs match-assets.mjs game.css ui.mjs board.mjs rules.mjs descriptions.mjs turn.mjs routes.mjs cues.mjs results.mjs
-    action-names.mjs setup.mjs worms.mjs account.mjs api.mjs site.css assets/colors.css assets/phrases.mjs assets/icons.mjs assets/sound.mjs assets/campus-in-play.webp)
+file(CONFIGURE OUTPUT "${site_dir}/worm-profiles.mjs" CONTENT "export const profileAbilities = @worm_profile_text@;\n" @ONLY)
+foreach(asset IN ITEMS index.html entry.mjs preview.html browser.mjs game.mjs match.mjs match-assets.mjs game.css ui.mjs board.mjs rules.mjs descriptions.mjs turn.mjs routes.mjs cues.mjs results.mjs
+    action-names.mjs worms.mjs account.mjs api.mjs site.css assets/colors.css assets/phrases.mjs assets/icons.mjs assets/sound.mjs assets/campus-in-play.webp)
   configure_file("site/${asset}" "${site_dir}/${asset}" COPYONLY)
 endforeach()
 
@@ -79,7 +82,26 @@ set_target_properties(sudo_web_core PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${site_dir}/engine"
 )
 
-find_program(NPM_EXECUTABLE npm REQUIRED)
+file(GLOB_RECURSE site_typescript CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "site/*.mts")
+set(site_modules "")
+foreach(source IN LISTS site_typescript)
+  if(NOT source MATCHES "\\.d\\.mts$")
+    string(REGEX REPLACE "^site/(.*)\\.mts$" "\\1.mjs" module "${source}")
+    list(APPEND site_modules "${site_dir}/${module}")
+  endif()
+endforeach()
+add_custom_command(
+  OUTPUT ${site_modules}
+  COMMAND "${NPM_EXECUTABLE}" exec --no -- tsc -p tsconfig.site.json
+    --outDir "${CMAKE_CURRENT_BINARY_DIR}/site-js"
+  COMMAND "${CMAKE_COMMAND}" -E copy_directory
+    "${CMAKE_CURRENT_BINARY_DIR}/site-js/site" "${site_dir}"
+  DEPENDS ${site_typescript} engine/bridge.mts tsconfig.site.json package-lock.json
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+  VERBATIM
+)
+add_custom_target(sudo_site_modules ALL DEPENDS ${site_modules})
+
 set(client_source "${CMAKE_CURRENT_SOURCE_DIR}/client")
 set(match_pane "${site_dir}/react/match-pane.mjs")
 set(room_data "${site_dir}/react/room-data.mjs")

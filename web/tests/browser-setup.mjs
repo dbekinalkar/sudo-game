@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { awsSetupDistribution } from "../site/setup.mjs";
+import { awsSetupDistribution } from "../site/setup.mts";
 
 const base = process.argv[2] ?? "http://127.0.0.1:8787";
 const browser = await chromium.launch({

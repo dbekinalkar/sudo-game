@@ -1,6 +1,6 @@
 {
   "name": "sudo-web",
-  "main": "./worker/index.mjs",
+  "main": "./worker/index.mts",
   "compatibility_date": "2026-12-24",
   "durable_objects": {
     "bindings": [

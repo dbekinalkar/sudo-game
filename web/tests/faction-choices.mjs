@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import create from "../dist/engine/sudo_core.mjs";
-import { engineCall } from "../engine/bridge.mjs";
+import { engineCall } from "../engine/bridge.mts";
 import { legalChoices } from "../engine/choices.mjs";
 import { reachCheckpoint, trials } from "./faction-scenarios.mjs";
 

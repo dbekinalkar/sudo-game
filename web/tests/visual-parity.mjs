@@ -4,7 +4,7 @@ import { join, resolve, extname, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import createEngine from "../dist/engine/sudo_core.mjs";
-import { engineCall } from "../engine/bridge.mjs";
+import { engineCall } from "../engine/bridge.mts";
 import { actionMenu, legalChoices } from "../engine/choices.mjs";
 import { reachCheckpoint } from "./faction-scenarios.mjs";
 

@@ -1,11 +1,13 @@
-import { readPreview } from "../site/preview.mjs";
-import { loadEngine } from "./engine.mjs";
+import { readPreview } from "../site/preview.mts";
+import { loadEngine } from "./engine.mts";
 import {
   activityConfiguration,
   discordProvider,
   validActivityInstance,
-} from "./discord.mjs";
-import { roomLifetimeMs } from "./room.mjs";
+} from "./discord.mts";
+import { roomLifetimeMs } from "./room.mts";
+import type { Room, RoomRequest } from "./room.mts";
+import type { WorkerEnv } from "./env.mts";
 import {
   accountRequest,
   authRoute,
@@ -17,12 +19,13 @@ import {
   requireActivityMembership,
   resolvePlayer,
   stagingAllows,
-} from "./auth.mjs";
+} from "./auth.mts";
 
-export { Accounts } from "./accounts.mjs";
-export { Room } from "./room.mjs";
+export { Accounts } from "./accounts.mts";
+export { Room } from "./room.mts";
 
-let preview;
+type Lobby = Awaited<ReturnType<Room["lobby"]>>;
+let preview: ReturnType<typeof loadEngine> | undefined;
 const operations = {
   lobby: "GET",
   view: "GET",
@@ -43,22 +46,28 @@ const previewAssets = new Set([
   "/browser.mjs",
 ]);
 
-function roomRequest(env, id, operation, session, body) {
+function roomRequest(
+  env: WorkerEnv,
+  id: string,
+  operation: RoomRequest["operation"],
+  session: RoomRequest["session"],
+  body?: RoomRequest["body"],
+) {
   return env.ROOMS.getByName(id).fetch("https://room.internal/request", {
     method: "POST",
     body: JSON.stringify({ operation, session, body }),
   });
 }
 
-async function rememberRoom(env, subject, room, result) {
-  const { seat, expiresAt } = await result.clone().json();
+async function rememberRoom(env: WorkerEnv, subject: string, room: string, result: Response) {
+  const { seat, expiresAt } = await result.clone().json<Lobby>();
   if (seat)
     await env.ACCOUNTS.getByName("accounts")
       .rememberRoom(subject, room, expiresAt)
       .catch(() => console.warn("Could not index the player's room."));
 }
 
-async function playerRooms(env, player, after) {
+async function playerRooms(env: WorkerEnv, player: string | null, after: string) {
   const ids = player
     ? await env.ACCOUNTS.getByName("accounts").rooms(player, after)
     : [];
@@ -67,8 +76,7 @@ async function playerRooms(env, player, after) {
       const result = await roomRequest(env, id, "summary", player);
       if (result.status === 404) return null;
       if (!result.ok) throw new Error("Could not load room");
-      const { seat, host, config, seats, started, expiresAt } =
-        await result.json();
+      const { seat, host, config, seats, started, expiresAt } = await result.json<Lobby>();
       if (!seat) return null;
       return {
         id,
@@ -92,7 +100,7 @@ async function playerRooms(env, player, after) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request: Request, env: WorkerEnv) {
     const url = new URL(request.url);
     const local = localHosts.includes(url.hostname);
     if (previewAssets.has(url.pathname))
@@ -120,8 +128,8 @@ export default {
       ? "GET"
       : create || sharedRoom
         ? "POST"
-        : Object.hasOwn(operations, operation)
-          ? operations[operation]
+        : operation && Object.hasOwn(operations, operation)
+          ? operations[operation as keyof typeof operations]
           : null;
     const method = auth ?? roomMethod;
     if (!method) return failure("Unknown API route", 404);
@@ -161,12 +169,12 @@ export default {
       });
 
     const identity = auth ? null : await resolvePlayer(request, env, activity);
-    if (activity && !auth && !identity.subject)
+    if (activity && !auth && !identity?.subject)
       return failure("Sign in through Discord to use the Activity.", 401);
     const staging = env.STAGING_DISCORD_ONLY === "true";
-    let discordId;
+    let discordId: string | null | undefined;
     if (!auth && (staging || sharedRoom || (activity && operation === "join"))) {
-      if (!identity.subject)
+      if (!identity?.subject)
         return failure("Sign in with Discord to use staging.", 401);
       discordId = await env.ACCOUNTS.getByName("accounts").linked(
         discordProvider,
@@ -178,13 +186,13 @@ export default {
           403,
         );
     }
-    if (create && !canCreateRoom(env, url, identity.subject))
+    if (create && !canCreateRoom(env, url, identity?.subject))
       return failure(
         "Sign in with Discord to create a room. Guests can join by invite.",
         401,
       );
 
-    let body = {};
+    let body: Record<string, unknown> = {};
     if (method === "POST") {
       if (!request.headers.get("Content-Type")?.startsWith("application/json"))
         return failure("Use application/json.", 415);
@@ -213,16 +221,17 @@ export default {
     }
 
     if (auth) return accountRequest(request, env, url, body, activity);
+    if (!identity) return failure("Unknown API route", 404);
 
     const { player } = identity;
-    if (subscription) {
+    if (subscription && route) {
       const headers = new Headers({ Upgrade: "websocket" });
       if (activity) headers.set("X-Room-Surface", "activity");
       if (player) headers.set("X-Room-Player", player);
       if (identity.expires) headers.set("X-Room-Session-Expiry", String(identity.expires));
       return env.ROOMS.getByName(route[1]).fetch("https://room.internal/events", { headers });
     }
-    if (sharedRoom) {
+    if (sharedRoom && activity && player) {
       if (!validActivityInstance(body.instance))
         return failure("Invalid Discord Activity instance.", 400);
       const limit = await env.ROOM_CREATION_LIMIT.limit({
@@ -265,7 +274,8 @@ export default {
     }
     const issueSession = !player && (create || operation === "join");
     const session = issueSession ? randomId() : player;
-    const room = create ? randomId() : route[1];
+    const room = create ? randomId() : route?.[1];
+    if (!room || !operation) return failure("Unknown API route", 404);
     if (activity && operation === "join") {
       const instance = await env.ACCOUNTS.getByName("accounts")
         .activityInstance(activity.clientId, room);
@@ -287,7 +297,7 @@ export default {
     if (!result.ok || (!create && !issueSession && !advertiseEvents)) return result;
     const headers = new Headers(result.headers);
     if (advertiseEvents) headers.set("X-Sudo-Room-Events", "1");
-    if (issueSession) headers.set("Set-Cookie", issueGuest(url, session));
+    if (issueSession && session) headers.set("Set-Cookie", issueGuest(url, session));
     if (create) headers.set("Location", `/rooms/${room}`);
     return new Response(result.body, { status: result.status, headers });
   },

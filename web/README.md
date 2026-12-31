@@ -12,6 +12,7 @@ From any directory inside the repository, use absolute paths to build the core a
 
 ```sh
 sudo_repo="$(git rev-parse --show-toplevel)"
+npm ci --prefix "$sudo_repo/web"
 npm ci --prefix "$sudo_repo/web/activity"
 npm ci --prefix "$sudo_repo/web/client"
 direnv allow "$sudo_repo" &&
@@ -23,6 +24,7 @@ direnv allow "$sudo_repo" &&
 Direnv sources the WASM Conan script for these commands and sets `EMSDK_PYTHON` to the local uv environment. To build without direnv, go to the repository root and source `game/build/wasm/build/Release/generators/conanbuild.sh` in the build shell, then run the commands below. Set `EMSDK_PYTHON` to a Python 3 executable if the SDK cannot locate Python.
 
 ```sh
+npm ci --prefix web
 npm ci --prefix web/activity
 npm ci --prefix web/client
 emcmake cmake -S web -B web/build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -70,7 +72,7 @@ node tests/replay.mjs ../game/build/native/build/Debug/sudo_game
 
 The replay check uses the built native executable and Python 3. Set `PYTHON` if the interpreter has another name. It compares native and WASM logs across seeded victories, then checks restore, content, and visibility.
 
-For browser verification, install Playwright Core locally with `npm install --no-save --no-package-lock playwright-core` and set `CHROMIUM_PATH` to your Chromium executable.
+The web lockfile includes Playwright Core and Wrangler. To run browser checks with your local Chromium, set `CHROMIUM_PATH` to its executable.
 
 ```sh
 node tests/browser.mjs

@@ -6,7 +6,9 @@ const source = readFileSync(mapFile, 'utf8');
 const checkOnly = process.argv.includes('--check');
 const maps = ['Campus', 'Backbone', 'Switchboard', 'Firewall', 'Outage', 'Partition'];
 
-function table(section, heading) {
+type Point = [number, number];
+
+function table(section: string, heading: string) {
   const body = section.split('### ' + heading + '\n')[1].trim().split('\n\n')[0];
   return body.split('\n').slice(2).map((line) => line.slice(1, -1).split('|').map((field) => field.trim()));
 }
@@ -29,11 +31,11 @@ const linkStyles = {
 };
 const regionFills = ['#e4eff2', '#edf4f2', '#dbe9ed'];
 
-function polygon(points, attributes) {
+function polygon(points: Point[], attributes: string) {
   return `  <polygon points="${points.map(([x, y]) => x + ',' + y).join(' ')}" ${attributes}/>`;
 }
 
-function center(points) {
+function center(points: Point[]): Point {
   let area = 0;
   let x = 0;
   let y = 0;
@@ -47,7 +49,7 @@ function center(points) {
   return [Math.round(x / (3 * area)), Math.round(y / (3 * area))];
 }
 
-function render(name, data, outageMode) {
+function render(name: string, data: string, outageMode: string) {
   const isSwitchboard = name === 'Switchboard';
   const lowOutage = outageMode === 'covered';
   const rows = table(data, 'Nodes');
@@ -60,24 +62,26 @@ function render(name, data, outageMode) {
   const pad = 58;
   const xs = rows.map((row) => Number(row[1]));
   const ys = rows.map((row) => Number(row[2]));
-  const plot = (n, values, dimension) =>
+  const plot = (n: number, values: number[], dimension: number) =>
     Math.round(pad + (n - Math.min(...values)) / (Math.max(...values) - Math.min(...values)) * (dimension - 2 * pad));
-  const positions = new Map([...rows, ...points].map(([id, x, y]) =>
+  const positions = new Map<string, Point>([...rows, ...points].map(([id, x, y]) =>
     [id, [plot(Number(x), xs, width), plot(Number(y), ys, height)]]));
-  const point = (id) => {
+  const point = (id: string) => {
     const position = positions.get(id);
     if (!position) throw new Error(name + ' has no plotted position for ' + id);
     return position;
   };
-  const line = (pair, attributes) => {
+  const line = (pair: string, attributes: string) => {
     const [a, b] = pair.split('–');
     const [x1, y1] = point(a);
     const [x2, y2] = point(b);
     return `  <line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${attributes} stroke-linecap="round"/>`;
   };
-  const label = (x, y, value, style) => `  <text x="${x}" y="${y}" class="${style}">${value}</text>`;
+  const label = (x: number, y: number, value: string, style: string) => `  <text x="${x}" y="${y}" class="${style}">${value}</text>`;
   const caption = outageMode ? name + (lowOutage ? ', 1–4 players' : ', 5+ players') : name;
-  const covered = lowOutage ? data.match(/^Diagram example: (.+)\.$/m)[1].split(', ') : [];
+  const example = data.match(/^Diagram example: (.+)\.$/m)?.[1];
+  if (lowOutage && !example) throw new Error('Missing Outage diagram example');
+  const covered = lowOutage && example ? example.split(', ') : [];
   const overlays = lowOutage ? table(data, 'Overlay sites') : [];
   const disabled = overlays.filter(([, node, , arm]) => covered.includes(node) && arm !== '—')
     .map(([, node, , arm]) => [node, arm].sort().join('–'));
@@ -96,13 +100,15 @@ function render(name, data, outageMode) {
     `  <rect width="${width}" height="${height}" rx="14" fill="#f9fbfc"/>`,
   ];
 
-  const faces = regions.map(([id, boundary]) => [id, boundary.split(', ').map(point)]);
+  const faces = regions.map<[string, Point[]]>(([id, boundary]) => [id, boundary.split(', ').map(point)]);
   for (const [i, [, points]] of faces.entries()) {
     diagram.push(polygon(points, `fill="${regionFills[i % regionFills.length]}"`));
   }
 
   if (isSwitchboard) {
-    const connectors = data.match(/^Switchboard perimeter: (.+)\.$/m)[1].split(', ');
+    const perimeter = data.match(/^Switchboard perimeter: (.+)\.$/m)?.[1];
+    if (!perimeter) throw new Error('Missing Switchboard perimeter');
+    const connectors = perimeter.split(', ');
     const diamond = connectors.map(point);
     const [x, y] = center(diamond);
     diagram.push(polygon(diamond, 'fill="#eee6fa" stroke="#67449b" stroke-width="5" stroke-linejoin="round"'));
@@ -153,7 +159,8 @@ function render(name, data, outageMode) {
     const [x, y] = point(id);
     const hub = !lowOutage && tags.match(/(Compute|Storage|Network) Hub/)?.[1];
     if (covered.includes(id)) {
-      const color = overlays.find(([, node]) => node === id)[0];
+      const color = overlays.find(([, node]) => node === id)?.[0];
+      if (!color) throw new Error('Missing overlay for ' + id);
       const attributes = 'fill="#e6f5ee" stroke="#087767" stroke-width="3"';
       if (color.startsWith('Light')) diagram.push(polygon([[x,y-16],[x+14,y+10],[x-14,y+10]], attributes));
       else if (color.startsWith('Dark')) diagram.push(`  <circle cx="${x}" cy="${y}" r="13" ${attributes}/>`);
@@ -161,7 +168,9 @@ function render(name, data, outageMode) {
       diagram.push(label(x, y + 1, id, 'suit'));
       continue;
     }
-    const [fill, stroke, code] = suits[hub || (printedSuit === 'Hub or randomized' ? 'Randomized' : printedSuit)];
+    const suit = hub || (printedSuit === 'Hub or randomized' ? 'Randomized' : printedSuit);
+    if (!Object.hasOwn(suits, suit)) throw new Error('Unknown suit ' + suit);
+    const [fill, stroke, code] = suits[suit as keyof typeof suits];
     if (hub) {
       diagram.push(`  <rect x="${x - 24}" y="${y - 24}" width="48" height="48" rx="7" fill="${fill}" stroke="${stroke}" stroke-width="3"/>`);
     } else {

@@ -1,7 +1,20 @@
+export type EngineOperation = "create" | "action" | "probe" | "view" | "save" | "restore";
+
+export type MatchEngine = Record<
+  `_sudo_match_${EngineOperation}_v1`,
+  (...args: number[]) => number
+> & {
+  HEAPU8: Uint8Array;
+  _malloc(bytes: number): number;
+  _free(pointer: number): void;
+  UTF8ToString(pointer: number): string;
+  _sudo_preview(): number;
+};
+
 const encoder = new TextEncoder();
 
-export function engineCall(engine, name, ...values) {
-  const allocations = [];
+export function engineCall(engine: MatchEngine, name: EngineOperation, ...values: (number | string)[]) {
+  const allocations: number[] = [];
   try {
     const argumentsForWasm = values.map((value) => {
       if (typeof value !== "string") return value;

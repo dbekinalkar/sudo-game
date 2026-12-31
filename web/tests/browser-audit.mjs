@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
-import { factionById, rosterError } from "../site/setup.mjs";
+import { factionById, rosterError } from "../site/setup.mts";
 
 const base = process.argv[2] ?? "http://127.0.0.1:8787";
 const expansion = process.env.SUDO_AUDIT_EXPANSION === "1";

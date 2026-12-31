@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import createEngine from "../dist/engine/sudo_core.mjs";
-import { engineCall } from "../engine/bridge.mjs";
+import { engineCall } from "../engine/bridge.mts";
 import { reachCheckpoint } from "./faction-scenarios.mjs";
 
 const engine = await createEngine({

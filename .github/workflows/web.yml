@@ -29,13 +29,14 @@ jobs:
           no-cache: true
       - run: npm ci --prefix web/activity
       - run: npm ci --prefix web/client
+      - run: npm ci --prefix web
+      - run: npm --prefix web run typecheck:tools
       - run: npm --prefix web/client run lint
       - run: npm --prefix web/client run format
       - run: npm --prefix web/client test
       - run: emcmake cmake -S web -B web/build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build web/build --parallel 2
-      - run: npm install --no-save --no-package-lock playwright-core@1.57.0 wrangler@4.177.0
-        working-directory: web
+      - run: npm --prefix web run typecheck:worker
       - run: npx playwright-core install --with-deps chromium
         working-directory: web
       - name: Compare UI with the pre-React worktree
@@ -77,8 +78,7 @@ jobs:
         with:
           name: web-dist
           path: web/dist
-      - run: npm install --no-save --no-package-lock playwright-core@1.57.0 wrangler@4.177.0
-        working-directory: web
+      - run: npm ci --prefix web
       - run: npx playwright-core install --with-deps chromium
         working-directory: web
       - name: Deploy staging

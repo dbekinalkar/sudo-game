@@ -1,4 +1,6 @@
-export const factions = [
+type Faction = [id: string, name: string, reach: number, militant?: boolean];
+
+export const factions: Faction[] = [
   ["microsoft", "Microsoft", 10, true],
   ["ibm", "IBM", 7, true],
   ["gnu", "GNU", 3],
@@ -35,15 +37,22 @@ export const wormPacks = [
   ["frontiers", "Frontiers · Adds Cheat, Gladiator, Jailor"],
   ["all", "All 12 profiles"],
 ];
-export const hasAttPack = (pack) => ["att", "all"].includes(pack);
-export const isMilitant = (id) => Boolean(factionById.get(id)?.[3]);
+export const hasAttPack = (pack: unknown) => pack === "att" || pack === "all";
+export const isMilitant = (id: string) => Boolean(factionById.get(id)?.[3]);
+
+type Roster = {
+  players?: unknown;
+  setup?: unknown;
+  factions?: unknown;
+  wormPack?: unknown;
+};
 
 export function rosterError({
   players,
   setup,
   factions: roster,
   wormPack = "base",
-}) {
+}: Roster) {
   if (!Array.isArray(roster) || roster.some((id) => !factionById.has(id)))
     return "Choose supported factions.";
   if (new Set(roster).size !== roster.length)
@@ -63,11 +72,16 @@ export function rosterError({
     return roster.length >= 3 && roster.every(isMilitant)
       ? ""
       : "A two-seat draft needs at least three eligible militants.";
-  return roster.length > players && roster.some(isMilitant)
+  return roster.length > Number(players) && roster.some(isMilitant)
     ? ""
     : "A draft needs at least one militant and one more faction than seats.";
 }
-export function awsSetupDistribution(view, home) {
+type PlacementMap = {
+  links: readonly { from: string; to: string; kind: string }[];
+  nodes: readonly { id: string; headquarters?: unknown }[];
+};
+
+export function awsSetupDistribution(view: PlacementMap, home: string) {
   const neighbors = [...new Set(view.links.flatMap(({ from, to, kind }) =>
     kind !== "open" ? [] : from === home ? [to] : to === home ? [from] : [],
   ))].filter((id) => !view.nodes.find((node) => node.id === id)?.headquarters);

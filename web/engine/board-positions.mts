@@ -4,9 +4,14 @@ const source = readFileSync(
   new URL("../../design/game/MAPS.md", import.meta.url),
   "utf8",
 );
-const maps = {};
+type Landscape = {
+  points: Record<string, [number, number]>;
+  special: Record<string, string>;
+  regions: [string, string[]][];
+};
+const maps: Record<string, Landscape> = {};
 
-function table(section, heading) {
+function table(section: string, heading: string) {
   const rows = section
     .split(new RegExp(`^### ${heading}\\s*$`, "m"))[1]
     ?.trim()
@@ -27,15 +32,15 @@ function table(section, heading) {
 for (const section of source.split(/^## /m).slice(1)) {
   const nodes = table(section, "Nodes");
   if (!nodes.length) continue;
-  const range = (index) => {
+  const range = (index: number): [number, number] => {
     const values = nodes.map((row) => Number(row[index]));
     return [Math.min(...values), Math.max(...values)];
   };
   const xRange = range(1);
   const yRange = range(2);
-  const scale = (value, [min, max]) =>
+  const scale = (value: number, [min, max]: [number, number]) =>
     Math.round(9 + ((value - min) / (max - min)) * 82);
-  const points = Object.fromEntries(
+  const points = Object.fromEntries<[number, number]>(
     [...nodes, ...table(section, "Boundary points")].map(([name, x, y]) => [
       name,
       [scale(Number(x), xRange), scale(Number(y), yRange)],
@@ -49,7 +54,7 @@ for (const section of source.split(/^## /m).slice(1)) {
         state.toLowerCase(),
       ]),
   );
-  const regions = table(section, "Off-grid regions").map(([id, boundary]) => [
+  const regions = table(section, "Off-grid regions").map<[string, string[]]>(([id, boundary]) => [
     id,
     boundary.split(", "),
   ]);

@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import type { AccountProfile, AuthAttempt, WorkerEnv } from "./env.mts";
 
 const minute = 60_000;
 export const accountLifetime = 30 * 24 * 60 * minute;
@@ -6,8 +7,10 @@ export const attemptLifetime = 10 * minute;
 
 // The subject is the existing room membership ID. Provider IDs and credentials
 // stay here, so a future client can authenticate without changing room records.
-export class Accounts extends DurableObject {
-  constructor(ctx, env) {
+export class Accounts extends DurableObject<WorkerEnv> {
+  private readonly sql: SqlStorage;
+
+  constructor(ctx: DurableObjectState, env: WorkerEnv) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS account_link (
@@ -54,7 +57,7 @@ export class Accounts extends DurableObject {
     );
   }
 
-  async scheduleCleanup(expires) {
+  async scheduleCleanup(expires: number) {
     const next = await this.ctx.storage.getAlarm();
     if (next === null || expires < next)
       await this.ctx.storage.setAlarm(expires);
@@ -68,7 +71,7 @@ export class Accounts extends DurableObject {
       this.sql.exec("DELETE FROM room_membership WHERE expires <= ?", now);
       this.sql.exec("DELETE FROM activity_room WHERE expires <= ?", now);
       const { next } = this.sql
-        .exec(
+        .exec<{ next: number | null }>(
           `SELECT MIN(expires) AS next FROM (
         SELECT MIN(expires) AS expires FROM auth_attempt UNION ALL
         SELECT MIN(expires) AS expires FROM account_session UNION ALL
@@ -81,7 +84,7 @@ export class Accounts extends DurableObject {
     });
   }
 
-  bindActivityRoom(application, instance, candidate, lifetime) {
+  bindActivityRoom(application: string, instance: string, candidate: string, lifetime: number) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const now = Date.now();
       const existing = this.activityRoom(application, instance, now);
@@ -99,9 +102,9 @@ export class Accounts extends DurableObject {
     });
   }
 
-  activityRoom(application, instance, now = Date.now()) {
+  activityRoom(application: string, instance: string, now = Date.now()) {
     return this.sql
-      .exec(
+      .exec<{ room: string; expires: number }>(
         "SELECT room, expires FROM activity_room WHERE application = ? AND instance = ? AND expires > ?",
         application,
         instance,
@@ -110,9 +113,9 @@ export class Accounts extends DurableObject {
       .toArray()[0] ?? null;
   }
 
-  activityInstance(application, room) {
+  activityInstance(application: string, room: string) {
     return this.sql
-      .exec(
+      .exec<{ instance: string }>(
         "SELECT instance FROM activity_room WHERE application = ? AND room = ? AND expires > ?",
         application,
         room,
@@ -121,7 +124,7 @@ export class Accounts extends DurableObject {
       .toArray()[0]?.instance ?? null;
   }
 
-  begin(state, attempt) {
+  begin(state: string, attempt: AuthAttempt) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const expires = Date.now() + attemptLifetime;
       await this.scheduleCleanup(expires);
@@ -134,24 +137,24 @@ export class Accounts extends DurableObject {
     });
   }
 
-  consume(state, guest) {
+  consume(state: string, guest: string | null) {
     const row = this.sql
-      .exec(
+      .exec<{ data: string }>(
         "SELECT data FROM auth_attempt WHERE state = ? AND expires > ?",
         state,
         Date.now(),
       )
       .toArray()[0];
     if (!row) return null;
-    const attempt = JSON.parse(row.data);
+    const attempt: AuthAttempt = JSON.parse(row.data);
     if (attempt.guest !== guest) return null;
     this.sql.exec("DELETE FROM auth_attempt WHERE state = ?", state);
     return attempt;
   }
 
-  session(tokenHash) {
+  session(tokenHash: string) {
     return this.sql
-      .exec(
+      .exec<{ subject: string; expires: number }>(
         "SELECT subject, expires FROM account_session WHERE token_hash = ? AND expires > ?",
         tokenHash,
         Date.now(),
@@ -159,14 +162,14 @@ export class Accounts extends DurableObject {
       .toArray()[0] ?? null;
   }
 
-  resolve(tokenHash) {
+  resolve(tokenHash: string) {
     return this.session(tokenHash)?.subject ?? null;
   }
 
-  linked(provider, subject) {
+  linked(provider: string, subject: string) {
     return (
       this.sql
-        .exec(
+        .exec<{ external_id: string }>(
           "SELECT external_id FROM account_link WHERE provider = ? AND subject = ?",
           provider,
           subject,
@@ -175,10 +178,10 @@ export class Accounts extends DurableObject {
     );
   }
 
-  profile(provider, subject) {
+  profile(provider: string, subject: string) {
     return (
       this.sql
-        .exec(
+        .exec<AccountProfile>(
           `SELECT account_link.external_id AS id, account_profile.username, account_avatar.hash AS avatar
        FROM account_link LEFT JOIN account_profile USING (provider, subject)
        LEFT JOIN account_avatar USING (provider, subject)
@@ -190,9 +193,9 @@ export class Accounts extends DurableObject {
     );
   }
 
-  seatNames(subjects) {
+  seatNames(subjects: string[]) {
     return this.sql
-      .exec(
+      .exec<{ subject: string; username: string }>(
         `SELECT subject, username FROM account_profile
        WHERE provider = 'discord' AND subject IN (${subjects.map(() => "?").join(",")})`,
         ...subjects,
@@ -200,7 +203,7 @@ export class Accounts extends DurableObject {
       .toArray();
   }
 
-  rememberRoom(subject, room, expires) {
+  rememberRoom(subject: string, room: string, expires: number) {
     return this.ctx.blockConcurrencyWhile(async () => {
       if (expires <= Date.now()) return;
       if (
@@ -223,9 +226,9 @@ export class Accounts extends DurableObject {
     });
   }
 
-  rooms(subject, after) {
+  rooms(subject: string, after: string) {
     return this.sql
-      .exec(
+      .exec<{ room: string }>(
         "SELECT room FROM room_membership WHERE subject = ? AND room > ? AND expires > ? ORDER BY room LIMIT 13",
         subject,
         after,
@@ -235,10 +238,10 @@ export class Accounts extends DurableObject {
       .map(({ room }) => room);
   }
 
-  complete(provider, externalId, mode, guest, tokenHash, username, avatar) {
+  complete(provider: string, externalId: string, mode: AuthAttempt["mode"], guest: string | null, tokenHash: string, username: string | null, avatar: string | null) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const linked = this.sql
-        .exec(
+        .exec<{ subject: string }>(
           "SELECT subject FROM account_link WHERE provider = ? AND external_id = ?",
           provider,
           externalId,
@@ -251,7 +254,7 @@ export class Accounts extends DurableObject {
       )
         return "conflict";
       const expires = Date.now() + accountLifetime;
-      const attachGuest = !linked && Boolean(guest) && !guestLinked;
+      const attachGuest = !linked && guest && !guestLinked;
       const subject =
         linked ??
         (attachGuest ? guest : crypto.randomUUID().replaceAll("-", ""));
@@ -276,7 +279,7 @@ export class Accounts extends DurableObject {
     });
   }
 
-  saveProfile(provider, subject, username, avatar) {
+  saveProfile(provider: string, subject: string, username: string | null, avatar: string | null) {
     if (username)
       this.sql.exec(
         "INSERT OR REPLACE INTO account_profile VALUES (?, ?, ?)",
@@ -299,8 +302,8 @@ export class Accounts extends DurableObject {
       );
   }
 
-  refreshProfile(provider, tokenHash, { id, username, avatar }) {
-    const subject = this.resolve(tokenHash);
+  refreshProfile(provider: string, tokenHash: string | null, { id, username, avatar }: AccountProfile) {
+    const subject = tokenHash ? this.resolve(tokenHash) : null;
     if (!subject) return "expired";
     if (this.linked(provider, subject) !== id) return "profile-mismatch";
     this.ctx.storage.transactionSync(() =>
@@ -309,7 +312,7 @@ export class Accounts extends DurableObject {
     return "profile-updated";
   }
 
-  signOut(tokenHash) {
+  signOut(tokenHash: string) {
     this.sql.exec(
       "DELETE FROM account_session WHERE token_hash = ?",
       tokenHash,

@@ -83,6 +83,7 @@ export interface MatchView {
   response?: { responder: number; node?: string; step: string } | null;
   skippedSteps?: string[];
   details?: string;
+  sources?: Card[];
   players: Player[];
   nodes: { tokens?: { faction: string; name: string }[] }[];
   moduleMarket?: { name: string; available: number; owners: number[] }[];

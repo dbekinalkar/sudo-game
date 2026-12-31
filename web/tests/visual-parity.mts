@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve, extname, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { BrowserContext, Page, ViewportSize } from "playwright-core";
+import type { BrowserContext, Locator, Page, ViewportSize } from "playwright-core";
 import type { EngineOperation } from "../engine/bridge.mts";
 import type { ChoiceView, ChoiceProbe } from "../engine/choice-view.mts";
 import { chromium } from "playwright-core";
@@ -55,7 +55,7 @@ const failures: string[] = [];
 let count = 0;
 let roundingPixels = 0;
 
-async function snapshot(page: Page, repaint = false) {
+async function snapshot(page: Page, repaint = false, target?: Locator) {
   await page.evaluate(async (repaint) => {
     // Repaint inline images in the same frame in either renderer. Chromium can
     // resample an SVG differently when one client reuses its composited layer.
@@ -77,7 +77,7 @@ async function snapshot(page: Page, repaint = false) {
       requestAnimationFrame(() => requestAnimationFrame(() => ready())),
     );
   }, repaint);
-  return page.screenshot({
+  return (target ?? page).screenshot({
     animations: "disabled",
     caret: "hide",
     scale: "css",
@@ -207,8 +207,8 @@ function isAntialiasing(difference: PixelDifference): boolean {
   );
 }
 
-async function screen(page: Page, name: string) {
-  let actual = await snapshot(page);
+async function screen(page: Page, name: string, target?: Locator) {
+  let actual = await snapshot(page, false, target);
   const file = name + ".png";
   count++;
   if (mode === "capture") {
@@ -229,7 +229,7 @@ async function screen(page: Page, name: string) {
     !isAntialiasing(difference);
     index++
   ) {
-    actual = await snapshot(page, true);
+    actual = await snapshot(page, true, target);
     difference = await pixelDifference(page, expected, actual);
   }
   if (difference.count === 0) return;
@@ -457,10 +457,12 @@ async function review(layout: string, viewport: ViewportSize, phone: boolean) {
       if (wideHand) await page.setViewportSize(viewport);
       if (tab === "Players") {
         await page.getByRole("tab", { name: /^Worm/ }).click();
-        await page
+        const wormSummary = page
           .getByRole("heading", { name: /Worm · Thief.*Public information/ })
-          .waitFor();
-        await screen(page, layout + "-worm");
+          .locator("..");
+        await wormSummary.waitFor();
+        // Rack sizing has its own layout check in the browser replay.
+        await screen(page, layout + "-worm", wormSummary);
       }
       if (tab === "Modules") {
         const tile = page.locator(

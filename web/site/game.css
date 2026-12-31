@@ -1634,21 +1634,57 @@ body:has(.match-app) .masthead {
   margin: 0;
   font-weight: 650;
 }
+.worm-tracks,
+.module-rack {
+  --rack-tile-size: 4.5rem;
+  --rack-gap: 0.45rem;
+}
 .worm-tracks {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(3 * var(--rack-tile-size) + 4 * var(--rack-gap) + 2px)), 1fr));
   gap: 0.5rem;
 }
-.worm-rack {
+.module-rack {
   display: flex;
-  flex-wrap: wrap;
-  min-height: 3rem;
+  box-sizing: border-box;
+  block-size: calc(var(--rack-tile-size) + 2rem);
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.45rem;
+  gap: var(--rack-gap);
+  padding: var(--rack-gap);
   border: 1px solid var(--line);
   border-radius: 0.45rem;
   list-style: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.module-rack > :is(.rack-module, .module-slot-empty) {
+  box-sizing: border-box;
+  flex: 0 0 var(--rack-tile-size);
+  block-size: var(--rack-tile-size);
+}
+.module-slot-empty {
+  border: 1px dashed var(--match-control-line);
+  border-radius: 0.45rem;
+}
+.bear-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  gap: 0.45rem;
+  padding: 0;
+  list-style: none;
+}
+.bear-cells > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  padding: 0.45rem;
+  border: 1px solid var(--match-control-line);
+  border-radius: 0.45rem;
+}
+.bear-cells > [data-active] {
+  border-color: var(--match-tab-accent);
 }
 .trust-track {
   table-layout: fixed;
@@ -1845,11 +1881,7 @@ body:has(.match-app) .masthead {
 .module-tile-face > .game-icon {
   font-size: 1.5rem;
 }
-.worm-module {
-  inline-size: 4.5rem;
-  box-sizing: border-box;
-}
-.worm-module .module-symbol {
+.rack-module .module-symbol {
   display: grid;
   place-items: center;
   min-inline-size: 24px;
@@ -1869,10 +1901,10 @@ body:has(.match-app) .masthead {
   text-align: center;
   font-weight: 600;
 }
-.worm-module[data-module-state="exhausted"] .module-status {
+.rack-module[data-module-state="exhausted"] .module-status {
   color: var(--match-muted);
 }
-.worm-module[data-module-state="damaged"] .module-status {
+.rack-module[data-module-state="damaged"] .module-status {
   color: var(--cue-warn-line);
 }
 .subroutine-market {

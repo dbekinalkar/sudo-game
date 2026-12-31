@@ -7,10 +7,12 @@ import type { BoardControls } from "../board";
 import { MatchUI } from "../components";
 import type { MatchAssets } from "../components";
 import { Players, TurnSheet } from "../factions";
+import { ModuleMarket } from "../module-market";
 import { Hand, TurnLog } from "../match-views";
 import type { ActionMenu, LegalChoices, MatchProjection } from "../protocol";
 
-type Pane = "actions" | "board" | "hand" | "log" | "players" | "sheet";
+type Pane =
+  "actions" | "board" | "hand" | "log" | "modules" | "players" | "sheet";
 type Snapshot = {
   view: MatchProjection &
     ActionControls["view"] &
@@ -34,6 +36,7 @@ interface ExampleArgs {
   fixture: string;
   pane: Pane;
   width?: number;
+  playerSeat?: number;
 }
 
 function GameState({
@@ -41,13 +44,14 @@ function GameState({
   resources,
   pane,
   width,
+  playerSeat,
 }: Omit<ExampleArgs, "fixture"> & {
   snapshot: Snapshot;
   resources: Resources;
 }) {
   const { view, menu, draft } = snapshot;
   const { assets, help, board, landscapes } = resources;
-  const player = view.players[view.seat - 1];
+  const player = view.players[(playerSeat ?? view.seat) - 1];
   const keeping = Boolean(view.keepReady && !view.keepReady[view.seat - 1]);
   const [selected, setSelected] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | undefined>(undefined);
@@ -69,6 +73,7 @@ function GameState({
       <div className="match-shell reduce-map-motion">
         <MatchUI value={{ assets, players: view.players }}>
           {pane === "players" && <Players view={view} player={player} />}
+          {pane === "modules" && <ModuleMarket view={view} />}
           {pane === "sheet" && (
             <TurnSheet
               view={view}
@@ -310,6 +315,36 @@ export const VirusGarden: Story = {
 export const WormInventory: Story = {
   args: { fixture: "worm-inventory", pane: "players" },
 };
+export const WormCorruptedInventory: Story = {
+  name: "Worm · Corrupted modules",
+  args: { fixture: "worm-corrupted-inventory", pane: "players" },
+};
+export const WormEmptyInventory: Story = {
+  ...phoneViewport(),
+  name: "Worm · Empty inventory on phone",
+  args: { fixture: "worm-empty-inventory", pane: "players", width: 390 },
+};
+export const ModulesWithMultipleOwners: Story = {
+  name: "Modules · Microsoft and IBM ownership",
+  args: { fixture: "multi-faction-module-market", pane: "modules" },
+};
+export const ModulesWithCorruptedWormCopies: Story = {
+  name: "Modules · Corrupted Worm copies",
+  args: { fixture: "worm-corrupted-inventory", pane: "modules" },
+};
+export const GnuSourceCards: Story = {
+  name: "GNU · Source cards",
+  args: { fixture: "copyleft-gnu", pane: "players" },
+};
+export const GnuSourcesOnPhone: Story = {
+  ...phoneViewport(),
+  name: "GNU · Source cards on phone",
+  args: { fixture: "copyleft-gnu", pane: "players", width: 390 },
+};
+export const GnuSourcesFromOpponent: Story = {
+  name: "GNU · Source count from an opponent",
+  args: { fixture: "copyleft-bystander", pane: "players", playerSeat: 2 },
+};
 export const AwsManagedServices: Story = {
   name: "AWS · Managed services",
   args: { fixture: "aws-services", pane: "players" },
@@ -355,6 +390,12 @@ export const CrowdStrikeReview: Story = {
 };
 export const DancingBearsCells: Story = {
   args: { fixture: "bears-cells", pane: "players" },
+};
+
+export const DancingBearsArsenalOnPhone: Story = {
+  ...phoneViewport(),
+  name: "Dancing Bears · Arsenal on phone",
+  args: { fixture: "bears-cells", pane: "players", width: 390 },
 };
 
 export const IbmRunningQueue: Story = {

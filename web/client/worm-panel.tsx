@@ -1,15 +1,13 @@
 import {
-  Button,
   FactionIcon,
   GameIcon,
   Info,
-  ModuleTile,
   Panel,
-  StatusMark,
   SuitBadge,
   Text,
   useMatchUI,
 } from "./components";
+import { ModuleRack, RackModule } from "./module-rack";
 import type { MatchView, ModuleChoice, Player } from "./view";
 
 export function ProfileInfo({ profile }: { profile: string }) {
@@ -53,50 +51,25 @@ export function WormPanel({
     else inventory.push(entry);
   }
   const tile = ({ name, ready, damaged, slot }: InventoryEntry) => {
-    const state = damaged ? "Damaged" : ready ? "Ready" : "Exhausted";
-    const mark = damaged ? "!" : ready ? "✓" : "×";
-    const glyph = <GameIcon image={assets.moduleImage(name)} />;
     const legal = choice?.options?.find((option) => option.moduleSlot === slot);
     return (
-      <ModuleTile
+      <RackModule
         key={slot}
         name={name}
-        className="worm-module"
-        state={state.toLowerCase()}
-      >
-        <div className="module-tile-face">
-          {legal ? (
-            <Button
-              className="worm-module-action"
-              aria-label={name + " · " + state}
-              data-module-slot={slot}
-              data-choice-state="selectable"
-              disabled={choice?.pending}
-              onClick={() => choice?.choose(legal.value)}
-            >
-              {glyph}
-            </Button>
-          ) : (
-            <StatusMark className="module-symbol" name={name}>
-              {glyph}
-            </StatusMark>
-          )}
-          <Info title={name}>{assets.rules[name]}</Info>
-        </div>
-        <StatusMark className="module-status" name={state}>
-          {mark}
-        </StatusMark>
-      </ModuleTile>
+        ready={ready}
+        damaged={damaged}
+        action={
+          choice && legal
+            ? {
+                slot,
+                pending: choice.pending,
+                choose: () => choice.choose(legal.value),
+              }
+            : undefined
+        }
+      />
     );
   };
-  const rack = (name: string, modules: InventoryEntry[]) => (
-    <section key={name}>
-      <h3>{name}</h3>
-      <ul className="worm-rack">
-        {modules.length ? modules.map(tile) : <li className="muted">Empty</li>}
-      </ul>
-    </section>
-  );
   return (
     <Panel
       heading={
@@ -111,11 +84,20 @@ export function WormPanel({
       }
     >
       {Boolean(worm.damage) && <p>Pending module damage · {worm.damage}</p>}
-      {rack("Inventory", inventory)}
-      <div className="worm-tracks">
-        {[...tracks].map(([name, items]) => rack(name + " track", items))}
+      <div className="worm-storage">
+        <ModuleRack name="Inventory" tiles={inventory.map(tile)} />
+        <div className="worm-tracks">
+          {[...tracks].map(([name, items]) => (
+            <ModuleRack
+              key={name}
+              name={name + " track"}
+              tiles={items.map(tile)}
+              slots={3}
+            />
+          ))}
+        </div>
+        <ModuleRack name="Corrupted modules" tiles={damaged.map(tile)} />
       </div>
-      {rack("Corrupted modules", damaged)}
       <table className="trust-track">
         <caption>
           Relationships · Aid advances from Neutral toward Allied

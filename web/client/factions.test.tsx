@@ -99,6 +99,26 @@ describe("faction views", () => {
     expect(within(panel).getByText("Cards in hand")).toBeVisible();
   });
 
+  it("displays the Repo cards only in GNU's own view", () => {
+    const gnu = { ...view.players[1], faction: "GNU", repoCount: 1 };
+    const players = [view.players[0], gnu];
+    const sources = [{ id: 3, name: "Kernel Interrupt", suit: "Root" }];
+    const show = (seat: number) => (
+      <MatchUI value={{ assets, players }}>
+        <Players view={{ ...view, seat, players, sources }} player={gnu} />
+      </MatchUI>
+    );
+    const { rerender } = render(show(2));
+    expect(screen.getByRole("heading", { name: "GNU Repo" })).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Kernel Interrupt" }),
+    ).toBeVisible();
+    rerender(show(1));
+    expect(screen.queryByRole("heading", { name: "GNU Repo" })).toBeNull();
+    expect(screen.queryByText("Kernel Interrupt")).toBeNull();
+    expect(screen.getByText("Source cards")).toBeVisible();
+  });
+
   it("shows the current turn step and retains the Info trigger across updates", () => {
     const show = (active: number) => (
       <MatchUI value={{ assets, players: view.players }}>

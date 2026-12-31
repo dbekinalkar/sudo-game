@@ -302,6 +302,21 @@ export function Players({ view, player }: { view: MatchView; player: Player }) {
           </details>
         )}
       </Panel>
+      {player.faction === "GNU" &&
+        view.seat === player.seat &&
+        view.sources && (
+          <Panel heading="GNU Repo">
+            {view.sources.length ? (
+              <div className="card-grid">
+                {view.sources.map((card) => (
+                  <CardTile key={card.id} card={card} />
+                ))}
+              </div>
+            ) : (
+              <p>The Repo is empty.</p>
+            )}
+          </Panel>
+        )}
       <ExpansionPanel view={view} player={player} />
       <WormPanel view={view} player={player} />
       {view.worms?.[player.seat - 1] && <SubroutineMarket view={view} />}

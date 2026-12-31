@@ -1693,16 +1693,16 @@ async function moduleOwnership() {
     await page.getByRole("heading", { name: "Shared Subroutines" }).waitFor();
     const worm: NonNullable<NonNullable<MatchView["worms"]>[number]> = call("view", 1).worms[1];
     const market = worm.market ?? [];
-    const moduleTiles = page.locator(".worm-module");
+    const moduleTiles = page.locator(".rack-module");
     assert.equal(await moduleTiles.count(), worm.modules.length);
     for (const [state, mark] of [["ready", "✓"], ["exhausted", "×"], ["damaged", "!"]]) {
-      const tiles = page.locator(`.worm-module[data-module-state="${state}"]`);
+      const tiles = page.locator(`.rack-module[data-module-state="${state}"]`);
       const expected = worm.modules.filter((module) =>
         (module.damaged ? "damaged" : module.ready ? "ready" : "exhausted") === state);
       assert.equal(await tiles.count(), expected.length);
       assert((await tiles.locator(".module-status").allTextContents()).every((text) => text === mark));
     }
-    assert(await page.locator('.worm-module[data-module-state="exhausted"]').count());
+    assert(await page.locator('.rack-module[data-module-state="exhausted"]').count());
     const subroutines = page.locator(".subroutine-tile");
     assert.equal(await subroutines.count(), market.length);
     for (const [index, subroutine] of market.entries()) {
@@ -1719,6 +1719,11 @@ async function moduleOwnership() {
       tiles.every((tile) => Math.abs((tile as HTMLElement).offsetHeight - (tile as HTMLElement).offsetWidth) <= 1),
     );
     assert(squareModules);
+    const racks = await page.locator(".module-rack").evaluateAll((lists) =>
+      lists.map((list) => list.getBoundingClientRect().height),
+    );
+    assert.equal(racks.length, 5);
+    assert(racks.every((height) => height === racks[0]), "All Worm trays share a height");
     assert.equal(await page.locator(".trust-track").count(), 1);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.getByRole("tab", { name: "Hand" }).click();

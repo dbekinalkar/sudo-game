@@ -7,6 +7,7 @@ import {
   Text,
   useMatchUI,
 } from "./components";
+import { ModuleRack, RackModule } from "./module-rack";
 import type { Card, ManagedService, MatchView, Player } from "./view";
 
 function List({
@@ -344,27 +345,32 @@ export function ExpansionPanel({
     case "Dancing Bears":
       return bears ? (
         <Panel heading="Cells, Arsenal, and Assets">
-          <List
-            rows={bears.cells.map((cell, index) => (
-              <span className="faction-detail-row">
-                <strong>
-                  <Text>{cell.name}</Text>
-                </strong>
-                {index + 1 === bears.active
-                  ? " · Active"
-                  : cell.ready
-                    ? " · Ready"
-                    : " · Retired"}
-                <Info title={cell.name}>{cell.ability}</Info>
-              </span>
-            ))}
-          />
-          <List
-            rows={bears.arsenal.map((module) => (
-              <ModuleLabel
-                name={module.name}
-                state={module.ready ? " · Ready" : " · Exhausted"}
-              />
+          <h3>Cells</h3>
+          <ul className="bear-cells">
+            {bears.cells.map((cell, index) => {
+              const active = index + 1 === bears.active;
+              return (
+                <li key={cell.name} data-active={active || undefined}>
+                  <div className="faction-detail-row">
+                    <strong>
+                      <Text>{cell.name}</Text>
+                    </strong>
+                    <Info title={cell.name}>{cell.ability}</Info>
+                  </div>
+                  <StatusMark
+                    className="module-status"
+                    name={active ? "Active" : cell.ready ? "Ready" : "Retired"}
+                  >
+                    {active ? "◆" : cell.ready ? "✓" : "×"}
+                  </StatusMark>
+                </li>
+              );
+            })}
+          </ul>
+          <ModuleRack
+            name="Arsenal"
+            tiles={bears.arsenal.map((module, index) => (
+              <RackModule key={index} name={module.name} ready={module.ready} />
             ))}
           />
           <Counts

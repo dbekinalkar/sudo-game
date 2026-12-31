@@ -126,6 +126,61 @@ await writeFile(
 capture("microsoft-services", 1);
 capture("worm-inventory", 2);
 
+start(
+  58,
+  "microsoft ibm",
+  `
+1 setup-microsoft A1 A2 A1 B1
+2 setup-ibm D3 compiler
+1 end|compile 23 A1|end|end
+2 submit 37 recruit|end|compile 49 D3
+`,
+);
+capture("multi-faction-module-market", 1);
+
+assert.deepEqual(
+  call(
+    "create",
+    2,
+    "campus",
+    "base",
+    3,
+    "standard",
+    "microsoft worm worm-two",
+    0,
+    0,
+    "all",
+  ),
+  {},
+);
+reachCheckpoint(
+  call,
+  `
+3 setup-worm arbiter F2
+2 setup-worm thief F2
+1 setup-microsoft A1 A1 A2 B1
+3 hop B3|end|end|end
+2 hop B3|end|battle B3 3
+3 pass
+2 worm-damage 1
+3 worm-damage 1
+2 end|end
+1 end|end|end
+3 end|battle B3 2
+2 pass|worm-damage 2 3
+`,
+);
+capture("worm-corrupted-inventory", 2);
+reachCheckpoint(
+  call,
+  `
+3 battle B3 2
+2 pass
+3 worm-damage 2
+`,
+);
+capture("worm-empty-inventory", 2);
+
 const expansion: [
   faction: string,
   story: string,

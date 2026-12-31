@@ -1,8 +1,9 @@
 import createEngine from "./engine/sudo_core.mjs";
-import { readPreview } from "./preview.mjs";
+import { readPreview } from "./preview.mts";
 
 const status = document.querySelector("#status");
 const preview = document.querySelector("#preview");
+if (!status || !preview) throw new Error("The preview page is incomplete.");
 
 try {
   const [engine, response] = await Promise.all([
@@ -19,5 +20,5 @@ try {
   status.textContent = "Browser and server WASM agree.";
   preview.textContent = JSON.stringify(local, null, 2);
 } catch (error) {
-  status.textContent = error.message;
+  status.textContent = error instanceof Error ? error.message : String(error);
 }

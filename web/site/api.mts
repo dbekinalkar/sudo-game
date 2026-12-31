@@ -3,9 +3,11 @@ import { checkRequest, checkResponse, errorSchema } from "./react/room-data.mjs"
 export const activityClientId =
   location.hostname.match(/^(\d{17,20})\.discordsays\.com$/)?.[1] ?? null;
 
-export async function requestApi(path, body) {
+export type ApiError = Error & { status: number; retryAfter: number };
+
+export async function requestApi<T = unknown>(path: string, body?: unknown) {
   checkRequest(path, body);
-  const headers = {};
+  const headers: Record<string, string> = {};
   if (activityClientId) headers["X-Sudo-Activity"] = "1";
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {
@@ -19,7 +21,7 @@ export async function requestApi(path, body) {
           body: JSON.stringify(body),
         }),
   });
-  let data = null;
+  let data: unknown = null;
   if (response.headers.get("Content-Type")?.includes("application/json")) {
     data = await response.json();
   }
@@ -34,5 +36,5 @@ export async function requestApi(path, body) {
     );
   }
   if (response.status !== 204) checkResponse(path, body, data);
-  return { data, response };
+  return { data: data as T, response };
 }

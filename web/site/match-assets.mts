@@ -1,12 +1,12 @@
-import { factionClass, factionTone, factionIconImage, moduleIconImage, serviceIconImage, suitIcons, uiIconImage, tokenIconImage } from "./assets/icons.mjs";
-import { matchTextParts } from "./board.mjs";
+import { factionClass, factionTone, factionIconImage, moduleIconImage, serviceIconImage, suitIcons, uiIconImage, tokenIconImage } from "./assets/icons.mts";
+import { matchTextParts } from "./board.mts";
 import {
   expansionHelp, expansionTurnPlans, factionNotes, managedServiceRules, moduleRules, operators, rules,
   profileAbilities, turnPlans,
-} from "./descriptions.mjs";
-import { cardFlavor, cardRule, suitClass } from "./rules.mjs";
-import { toggleInfo } from "./turn.mjs";
-import { wormName } from "./worms.mjs";
+} from "./descriptions.mts";
+import { cardFlavor, cardRule, suitClass } from "./rules.mts";
+import { toggleInfo } from "./turn.mts";
+import { wormName } from "./worms.mts";
 
 export const matchAssets = {
   rules: moduleRules,

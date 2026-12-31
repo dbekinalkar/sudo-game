@@ -1,4 +1,18 @@
-export function actionNames(view) {
+type ActionView = {
+  commands: string;
+  active: number;
+  seat: number;
+  phase?: string | null;
+  response?: unknown;
+  links: readonly { kind: string }[];
+  nodes: readonly { landmarks: readonly string[] }[];
+  players: readonly { faction: string }[];
+  botnet?: unknown;
+  spacex?: { constellation?: readonly unknown[] } | null;
+  crowdstrike?: { reserves?: number } | null;
+};
+
+export function actionNames(view: ActionView) {
   const names = new Set(
     view.commands.split(/\n|\s+\|\s+/).flatMap((fragment) => {
       const text = fragment.trim();

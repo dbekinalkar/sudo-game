@@ -1,14 +1,10 @@
 import { readFileSync } from "node:fs";
+import type { Landscape } from "../site/positions.d.mts";
 
 const source = readFileSync(
   new URL("../../design/game/MAPS.md", import.meta.url),
   "utf8",
 );
-type Landscape = {
-  points: Record<string, [number, number]>;
-  special: Record<string, string>;
-  regions: [string, string[]][];
-};
 const maps: Record<string, Landscape> = {};
 
 function table(section: string, heading: string) {
@@ -46,12 +42,12 @@ for (const section of source.split(/^## /m).slice(1)) {
       [scale(Number(x), xRange), scale(Number(y), yRange)],
     ]),
   );
-  const special = Object.fromEntries(
+  const special = Object.fromEntries<"bridge" | "barrier">(
     table(section, "Links")
       .filter(([, state]) => state === "Bridge" || state === "Barrier")
       .map(([pair, state]) => [
         pair.split("–").sort().join("-"),
-        state.toLowerCase(),
+        state === "Bridge" ? "bridge" : "barrier",
       ]),
   );
   const regions = table(section, "Off-grid regions").map<[string, string[]]>(([id, boundary]) => [

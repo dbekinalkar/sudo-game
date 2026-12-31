@@ -1,4 +1,4 @@
-export const suitIcons = {
+export const suitIcons: Record<string, string> = {
   Compute: "▣",
   Storage: "▤",
   Network: "⌁",
@@ -6,7 +6,7 @@ export const suitIcons = {
   Orbital: "◉",
 };
 
-export const suitClass = (suit) => "suit-" + (suit ?? "").toLowerCase();
+export const suitClass = (suit?: string | null) => "suit-" + (suit ?? "").toLowerCase();
 
 const factionFiles = new Map([
   ["Microsoft", "factions/microsoft.svg"],
@@ -33,15 +33,15 @@ const seatFiles = [
 ];
 const defaultIcon = seatFiles[2];
 
-function iconImage(file) {
+function iconImage(file: string) {
   return `url("${new URL("icons/" + file, import.meta.url).href}")`;
 }
 
-export const uiIconImage = (name) => iconImage("ui/" + name + ".svg");
+export const uiIconImage = (name: string) => iconImage("ui/" + name + ".svg");
 
-export function factionIconImage(seat, faction) {
+export function factionIconImage(seat: number, faction?: string | null) {
   return iconImage(
-    factionFiles.get(faction) ?? seatFiles[seat - 1] ?? defaultIcon,
+    factionFiles.get(faction ?? "") ?? seatFiles[seat - 1] ?? defaultIcon,
   );
 }
 
@@ -59,11 +59,11 @@ const serviceFiles = new Map([
   ["Labeling Center", "buildings/labeling-center.svg"],
 ]);
 
-export const serviceIconImage = (name) => iconImage(serviceFiles.get(name) ?? defaultIcon);
+export const serviceIconImage = (name: string) => iconImage(serviceFiles.get(name) ?? defaultIcon);
 
-export const factionTone = (faction) =>
+export const factionTone = (faction: string) =>
   faction.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-export const factionClass = ({ seat, faction }) =>
+export const factionClass = ({ seat, faction }: { seat: number; faction: string }) =>
   factionFiles.has(faction)
     ? "faction-" + factionTone(faction)
     : "seat-" + seat;
@@ -92,8 +92,8 @@ const tokenFiles = new Map([
   ["Bricked clearing", "tokens/bricked-clearing.svg"],
 ]);
 
-export function tokenIconImage(name, faction) {
-  return iconImage(tokenFiles.get(name) ?? factionFiles.get(faction) ?? defaultIcon);
+export function tokenIconImage(name: string, faction?: string | null) {
+  return iconImage(tokenFiles.get(name) ?? factionFiles.get(faction ?? "") ?? defaultIcon);
 }
 
 const modules = new Set([
@@ -101,7 +101,7 @@ const modules = new Set([
   "Exploit", "CPU", "Data Cache", "Scanner",
 ]);
 
-export function moduleIconImage(name) {
+export function moduleIconImage(name: string) {
   return iconImage(modules.has(name)
     ? "modules/" + factionTone(name) + ".svg"
     : defaultIcon);

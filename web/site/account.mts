@@ -1,6 +1,7 @@
-import { element as h } from "./ui.mjs";
+import { element as h } from "./ui.mts";
 import { mountAccountMenu, mountNotifications } from "./react/site-routes.mjs";
-import { requestApi } from "./api.mjs";
+import { requestApi } from "./api.mts";
+import type { Account } from "../client/protocol.ts";
 
 const endpoint = "/api/v1/auth";
 const signoutEvent = "sudo:signout";
@@ -25,15 +26,15 @@ const outcomes = new Map([
 function createNotifications() {
   const key = "sudo:account-notifications";
   const url = new URL(location.href);
-  const outcome = outcomes.get(url.searchParams.get("discord"));
+  const outcome = outcomes.get(url.searchParams.get("discord") ?? "");
   if (url.searchParams.has("discord")) {
     url.searchParams.delete("discord");
     history.replaceState(history.state, "", url);
   }
 
-  let pending = [];
+  let pending: string[] = [];
   try {
-    const saved = JSON.parse(sessionStorage.getItem(key));
+    const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");
     if (Array.isArray(saved))
       pending = saved.filter((entry) => typeof entry === "string");
   } catch {
@@ -52,7 +53,7 @@ function createNotifications() {
     save();
   }
 
-  const drawers = [];
+  const drawers: Array<(items: string[]) => void> = [];
   function drawer() {
     const details = h("details", { class: "account-notice", open: Boolean(outcome) });
     details.addEventListener("keydown", (event) => {
@@ -66,7 +67,7 @@ function createNotifications() {
       pending.splice(index, 1);
       save();
       for (const update of drawers) update(pending);
-      const buttons = details.querySelectorAll(".notice-list button");
+      const buttons = details.querySelectorAll<HTMLButtonElement>(".notice-list button");
       (buttons[Math.min(index, buttons.length - 1)] ?? details.querySelector("summary"))?.focus();
     });
     drawers.push(render);
@@ -78,7 +79,7 @@ function createNotifications() {
   return { headerNotice, matchNotice };
 }
 
-export function createAccountControls(message, checkSession = true) {
+export function createAccountControls(message: (text: string) => void, checkSession = true) {
   const accountChanges = typeof BroadcastChannel === "undefined"
     ? null
     : new BroadcastChannel("sudo:account");
@@ -96,7 +97,7 @@ export function createAccountControls(message, checkSession = true) {
   const tools = document.querySelector(".site-tools");
   const { headerNotice, matchNotice } = createNotifications();
   headerNotice.hidden = /^\/rooms\/[a-f0-9]{32}\/?$/.test(location.pathname);
-  tools.append(menu, headerNotice);
+  tools?.append(menu, headerNotice);
   for (const [account, notifications] of [
     [menu, headerNotice],
     [matchMenu, matchNotice],
@@ -109,15 +110,15 @@ export function createAccountControls(message, checkSession = true) {
     });
   }
 
-  async function request(path = "", data) {
-    return (await requestApi(endpoint + path, data)).data;
+  async function request<T = unknown>(path = "", data?: unknown) {
+    return (await requestApi<T>(endpoint + path, data)).data;
   }
 
   async function authorize(mode = "signin") {
     const returnTo = destination();
-    const { authorize: url, resume } = await request("/discord/start", { mode, returnTo });
+    const { authorize: url, resume } = await request<{ authorize?: string; resume?: boolean }>("/discord/start", { mode, returnTo });
     if (resume) location.replace(returnTo);
-    else location.assign(url);
+    else if (url) location.assign(url);
   }
 
   async function signOut() {
@@ -136,7 +137,7 @@ export function createAccountControls(message, checkSession = true) {
   const renderHeader = mountAccountMenu(menu, commands);
   const renderMatch = mountAccountMenu(matchMenu, commands);
 
-  const ready = (checkSession ? request() : Promise.resolve(null))
+  const ready = (checkSession ? request<Account>() : Promise.resolve(null))
     .then((data) => {
       if (!data) return null;
       renderHeader(data);
@@ -149,7 +150,7 @@ export function createAccountControls(message, checkSession = true) {
   return {
     matchMenu,
     matchNotice,
-    showHeaderNotifications(visible) {
+    showHeaderNotifications(visible: boolean) {
       headerNotice.hidden = !visible;
     },
     ready,

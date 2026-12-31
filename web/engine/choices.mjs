@@ -1,4 +1,4 @@
-import { actionNames } from "../site/action-names.mjs";
+import { actionNames } from "../site/action-names.mts";
 import { awsSetupDistribution, factions } from "../site/setup.mts";
 import {
   expansionRows,
@@ -6,7 +6,7 @@ import {
   expansionLabel,
   offeredVerbs,
 } from "./expansion-choices.mjs";
-export { actionNames } from "../site/action-names.mjs";
+export { actionNames } from "../site/action-names.mts";
 // Candidate domains come from the seat projection. The engine checks whole
 // commands so a prefix is offered only when it has a legal completion.
 const columns = ["recruit", "move", "battle", "build"];

@@ -1,10 +1,10 @@
-export function toggleInfo(trigger, popup) {
+export function toggleInfo(trigger: HTMLElement, popup: HTMLElement) {
   if (popup.matches(":popover-open")) {
     popup.hidePopover();
     return;
   }
   popup.style.removeProperty("--popup-top");
-  popup.showPopover({ source: trigger });
+  (popup as HTMLElement & { showPopover(options: { source: HTMLElement }): void }).showPopover({ source: trigger });
   const anchor = trigger.getBoundingClientRect();
   const { width, height } = popup.getBoundingClientRect();
   const rail = trigger.closest(".map-dock")?.getBoundingClientRect();

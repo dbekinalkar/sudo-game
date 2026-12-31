@@ -1,5 +1,5 @@
-import { activityClientId } from "./api.mjs";
-import { hasLaunch, openActivity } from "./activity.mjs";
+import { activityClientId } from "./api.mts";
+import { hasLaunch, openActivity } from "./activity.mts";
 import { mountActivityStatus } from "./react/site-routes.mjs";
 
 async function launch() {
@@ -9,7 +9,8 @@ async function launch() {
   }
 
   const app = document.getElementById("app");
-  const nav = document.querySelector(".site-nav");
+  const nav = document.querySelector<HTMLElement>(".site-nav");
+  if (!nav || !app) throw new Error("The application page is incomplete.");
   nav.hidden = true;
   app.className = "desk";
   const status = mountActivityStatus(app);
@@ -17,7 +18,7 @@ async function launch() {
   try {
     await openActivity();
   } catch (error) {
-    status.show(error.message ?? "Discord sign-in failed. Try reopening SUDO.", hasLaunch);
+    status.show(error instanceof Error ? error.message : "Discord sign-in failed. Try reopening SUDO.", hasLaunch);
     return;
   }
   status.unmount();

@@ -1,4 +1,7 @@
-import { activityClientId, requestApi } from "./api.mjs";
+import { activityClientId, requestApi } from "./api.mts";
+import { activitySdk } from "./activity-build.mjs";
+import type { DiscordSDK as EmbeddedSdk } from "../activity/sdk.mts";
+import type { Account } from "../client/protocol.ts";
 
 const launch = new URLSearchParams(location.search);
 export const hasLaunch = launch.has("frame_id") && launch.has("instance_id");
@@ -12,30 +15,33 @@ const launchKeys = [
   "mobile_app_version",
 ];
 
-let sdk;
-let sharedRoom;
+let sdk: EmbeddedSdk | undefined;
+let sharedRoom: string | null;
 
-export function activityHref(path) {
+export function activityHref(path: string) {
   if (!activityClientId || !hasLaunch) return path;
   const url = new URL(path, location.origin);
   for (const key of launchKeys) {
-    if (launch.has(key)) url.searchParams.set(key, launch.get(key));
+    const value = launch.get(key);
+    if (value !== null) url.searchParams.set(key, value);
   }
   return url.pathname + url.search + url.hash;
 }
 
 export async function openSharedRoom() {
-  const { data } = await requestApi("/api/v1/activity/room", {
+  if (!sdk) throw new Error("Relaunch SUDO from Discord to sign in.");
+  const { data } = await requestApi<{ room: string }>("/api/v1/activity/room", {
     instance: sdk.instanceId,
   });
   location.assign(activityHref(`/rooms/${data.room}`));
 }
 
-export function canInviteToActivity(room) {
+export function canInviteToActivity(room: string) {
   return Boolean(sdk && sharedRoom === room);
 }
 
 export function openDiscordInvite() {
+  if (!sdk) throw new Error("Relaunch SUDO from Discord to sign in.");
   return sdk.commands.openInviteDialog();
 }
 
@@ -43,15 +49,16 @@ export async function openActivity() {
   if (window.parent === window)
     throw new Error("Open SUDO from Discord’s App Launcher.");
   if (!hasLaunch) {
-    const { data } = await requestApi("/api/v1/auth");
+    const { data } = await requestApi<Account>("/api/v1/auth");
     if (data.signedIn && data.stagingAllowed) return;
     throw new Error("Relaunch SUDO from Discord to sign in.");
   }
-  const { DiscordSDK } = await import("./@activity_sdk@");
+  if (!activityClientId) throw new Error("Open SUDO from Discord’s App Launcher.");
+  const { DiscordSDK }: { DiscordSDK: typeof EmbeddedSdk } = await import("./" + activitySdk);
   sdk = new DiscordSDK(activityClientId, {
     disableConsoleLogOverride: true,
   });
-  let timer;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
       sdk.ready(),
@@ -75,7 +82,7 @@ export async function openActivity() {
     .catch(() => {
       throw new Error("Discord sign-in was cancelled or unavailable.");
     });
-  const { data } = await requestApi("/api/v1/auth/discord/activity", {
+  const { data } = await requestApi<{ accessToken: string; room: string | null }>("/api/v1/auth/discord/activity", {
     code,
     instance: sdk.instanceId,
   });
@@ -89,7 +96,7 @@ export async function openActivity() {
       await requestApi("/api/v1/auth/signout", {}).catch(() => {});
   }
   if (!authenticated) throw new Error("Discord couldn’t finish signing in.");
-  const { data: session } = await requestApi("/api/v1/auth");
+  const { data: session } = await requestApi<Account>("/api/v1/auth");
   if (!session.signedIn)
     throw new Error("SUDO couldn’t keep your session in this Discord client.");
   sharedRoom = data.room;

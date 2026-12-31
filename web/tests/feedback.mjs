@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { createCue, cueNames, cueLevel, cueRms } from "../site/cues.mjs";
-import { routeBetween, crossesBox } from "../site/routes.mjs";
+import { createCue, cueNames, cueLevel, cueRms } from "../site/cues.mts";
+import { routeBetween, crossesBox } from "../site/routes.mts";
 
 const box = (x, y, w, h) => ({ left: x, right: x + w, top: y, bottom: y + h });
 const a = box(10, 10, 50, 50),

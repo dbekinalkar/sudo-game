@@ -1,7 +1,10 @@
-const point = (box) => [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
-const distance = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+export type Point = [number, number];
+type Box = Pick<DOMRectReadOnly, "left" | "right" | "top" | "bottom">;
 
-function port(box, toward) {
+const point = (box: Box): Point => [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+const distance = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+
+function port(box: Box, toward: Point): Point {
   const center = point(box);
   const [x, y] = toward.map((value, i) => value - center[i]);
   const length = Math.max(
@@ -11,7 +14,7 @@ function port(box, toward) {
   return length ? [center[0] + x / length, center[1] + y / length] : center;
 }
 
-export function crossesBox(a, b, box) {
+export function crossesBox(a: Point, b: Point, box: Box) {
   // Clip the line to the rectangle. Tangents at a routing corner are legal.
   let start = 0,
     end = 1;
@@ -33,7 +36,7 @@ export function crossesBox(a, b, box) {
   return true;
 }
 
-export function routeBetween(from, to, others, clearance = 7) {
+export function routeBetween(from: Box, to: Box, others: Box[], clearance = 7): Point[] {
   const a = point(from),
     b = point(to);
   const obstacles = others.map((box) => ({
@@ -47,7 +50,7 @@ export function routeBetween(from, to, others, clearance = 7) {
   const points = [
     a,
     b,
-    ...obstacles.flatMap((box) => [
+    ...obstacles.flatMap<Point>((box) => [
       [box.left, box.top],
       [box.right, box.top],
       [box.left, box.bottom],
@@ -56,7 +59,7 @@ export function routeBetween(from, to, others, clearance = 7) {
   ];
   const costs = points.map(() => Infinity),
     previous = points.map(() => -1),
-    visited = new Set();
+    visited = new Set<number>();
   costs[0] = 0;
   while (!visited.has(1)) {
     let current = -1;
@@ -81,9 +84,9 @@ export function routeBetween(from, to, others, clearance = 7) {
     }
   }
   if (!Number.isFinite(costs[1])) return [];
-  const path = [];
+  const path: Point[] = [];
   for (let i = 1; i >= 0; i = previous[i]) path.unshift(points[i]);
   path[0] = port(from, path[1]);
-  path[path.length - 1] = port(to, path.at(-2));
+  path[path.length - 1] = port(to, path[path.length - 2]);
   return path;
 }

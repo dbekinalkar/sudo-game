@@ -30,8 +30,8 @@ execute_process(COMMAND "${NPM_EXECUTABLE}" exec --no -- tsx engine/worm-profile
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   OUTPUT_VARIABLE worm_profile_text COMMAND_ERROR_IS_FATAL ANY)
 file(CONFIGURE OUTPUT "${site_dir}/worm-profiles.mjs" CONTENT "export const profileAbilities = @worm_profile_text@;\n" @ONLY)
-foreach(asset IN ITEMS index.html entry.mjs preview.html browser.mjs game.mjs match.mjs match-assets.mjs game.css ui.mjs board.mjs rules.mjs descriptions.mjs turn.mjs routes.mjs cues.mjs results.mjs
-    action-names.mjs worms.mjs account.mjs api.mjs site.css assets/colors.css assets/phrases.mjs assets/icons.mjs assets/sound.mjs assets/campus-in-play.webp)
+foreach(asset IN ITEMS index.html preview.html game.mjs match.mjs game.css
+    site.css assets/colors.css assets/campus-in-play.webp)
   configure_file("site/${asset}" "${site_dir}/${asset}" COPYONLY)
 endforeach()
 
@@ -83,6 +83,7 @@ set_target_properties(sudo_web_core PROPERTIES
 )
 
 file(GLOB_RECURSE site_typescript CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "site/*.mts")
+file(GLOB client_typescript CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "client/*.ts" "client/*.tsx")
 set(site_modules "")
 foreach(source IN LISTS site_typescript)
   if(NOT source MATCHES "\\.d\\.mts$")
@@ -96,7 +97,8 @@ add_custom_command(
     --outDir "${CMAKE_CURRENT_BINARY_DIR}/site-js"
   COMMAND "${CMAKE_COMMAND}" -E copy_directory
     "${CMAKE_CURRENT_BINARY_DIR}/site-js/site" "${site_dir}"
-  DEPENDS ${site_typescript} engine/bridge.mts tsconfig.site.json package-lock.json
+  DEPENDS ${site_typescript} ${client_typescript} activity/sdk.mts engine/bridge.mts
+    tsconfig.site.json package-lock.json
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   VERBATIM
 )
@@ -125,18 +127,18 @@ add_custom_command(
 add_custom_target(sudo_react_client ALL DEPENDS "${match_pane}" "${room_data}" "${site_routes}")
 
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  activity/package-lock.json activity/sdk.mjs)
+  activity/package-lock.json activity/sdk.mts)
 file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/activity/package-lock.json" activity_lock_hash)
-file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/activity/sdk.mjs" activity_source_hash)
+file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/activity/sdk.mts" activity_source_hash)
 string(SHA256 activity_hash "${activity_lock_hash}${activity_source_hash}")
 string(SUBSTRING "${activity_hash}" 0 12 activity_version)
 set(activity_sdk "discord-sdk-${activity_version}.mjs")
-configure_file(site/activity.mjs.in "${site_dir}/activity.mjs" @ONLY)
+file(CONFIGURE OUTPUT "${site_dir}/activity-build.mjs" CONTENT "export const activitySdk = \"@activity_sdk@\";\n" @ONLY)
 add_custom_command(
   OUTPUT "${site_dir}/${activity_sdk}"
   COMMAND "${NPM_EXECUTABLE}" --prefix "${CMAKE_CURRENT_SOURCE_DIR}/activity"
     run build -- --outfile=${site_dir}/${activity_sdk}
-  DEPENDS activity/sdk.mjs activity/package.json activity/package-lock.json
+  DEPENDS activity/sdk.mts activity/package.json activity/package-lock.json
   VERBATIM
 )
 add_custom_target(sudo_discord_sdk ALL DEPENDS "${site_dir}/${activity_sdk}")

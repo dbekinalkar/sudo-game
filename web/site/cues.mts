@@ -1,9 +1,11 @@
 // Short non-musical cues. The same synthesized buffers are used for the
 // browser and the level test. At most one buffer can play at a time.
-import { cues, cuePeak, cueRate, cueRms } from "./assets/sound.mjs";
-export { cueRate, cueRms } from "./assets/sound.mjs";
+import { cues, cuePeak, cueRate, cueRms } from "./assets/sound.mts";
+export { cueRate, cueRms } from "./assets/sound.mts";
 
-export function cueLevel(samples) {
+export type CueName = keyof typeof cues;
+
+export function cueLevel(samples: Float32Array) {
   const peak = samples.reduce((p, sample) => Math.max(p, Math.abs(sample)), 0);
   const active = samples.filter((sample) => Math.abs(sample) > peak * 0.025);
   const rms = active.length
@@ -12,7 +14,7 @@ export function cueLevel(samples) {
   return { peak, rms };
 }
 
-export function createCue(name) {
+export function createCue(name: CueName) {
   const { seconds, brightness, onsets } = cues[name];
   const samples = new Float32Array(Math.ceil(seconds * cueRate));
   let seed = 827,
@@ -34,13 +36,13 @@ export function createCue(name) {
   return samples.map((sample) => sample * gain);
 }
 
-export const cueNames = Object.keys(cues);
+export const cueNames = Object.keys(cues) as CueName[];
 
 export function soundMixer() {
-  let audio,
-    nextTime = 0,
-    source;
-  const buffers = new Map();
+  let audio: AudioContext | undefined;
+  let source: AudioBufferSourceNode | null = null;
+  let nextTime = 0;
+  const buffers = new Map<CueName, AudioBuffer>();
   return {
     async enable() {
       if (!window.AudioContext) return false;
@@ -48,7 +50,7 @@ export function soundMixer() {
       await audio.resume();
       return audio.state === "running";
     },
-    play(name, volume) {
+    play(name: CueName | null, volume: number) {
       if (
         !name ||
         !volume ||
@@ -56,18 +58,19 @@ export function soundMixer() {
         audio.currentTime < nextTime
       )
         return false;
-      if (!buffers.has(name)) {
+      let buffer = buffers.get(name);
+      if (!buffer) {
         const samples = createCue(name);
-        const buffer = audio.createBuffer(1, samples.length, cueRate);
+        buffer = audio.createBuffer(1, samples.length, cueRate);
         buffer.copyToChannel(samples, 0);
         buffers.set(name, buffer);
       }
       source = audio.createBufferSource();
-      source.buffer = buffers.get(name);
+      source.buffer = buffer;
       const gain = audio.createGain();
       gain.gain.value = volume;
       source.connect(gain).connect(audio.destination);
-      nextTime = audio.currentTime + source.buffer.duration;
+      nextTime = audio.currentTime + buffer.duration;
       source.start();
       const playing = source;
       source.onended = () => {
@@ -76,7 +79,7 @@ export function soundMixer() {
       return true;
     },
     stop() {
-      if (source) {
+      if (source && audio) {
         source.stop();
         nextTime = audio.currentTime;
       }

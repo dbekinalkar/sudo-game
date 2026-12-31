@@ -59,7 +59,7 @@ export type TurnPlan = readonly (readonly TurnStep[])[];
 type TurnStep = readonly [
   key: string | null,
   title: string,
-  kind?: string,
+  kind?: string | null,
   detail?: string,
 ];
 export interface CardRule {

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild sdk.mjs --bundle --format=esm --minify"
+    "build": "esbuild sdk.mts --bundle --format=esm --minify"
   },
   "dependencies": {
     "@discord/embedded-app-sdk": "2.5.0"

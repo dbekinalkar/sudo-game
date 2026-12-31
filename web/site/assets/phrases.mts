@@ -1,4 +1,4 @@
-import { factionTone } from "./icons.mjs";
+import { factionTone } from "./icons.mts";
 
 const factionTerms = {
   Microsoft: [

@@ -1,9 +1,10 @@
 // Shared game help for action controls, turn sheets, and rules popovers.
+import type { TurnPlan } from "../client/view.ts";
 import { profileAbilities } from "./worm-profiles.mjs";
-import { titleCase } from "./ui.mjs";
+import { titleCase } from "./ui.mts";
 export { profileAbilities } from "./worm-profiles.mjs";
 
-export const wormHelp = {
+export const wormHelp: Record<string, string> = {
   ...Object.fromEntries(Object.values(profileAbilities)),
   Brick: profileAbilities.saboteur[1],
   "Abandoned host":
@@ -12,7 +13,7 @@ export const wormHelp = {
     "Choose which of your own modules absorb damage before play continues.",
 };
 
-export const rules = {
+export const rules: Record<string, string> = {
   Move: "Move processes along a legal route. Normally you must rule the origin or destination.",
   March: "Take up to two moves as one Microsoft Run action.",
   Battle:
@@ -172,7 +173,7 @@ export const factionNotes = {
   ],
 };
 
-const spaceX = {
+const spaceX: Record<string, string> = {
   compile: "Activate ground stations to pay matching compile costs.",
   reinforce: "Place one process at each StarShield station.",
   reconnect:
@@ -192,7 +193,7 @@ const spaceX = {
 const drawWithBonuses = "Draw one plus your uncovered draw bonuses.";
 const discardToFive = "Choose cards to discard if your hand exceeds five.";
 
-export const expansionHelp = {
+export const expansionHelp: Record<string, string> = {
   AWS: "Recruit in the Private Cloud, move through Gateways, and use cards to enable managed services.",
   "AT&T":
     "Commit a Credit to act with its owner's processes. Spend Credits and Exchanges to compile or sell.",
@@ -227,7 +228,7 @@ export const expansionHelp = {
     "Flip a StarShield to StarLink. You may owe a card to the player who rules the station.",
 };
 
-export const expansionActions = {
+export const expansionActions: Record<string, [string, string]> = {
   "aws-build": [
     "Build an AWS center",
     "Spend a matching card to build a Data or Billing Center.",
@@ -283,7 +284,7 @@ export const expansionActions = {
   ],
 };
 
-const optionHelp = {
+const optionHelp: Record<string, string> = {
   "att/draw": "Commit one Credit to draw a card.",
   "att/exchange":
     "Establish an Exchange at a clearing where AT&T has the required presence.",
@@ -308,13 +309,13 @@ const optionHelp = {
     "Choose the active Cell and, when prompted, its off-grid region.",
 };
 
-export function actionOptionDescription(command, value) {
+export function actionOptionDescription(command: string, value: string) {
   return command === "spacex"
     ? spaceX[value]
     : optionHelp[command + "/" + value];
 }
 
-export function spaceXOperationLabel(value) {
+export function spaceXOperationLabel(value: string) {
   if (value === "move") return "Move into clearing";
   if (value === "finish") return "Finish deployment";
   return titleCase(value);
@@ -351,7 +352,7 @@ export const moduleRules = {
 
 // Entries are ordered within each phase. An optional or conditional step can
 // disappear from the authority's prompts without becoming a failed action.
-export const turnPlans = {
+export const turnPlans: Record<string, TurnPlan> = {
   Microsoft: [
     [["licenses", "Collect licenses", "Required", rules.Licenses]],
     [
@@ -532,7 +533,7 @@ export const operators = {
   ],
 };
 
-export const expansionTurnPlans = {
+export const expansionTurnPlans: Record<string, [string, string, string]> = {
   AWS: [
     "Recruit in the Private Cloud",
     "Use the Console, Managed Services, then Enable",
@@ -570,7 +571,7 @@ export const expansionTurnPlans = {
   ],
 };
 
-const names = {
+const names: Record<string, string> = {
   march: "March",
   job: "Run IBM job",
   submit: "Queue a job",
@@ -606,16 +607,31 @@ const names = {
   "gnu-order": "GNU order",
   "trim-worm": "Trim inventory",
 };
-export const actionLabel = (command) =>
+export const actionLabel = (command: string) =>
   names[command] ??
   expansionActions[command]?.[0] ??
   titleCase(command.replaceAll("-", " "));
 
-export function termDescription(name) {
+export function termDescription(name: string) {
   return wormHelp[name] ?? expansionHelp[name] ?? rules[name];
 }
 
-export function continueLabel(view, localCompile) {
+type ActionHelpView = {
+  commands: string;
+  active: number;
+  phase?: string | null;
+  players: readonly { faction: string }[];
+  response?: { step: string } | null;
+  aws?: { step: number } | null;
+  scale?: { column: number } | null;
+  swarm?: { objective: string; step: number } | null;
+  ibm?: { running: boolean } | null;
+  landmarkSetup?: { name: string } | null;
+  actionLimit?: number;
+  actionsSpent?: number;
+};
+
+export function continueLabel(view: ActionHelpView, localCompile: boolean) {
   if (localCompile) return "Pass compile";
   const { phase, commands } = view;
   const faction = view.players[view.active - 1]?.faction;
@@ -631,7 +647,7 @@ export function continueLabel(view, localCompile) {
     return "End Sync";
   if (
     (phase === "Init" &&
-      ["begin Run", "open Console", "begin Operations"].includes(next)) ||
+      ["begin Run", "open Console", "begin Operations"].includes(next ?? "")) ||
     (phase === "Run" && next === "begin Sync")
   )
     return "Finish " + phase;
@@ -664,13 +680,13 @@ export function continueLabel(view, localCompile) {
 }
 
 export function actionDescription(
-  command,
-  view,
-  localCompile,
+  command: string,
+  view: ActionHelpView,
+  localCompile: boolean,
   confirming = false,
 ) {
   const faction = view.players[view.active - 1]?.faction;
-  if (command === "place-landmark") return rules[view.landmarkSetup?.name];
+  if (command === "place-landmark") return rules[view.landmarkSetup?.name ?? ""];
   if (command === "end") {
     if (localCompile) return "Skip optional compilation and start Run Jobs.";
     if (
@@ -686,7 +702,7 @@ export function actionDescription(
       (faction === "Microsoft" || faction === "SpaceX")
     ) {
       if (confirming && faction === "Microsoft")
-        return `Enter Sync · ${Math.max(0, view.actionLimit - view.actionsSpent)} unused actions.`;
+        return `Enter Sync · ${Math.max(0, (view.actionLimit ?? 0) - (view.actionsSpent ?? 0))} unused actions.`;
       return "End Run and enter Sync.";
     }
     if (
@@ -699,7 +715,7 @@ export function actionDescription(
     return null;
   }
   if (command === "compile" && !view.response) {
-    const phase = ["Init", "Run", "Sync"].indexOf(view.phase);
+    const phase = ["Init", "Run", "Sync"].indexOf(view.phase ?? "");
     const step = turnPlans[faction]?.[phase]?.find(
       ([, title]) => title === "Compile",
     );
@@ -709,7 +725,7 @@ export function actionDescription(
     return discardToFive;
   return (
     wormHelp[
-      command === "worm-battle" ? view.response?.step : actionLabel(command)
+      command === "worm-battle" ? (view.response?.step ?? "") : actionLabel(command)
     ] ??
     expansionActions[command]?.[1] ??
     expansionHelp[actionLabel(command)] ??

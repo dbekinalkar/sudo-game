@@ -1,5 +1,5 @@
-export { rules } from "./descriptions.mjs";
-export { suitClass, suitIcons } from "./assets/icons.mjs";
+export { rules } from "./descriptions.mts";
+export { suitClass, suitIcons } from "./assets/icons.mts";
 import { catalog } from "./cards.mjs";
 
 export const cardFlavor = {
@@ -10,6 +10,6 @@ export const cardFlavor = {
   "Packet Sniffer": "Traffic tells a story.",
 };
 
-export function cardRule(card) {
+export function cardRule(card: { name: string; suit: string }) {
   return catalog[card.name + ":" + card.suit];
 }

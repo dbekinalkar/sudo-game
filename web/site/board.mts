@@ -1,24 +1,32 @@
 import { landscapes } from "./positions.mjs";
-import { factionForTerm, factionPattern } from "./assets/phrases.mjs";
-import { factionTone } from "./assets/icons.mjs";
-import { routeBetween } from "./routes.mjs";
-import { element as h } from "./ui.mjs";
+import { factionForTerm, factionPattern } from "./assets/phrases.mts";
+import { factionTone } from "./assets/icons.mts";
+import { routeBetween } from "./routes.mts";
+import type { Point } from "./routes.mts";
+import type { Landscape } from "./positions.d.mts";
+import { element as h } from "./ui.mts";
 
-export function regionPosition(layout, id, boundary) {
+type FactionLabel = { faction: string };
+type TextPart = string | { tag: "strong" | "span"; className: string; value: string };
+type RouteKind = "open" | "closed" | "backbone" | "bridge" | "barrier";
+type Link = { from: string; to: string; kind: RouteKind };
+
+export function regionPosition(layout: Landscape, id: string, boundary: string[]): Point {
   // Campus F1's centroid lands inside the B1 clearing control.
   if (layout === landscapes.campus && id === "F1") return [34, 17];
   const points = boundary.map((site) => layout.points[site]).filter(Boolean);
   return points.length
-    ? [0, 1].map(
-        (axis) => points.reduce((sum, point) => sum + point[axis], 0) / points.length,
-      )
+    ? [
+        points.reduce((sum, point) => sum + point[0], 0) / points.length,
+        points.reduce((sum, point) => sum + point[1], 0) / points.length,
+      ]
     : [50, 50];
 }
 
 const matchTerms = new RegExp(factionPattern.source + "|\\b(?:Init|Run|Sync)\\b", "gi");
 
-export function matchTextParts(text, players) {
-  const parts = [];
+export function matchTextParts(text: string, players: readonly FactionLabel[]) {
+  const parts: TextPart[] = [];
   let offset = 0;
   for (const match of text.matchAll(matchTerms)) {
     const value = match[0];
@@ -38,12 +46,12 @@ export function matchTextParts(text, players) {
   return [...parts, text.slice(offset)];
 }
 
-export function decorateMatchText(root, players) {
+export function decorateMatchText(root: HTMLElement, players: readonly FactionLabel[]) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const entries = [];
+  const entries: [Text, TextPart[]][] = [];
   while (walker.nextNode()) {
     const node = walker.currentNode;
-    if (node.parentElement.closest("option, .faction-text, .phase-keyword, [data-react-pane]"))
+    if (!(node instanceof Text) || node.parentElement?.closest("option, .faction-text, .phase-keyword, [data-react-pane]"))
       continue;
     const parts = matchTextParts(node.data, players);
     if (parts.length > 1) entries.push([node, parts]);
@@ -53,16 +61,18 @@ export function decorateMatchText(root, players) {
       ? part : h(part.tag, { class: part.className }, part.value)));
 }
 
-export function drawBoard(canvas, view, layout) {
+export function drawBoard(canvas: HTMLCanvasElement, view: { links: readonly Link[] }, layout: Landscape) {
   const { width, height } = canvas.getBoundingClientRect();
   if (!width || !height) return;
   const scale = window.devicePixelRatio || 1;
   canvas.width = width * scale;
   canvas.height = height * scale;
   const ctx = canvas.getContext("2d");
+  const container = canvas.parentElement;
+  if (!ctx || !container) return;
   const palette = getComputedStyle(canvas);
-  const color = (name) => palette.getPropertyValue("--board-" + name).trim();
-  const routes = {
+  const color = (name: string) => palette.getPropertyValue("--board-" + name).trim();
+  const routes: Record<RouteKind, [string, number, number[]]> = {
     open: [color("route-open"), 2, []],
     closed: [color("route-closed"), 2, [7, 5]],
     backbone: [color("route-backbone"), 2, [2, 5]],
@@ -73,7 +83,7 @@ export function drawBoard(canvas, view, layout) {
   const regionLine = color("region-line");
   const regionLabel = color("region-label");
   ctx.scale(scale, scale);
-  const point = (id) => [
+  const point = (id: string): Point => [
     (layout.points[id][0] / 100) * width,
     (layout.points[id][1] / 100) * height,
   ];
@@ -96,18 +106,18 @@ export function drawBoard(canvas, view, layout) {
     ctx.fillText(id, x * width / 100, y * height / 100);
   }
   const origin = canvas.getBoundingClientRect();
-  for (const control of canvas.parentElement.querySelectorAll(".clearing")) {
-    control.parentElement.style.setProperty(
+  for (const control of container.querySelectorAll<HTMLElement>(".clearing")) {
+    control.parentElement?.style.setProperty(
       "--edge-x",
       control.offsetWidth / 2 + 10 + "px",
     );
-    control.parentElement.style.setProperty(
+    control.parentElement?.style.setProperty(
       "--edge-y",
       control.offsetHeight / 2 + 10 + "px",
     );
   }
   const boxes = new Map(
-    [...canvas.parentElement.querySelectorAll(".clearing[data-node]")].map(
+    [...container.querySelectorAll<HTMLElement>(".clearing[data-node]")].map(
       (control) => {
         const r = control.getBoundingClientRect();
         return [
@@ -145,7 +155,7 @@ export function drawBoard(canvas, view, layout) {
       const [x, y] = path[i];
       const back = path[i - 1],
         next = path[i + 1];
-      const round = (point) => {
+      const round = (point: Point): Point => {
         const fraction = Math.min(
           0.06,
           4 / Math.hypot(point[0] - x, point[1] - y),
@@ -157,13 +167,13 @@ export function drawBoard(canvas, view, layout) {
       ctx.lineTo(...begin);
       ctx.quadraticCurveTo(x, y, ...end);
     }
-    ctx.lineTo(...path.at(-1));
+    ctx.lineTo(...path[path.length - 1]);
     ctx.stroke();
     ctx.setLineDash([]);
   }
 }
 
-function linkKind(edge, layout) {
+function linkKind(edge: Link, layout: Landscape) {
   return edge.kind === "backbone"
     ? edge.kind
     : (layout.special[[edge.from, edge.to].sort().join("-")] ?? edge.kind);

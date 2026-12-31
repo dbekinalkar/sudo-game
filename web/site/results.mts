@@ -1,10 +1,17 @@
-import { element as h } from "./ui.mjs";
-import { routeBetween } from "./routes.mjs";
+import { element as h } from "./ui.mts";
+import { routeBetween } from "./routes.mts";
+import type { Point } from "./routes.mts";
+
+type Feedback = { motion: "system" | "full" | "reduced"; audio: boolean; volume: number };
+type ResultChange = { kind: string; from?: string; site?: string; payment?: string[]; label?: string; dice?: number[]; count?: number; pointsLost?: number };
+export type MatchResult = { frame: number; text: string; changes: ResultChange[] };
+type ResultView = { seat: number; winner?: number | null; response?: { responder: number; step: string; node?: string } | null };
+type RouteMap = HTMLElement & { routeLinks?: ReadonlyArray<{ from: string; to: string }> };
 
 export function feedbackSettings() {
   const key = "sudo.feedback";
-  const defaults = { motion: "system", audio: false, volume: 0.28 };
-  let values;
+  const defaults: Feedback = { motion: "system", audio: false, volume: 0.28 };
+  let values: Feedback;
   try {
     values = { ...defaults, ...JSON.parse(localStorage.getItem(key) ?? "{}") };
   } catch {
@@ -17,7 +24,7 @@ export function feedbackSettings() {
     : defaults.volume;
   return {
     values,
-    update(part) {
+    update(part: Partial<Feedback>) {
       Object.assign(values, part);
       try {
         localStorage.setItem(key, JSON.stringify(values));
@@ -32,10 +39,10 @@ export function feedbackSettings() {
   };
 }
 
-const clearing = (root, site) =>
+const clearing = (root: Element, site: string) =>
   root.querySelector(`[data-node="${CSS.escape(site)}"]`);
 
-export function highlightResult(root, result) {
+export function highlightResult(root: Element, result: MatchResult) {
   for (const node of root.querySelectorAll(".result-site"))
     node.classList.remove("result-site");
   for (const change of result.changes)
@@ -43,22 +50,22 @@ export function highlightResult(root, result) {
       if (site) clearing(root, site)?.classList.add("result-site");
 }
 
-function center(element) {
+function center(element: Element | null): Point | null {
   if (!element) return null;
   const rect = element.getBoundingClientRect();
   return [rect.left + rect.width / 2, rect.top + rect.height / 2];
 }
 
 export function animateResult(
-  root,
-  layer,
-  result,
-  scores,
-  phase,
+  root: HTMLElement,
+  layer: HTMLElement,
+  result: MatchResult | null | undefined,
+  scores: readonly string[],
+  phase: string | null | undefined,
   { preview = false } = {},
 ) {
-  const animations = [];
-  function marker(name, text, at, source, duration, delay = 0, path = []) {
+  const animations: Promise<void>[] = [];
+  function marker(name: string, text: string, at: Point | null, source: Point | null, duration: number, delay = 0, path: Point[] = []) {
     if (!at) return;
     const [x, y] = at;
     const [dx, dy] = source ? [source[0] - x, source[1] - y] : [0, 14];
@@ -103,7 +110,7 @@ export function animateResult(
   const board = root.querySelector(".board-surface");
   const surface = board ?? root.querySelector(".tab-scroll");
   const bounds = surface?.getBoundingClientRect();
-  const banner = bounds
+  const banner: Point | null = bounds
     ? [bounds.left + bounds.width / 2, bounds.top + 20]
     : null;
   const area = center(board) ?? banner;
@@ -111,20 +118,22 @@ export function animateResult(
   const marked = new Set();
   let moves = 0;
   for (const change of changes) {
-    const destination = change.site && center(clearing(root, change.site));
+    const destination = change.site ? center(clearing(root, change.site)) : null;
     if (["move", "link"].includes(change.kind) && destination) {
-      const from = change.from && center(clearing(root, change.from));
-      const map = root.querySelector(".network-map");
+      const from = change.from ? center(clearing(root, change.from)) : null;
+      const map = root.querySelector<RouteMap>(".network-map");
       const linked = map?.routeLinks?.some(
         ({ from, to }) =>
           (from === change.from && to === change.site) ||
           (to === change.from && from === change.site),
       );
-      let ports = [];
+      let ports: Point[] = [];
       const duration = preview ? 650 : 1350;
       const delay = moves++ * 700;
-      if (linked && from) {
-        const boxes = [...map.querySelectorAll(".clearing")]
+      const fromNode = change.from ? clearing(root, change.from) : null;
+      const toNode = change.site ? clearing(root, change.site) : null;
+      if (linked && from && fromNode && toNode && map) {
+        const boxes = [...map.querySelectorAll<HTMLElement>(".clearing")]
           .filter(
             (node) =>
               node.dataset.node !== change.from &&
@@ -132,8 +141,8 @@ export function animateResult(
           )
           .map((node) => node.getBoundingClientRect());
         ports = routeBetween(
-          clearing(root, change.from).getBoundingClientRect(),
-          clearing(root, change.site).getBoundingClientRect(),
+          fromNode.getBoundingClientRect(),
+          toNode.getBoundingClientRect(),
           boxes,
         );
         for (let i = 1; i < ports.length; i++) {
@@ -175,7 +184,7 @@ export function animateResult(
         change.kind === "link" ? null : from,
         duration,
         delay,
-        change.kind === "move" && ports.length
+        change.kind === "move" && from && ports.length
           ? [from, ...ports, destination]
           : [],
       );
@@ -195,7 +204,7 @@ export function animateResult(
         null,
         2200,
       );
-    } else if (["place", "loss", "compile"].includes(change.kind)) {
+    } else if ((change.kind === "place" || change.kind === "loss" || change.kind === "compile")) {
       const site = change.site ?? change.payment?.[0];
       const key = change.kind + "/" + site;
       if (marked.has(key)) continue;
@@ -208,7 +217,7 @@ export function animateResult(
       marker(
         change.kind + "-marker",
         change.label ?? message[change.kind],
-        (site && center(clearing(root, site))) ?? area,
+        (site ? center(clearing(root, site)) : null) ?? area,
         null,
         1350,
         change.kind === "loss" && changes.some((item) => item.kind === "roll")
@@ -234,7 +243,7 @@ export function animateResult(
   return Promise.all(animations);
 }
 
-export function resultCue(view, previous, result) {
+export function resultCue(view: ResultView, previous: ResultView, result: MatchResult | null | undefined) {
   if (view.winner && !previous.winner) return "victory";
   if (
     view.response?.responder === view.seat &&

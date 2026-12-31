@@ -789,6 +789,25 @@ async function reconnectBattle() {
     await observer
       .getByRole("heading", { name: "Battle at D2 · Interrupt" })
       .waitFor();
+    const desktop = ibm.viewportSize();
+    assert(desktop);
+    await ibm.setViewportSize({ width: 320, height: 844 });
+    await ibm.getByRole("button", { name: /^Match menu/ }).click();
+    await ibm.getByRole("tab", { name: "Players", exact: true }).click();
+    await ibm.getByRole("tab", { name: "IBM", exact: true }).press("Enter");
+    const queue = ibm.locator(".queue-columns");
+    for (const name of ["Complete", "Queued", "Resolving"])
+      await queue.getByRole("img", { name, exact: true }).first().waitFor();
+    assert(
+      await queue.evaluate((element) =>
+        [...element.querySelectorAll(".job-column")].every(
+          (column) => column.scrollWidth <= column.clientWidth + 1,
+        ),
+      ),
+      "Phone job markers fit inside their queue columns",
+    );
+    await ibm.setViewportSize(desktop);
+    await ibm.getByRole("tab", { name: "Board", exact: true }).click();
     assert.equal(
       await observer.getByRole("button", { name: "Pass", exact: true }).count(),
       0,
@@ -1996,11 +2015,31 @@ async function replayExpansion(
         assert((await services.allInnerTexts()).every((text) => !/Tier|Reveal/.test(text)));
         await services.getByRole("img", { name: "Not enabled", exact: true }).first().waitFor();
         assert.equal(await page.getByText("remaining tier quotas", { exact: false }).count(), 1);
+        const desktop = page.viewportSize();
+        assert(desktop);
         const service = services.first();
-        const bounds = await service.boundingBox();
-        await service.getByRole("button", { name: /^Info:/ }).click();
-        await service.locator(":popover-open").waitFor();
-        assert.deepEqual(await service.boundingBox(), bounds);
+        const trigger = service.getByRole("button", {
+          name: "Info: CloudFormation",
+        });
+        for (const width of [desktop.width, 387]) {
+          await page.setViewportSize({ ...desktop, width });
+          await trigger.scrollIntoViewIfNeeded();
+          const bounds = await service.boundingBox();
+          await trigger.click();
+          const popup = service.locator(":popover-open");
+          await popup.waitFor();
+          const popupBounds = await popup.boundingBox();
+          assert(bounds && popupBounds);
+          assert(
+            popupBounds.y + popupBounds.height <= bounds.y + 1 ||
+              popupBounds.y >= bounds.y + bounds.height - 1,
+            "CloudFormation info should open clear of its service row",
+          );
+          assert.deepEqual(await service.boundingBox(), bounds);
+          await trigger.press("Escape");
+          await popup.waitFor({ state: "hidden" });
+        }
+        await page.setViewportSize(desktop);
       }
       if (name === "constellation" && i === 0) {
         await page.getByRole("tab", { name: "Hand", exact: true }).click();

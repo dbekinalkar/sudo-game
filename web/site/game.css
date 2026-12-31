@@ -554,6 +554,9 @@ body:has(.match-app) .status {
 .flavor {
   color: var(--match-muted);
 }
+.match-app .panel:has(> .queue-columns) {
+  container: ibm-queue / inline-size;
+}
 .queue-columns {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -568,15 +571,28 @@ body:has(.match-app) .status {
 .job-column.next-job {
   border-color: var(--suit-network);
 }
-.job-column ol,
+.job-column ol {
+  margin: 0.35rem 0;
+  padding-inline-start: 0;
+}
 .compact-list,
 .log-list {
   padding-left: 1.15rem;
   margin: 0.35rem 0;
 }
 .job-column li {
+  display: grid;
+  grid-template-columns: max-content max-content max-content;
+  gap: 0.35rem;
+  align-items: center;
   color: var(--suit, var(--match-text));
   font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+@container ibm-queue (max-width: 26rem) {
+  .queue-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .queue-context {
   color: var(--suit-network);
@@ -1111,7 +1127,7 @@ body:has(.match-app) .masthead a {
   width: min(248px, calc(100vw - 24px));
   top: var(--popup-top, 12px);
   max-height: min(
-    calc(100dvh - 48px),
+    var(--popup-max-height, calc(100dvh - 48px)),
     calc(100dvh - var(--popup-top, 12px) - 12px)
   );
   box-sizing: border-box;
@@ -1364,18 +1380,14 @@ body:has(.match-app) .masthead {
 }
 .virus-host-tracks .service-placed {
   border-color: var(--faction-virus);
-  background: color-mix(in srgb, var(--faction-virus) 12%, var(--match-surface));
+  background: var(--faction-virus);
+  color: var(--match-action-ink);
+}
+.virus-target .virus-target-status {
   color: var(--faction-virus);
 }
 .job-suit {
   color: var(--suit, currentColor);
-}
-.job-column li {
-  display: grid;
-  grid-template-columns: 24px 24px minmax(0, 1fr);
-  gap: 8px;
-  align-items: baseline;
-  font-variant-numeric: tabular-nums;
 }
 
 .match-app .build-service-choice .decision-term > button {
@@ -1655,17 +1667,6 @@ body:has(.match-app) .masthead {
 @media (max-width: 760px) {
   .queue-columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .job-column ol {
-    padding-inline-start: 0;
-  }
-  .job-column li {
-    grid-template-columns: max-content max-content minmax(0, 1fr);
-    gap: 0.35rem;
-    align-items: center;
-  }
-  .job-status {
-    overflow-wrap: anywhere;
   }
   .match-app .board-workspace {
     display: block;

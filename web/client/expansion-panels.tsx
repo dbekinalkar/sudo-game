@@ -100,6 +100,7 @@ function ManagedServiceTile({
     <li
       className="managed-service"
       data-service={service.id}
+      data-info-anchor=""
       data-enabled={String(service.enabled)}
       data-broken={service.broken || undefined}
     >

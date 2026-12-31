@@ -132,6 +132,11 @@ function Queue({ view }: { view: MatchView }) {
                     pending &&
                     queue.lastColumn.toLowerCase() === column.toLowerCase() &&
                     queue.lastIndex === job.index;
+                  const status = resolving
+                    ? "Resolving"
+                    : job.done
+                      ? "Complete"
+                      : "Queued";
                   return (
                     <li
                       key={job.index}
@@ -144,18 +149,9 @@ function Queue({ view }: { view: MatchView }) {
                       <StatusMark name={job.suit} className="job-suit">
                         {assets.suitIcons[job.suit] ?? "◇"}
                       </StatusMark>
-                      <span className="job-status">
-                        {resolving ? (
-                          "Resolving"
-                        ) : job.done ? (
-                          <>
-                            <span aria-hidden="true">✓</span>
-                            <span className="screen-reader">Complete</span>
-                          </>
-                        ) : (
-                          "Queued"
-                        )}
-                      </span>
+                      <StatusMark name={status} className="job-status">
+                        {resolving ? "↻" : job.done ? "✓" : "○"}
+                      </StatusMark>
                     </li>
                   );
                 })}
@@ -229,7 +225,9 @@ function VirusGarden({
             <SuitBadge suit={targetSuit} />
           </dd>
           <dt>Status</dt>
-          <dd>{exposed ? "Exposed" : "Target"}</dd>
+          <dd className="virus-target-status">
+            {exposed ? "Exposed" : "Target"}
+          </dd>
           <dt>Matching clearings</dt>
           <dd>{matchingClearings?.join(", ") || "None"}</dd>
         </dl>

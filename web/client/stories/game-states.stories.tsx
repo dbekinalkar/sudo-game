@@ -269,24 +269,28 @@ export const InterruptDefender: Story = {
 export const InterruptBystander: Story = {
   args: { fixture: "interrupt-bystander", pane: "actions" },
 };
-const phoneViewport = {
-  parameters: {
-    viewport: {
-      options: {
-        phone: { name: "Phone", styles: { width: "390px", height: "844px" } },
+const phoneViewport = (width = 390) =>
+  ({
+    parameters: {
+      viewport: {
+        options: {
+          phone: {
+            name: "Phone",
+            styles: { width: width + "px", height: "844px" },
+          },
+        },
       },
     },
-  },
-  globals: { viewport: { value: "phone", isRotated: false } },
-} satisfies Pick<Story, "parameters" | "globals">;
+    globals: { viewport: { value: "phone", isRotated: false } },
+  }) satisfies Pick<Story, "parameters" | "globals">;
 
 export const PhoneHandCarousel: Story = {
-  ...phoneViewport,
+  ...phoneViewport(),
   name: "Phone hand · Cycle cards",
   args: { fixture: "spacex-deployment", pane: "hand", width: 390 },
 };
 export const AdvancedKeepThreeOnPhone: Story = {
-  ...phoneViewport,
+  ...phoneViewport(),
   args: { fixture: "keep-starting-hand", pane: "hand", width: 390 },
 };
 export const AwsHomelandPlacement: Story = {
@@ -309,6 +313,11 @@ export const WormInventory: Story = {
 export const AwsManagedServices: Story = {
   name: "AWS · Managed services",
   args: { fixture: "aws-services", pane: "players" },
+};
+export const AwsManagedServicesOnPhone: Story = {
+  ...phoneViewport(387),
+  name: "AWS · Managed services on phone",
+  args: { fixture: "aws-services", pane: "players", width: 387 },
 };
 export const AwsBrokenService: Story = {
   name: "AWS · Broken CloudFormation",
@@ -353,7 +362,7 @@ export const IbmRunningQueue: Story = {
   args: { fixture: "ibm-queue", pane: "players" },
 };
 export const IbmQueueOnPhone: Story = {
-  ...phoneViewport,
+  ...phoneViewport(),
   name: "IBM · Job queue on phone",
   args: { fixture: "ibm-resolving-job", pane: "players", width: 390 },
 };

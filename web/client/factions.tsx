@@ -337,7 +337,9 @@ export function TurnSheet({
   const overview =
     (expansion || faction === "SpaceX") && assets.expansionHelp[faction];
   const current =
-    seat === view.active && !view.winner ? phases.indexOf(view.phase ?? "") : -1;
+    seat === view.active && !view.winner
+      ? phases.indexOf(view.phase ?? "")
+      : -1;
   const own = seat === view.seat;
   const note = assets.factionNotes[name];
   const response = view.response && (

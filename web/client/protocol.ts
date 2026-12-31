@@ -95,16 +95,18 @@ export const playerSchema = z.looseObject({
 const matchResult = z.looseObject({
   frame: unsigned,
   text: z.string(),
-  changes: z.array(z.looseObject({
-    kind: z.string(),
-    from: z.string().optional(),
-    site: z.string().optional(),
-    payment: z.array(z.string()).optional(),
-    label: z.string().optional(),
-    dice: z.array(unsigned).optional(),
-    count: z.int().optional(),
-    pointsLost: unsigned.optional(),
-  })),
+  changes: z.array(
+    z.looseObject({
+      kind: z.string(),
+      from: z.string().optional(),
+      site: z.string().optional(),
+      payment: z.array(z.string()).optional(),
+      label: z.string().optional(),
+      dice: z.array(unsigned).optional(),
+      count: z.int().optional(),
+      pointsLost: unsigned.optional(),
+    }),
+  ),
 });
 
 const draftCard = z.looseObject({
@@ -132,29 +134,39 @@ export const matchSchema = z.looseObject({
   actionsSpent: unsigned.optional(),
   actionLimit: unsigned.optional(),
   map: z.string(),
-  nodes: z.array(z.looseObject({
-    id: z.string(),
-    suit: z.string(),
-    ruler: unsigned,
-    headquarters: z.boolean(),
-    processes: z.array(unsigned),
-    slots: z.array(z.looseObject({
-      name: z.string(),
-      owner: seat.optional(),
-      activated: z.boolean().optional(),
-    }).nullable()),
-    landmarks: z.array(z.string()),
-    tokens: z.array(z.looseObject({ name: z.string(), faction: z.string() })),
-    licenses: unsigned,
-    adopted: z.boolean(),
-    bricked: z.boolean(),
-  })),
-  links: z.array(z.looseObject({
-    from: z.string(),
-    to: z.string(),
-    kind: z.enum(["open", "closed", "backbone", "bridge", "barrier"]),
-  })),
-  regions: z.array(z.looseObject({ id: z.string(), adjacent: z.array(z.string()) })),
+  nodes: z.array(
+    z.looseObject({
+      id: z.string(),
+      suit: z.string(),
+      ruler: unsigned,
+      headquarters: z.boolean(),
+      processes: z.array(unsigned),
+      slots: z.array(
+        z
+          .looseObject({
+            name: z.string(),
+            owner: seat.optional(),
+            activated: z.boolean().optional(),
+          })
+          .nullable(),
+      ),
+      landmarks: z.array(z.string()),
+      tokens: z.array(z.looseObject({ name: z.string(), faction: z.string() })),
+      licenses: unsigned,
+      adopted: z.boolean(),
+      bricked: z.boolean(),
+    }),
+  ),
+  links: z.array(
+    z.looseObject({
+      from: z.string(),
+      to: z.string(),
+      kind: z.enum(["open", "closed", "backbone", "bridge", "barrier"]),
+    }),
+  ),
+  regions: z.array(
+    z.looseObject({ id: z.string(), adjacent: z.array(z.string()) }),
+  ),
   commands: z.string(),
   log: z.string(),
   response: z

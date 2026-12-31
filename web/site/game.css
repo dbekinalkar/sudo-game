@@ -1704,6 +1704,12 @@ body:has(.match-app) .masthead {
   .queue-columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .module-rack.bear-arsenal {
+    flex-wrap: wrap;
+    block-size: auto;
+    min-block-size: calc(var(--rack-tile-size) + 2rem);
+    overflow: visible;
+  }
   .match-app .board-workspace {
     display: block;
   }

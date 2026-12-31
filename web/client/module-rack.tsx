@@ -12,16 +12,18 @@ export function ModuleRack({
   name,
   tiles,
   slots = 0,
+  className,
 }: {
   name: string;
   tiles: ReactNode[];
   slots?: number;
+  className?: string;
 }) {
   return (
     <section>
       <h3>{name}</h3>
       <ul
-        className="module-rack"
+        className={className ? `module-rack ${className}` : "module-rack"}
         aria-label={name}
         tabIndex={tiles.length ? 0 : undefined}
       >

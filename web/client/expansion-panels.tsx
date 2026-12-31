@@ -369,6 +369,7 @@ export function ExpansionPanel({
           </ul>
           <ModuleRack
             name="Arsenal"
+            className="bear-arsenal"
             tiles={bears.arsenal.map((module, index) => (
               <RackModule key={index} name={module.name} ready={module.ready} />
             ))}

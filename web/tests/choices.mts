@@ -5,6 +5,8 @@ import type { EngineOperation } from "../engine/bridge.mts";
 import type { ChoiceView, ChoiceNode } from "../engine/choice-view.mts";
 import { engineCall } from "../engine/bridge.mts";
 import { actionNames, actionText, legalChoices } from "../engine/choices.mts";
+import { reachCheckpoint } from "./faction-scenarios.mts";
+import { copyleftMatching, copyleftReveal, copyleftRoster } from "./copyleft-fixtures.mts";
 
 const engine = await init({
   wasmBinary: await readFile(
@@ -832,3 +834,64 @@ assert.deepEqual(hqClearing().slots, occupiedSlots);
 console.log(
   "Microsoft HQ is projected as a token and its removal preserves expansion slots.",
 );
+
+for (const fixture of [copyleftReveal, copyleftMatching]) {
+  assert.deepEqual(
+    call("create", fixture.seed, "campus", "base", 3, "standard", copyleftRoster, 0),
+    {},
+  );
+  reachCheckpoint(call, fixture.actions);
+  type CopyleftView = ChoiceView & { log: string; deckCount: number; results?: unknown[] };
+  const before: CopyleftView = call("view", 1);
+  const gnu: CopyleftView = call("view", 2);
+  const bystander: CopyleftView = call("view", 3);
+  assert.deepEqual(before.response, { responder: 1, node: "A2", step: "Copyleft" });
+  const options = query(1, "copyleft").options;
+  for (const seat of [2, 3])
+    assert.deepEqual(query(seat, "copyleft").options, []);
+
+  if (fixture === copyleftMatching) {
+    assert(before.hand.some(({ suit }) => suit === "Root"));
+    assert.deepEqual(options.map(({ card }) => card), [19, 36, 20, 38]);
+    assert.match(options[1].label, /Root Privileges/);
+    const saved = engineCall(engine, "save");
+    assert(call("action", 1, before.revision, "copyleft reveal").error);
+    assert.equal(engineCall(engine, "save"), saved);
+    apply(1, "copyleft", ["36"]);
+    assert.deepEqual(call("view", 1).hand, before.hand.filter(({ id }) => id !== 36));
+    assert.equal(call("view", 1).deckCount, before.deckCount);
+    assert.equal(call("view", 2).sources.at(-1).id, 36);
+    continue;
+  }
+
+  assert(before.hand.length > 0);
+  assert.deepEqual(options, [{ value: "reveal", label: "Reveal hand to GNU" }]);
+  assert(query(1, "copyleft", ["reveal"]).complete);
+  assert(call("action", 3, before.revision, "copyleft reveal").error);
+  assert(call("action", 1, before.revision, `copyleft ${before.hand[0].id}`).error);
+  assert.equal(call("view", 1).revision, before.revision);
+  apply(1, "copyleft", ["reveal"]);
+  const actorAfter: CopyleftView = call("view", 1);
+  const gnuAfter: CopyleftView = call("view", 2);
+  const observerAfter: CopyleftView = call("view", 3);
+  assert.equal(actorAfter.response, undefined);
+  assert.deepEqual(actorAfter.hand, before.hand);
+  assert.deepEqual(gnuAfter.hand, gnu.hand);
+  assert.equal(gnuAfter.deckCount, before.deckCount - 1);
+  assert.equal(gnuAfter.sources?.length, (gnu.sources?.length ?? 0) + 1);
+  assert.deepEqual(gnuAfter.sources?.slice(0, -1), gnu.sources);
+  assert.deepEqual(
+    gnuAfter.log.slice(gnu.log.length).split("\n").filter((line) => line.startsWith("Private card: ")),
+    before.hand.map(({ name, suit }) => `Private card: ${name} (${suit}).`),
+  );
+  for (const [previous, next] of [[before, actorAfter], [bystander, observerAfter]]) {
+    const log = next.log.slice(previous.log.length);
+    assert.match(log, /Added a card to the GNU Repo/);
+    assert.doesNotMatch(log, /Private card:/);
+    for (const result of next.results ?? []) {
+      assert.doesNotMatch(JSON.stringify(result), /Private card:/);
+    }
+    assert.deepEqual(next.sources, []);
+  }
+}
+console.log("GNU Copyleft requires payment when possible and reveals only to GNU otherwise.");

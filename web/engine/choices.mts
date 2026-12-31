@@ -68,6 +68,7 @@ const steps: Record<string, string[]> = {
   subroutine: ["Subroutine", "Reward"],
   aid: ["Inventory module", "Card to give", "Module type"],
   "setup-aws": ["Gateway clearing"],
+  copyleft: ["Matching card or reveal"],
   "setup-att": [
     "First backbone clearing",
     "Second backbone clearing",
@@ -861,6 +862,8 @@ function label(view: ChoiceView, command: string, prefix: string[], value: strin
           .join(" · "),
       };
   }
+  if (command === "copyleft" && value === "reveal")
+    return { value, label: "Reveal hand to GNU" };
   const field = choiceField(view, command, prefix);
   const card =
     field.toLowerCase().includes("card") ||

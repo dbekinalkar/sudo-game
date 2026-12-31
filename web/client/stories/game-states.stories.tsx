@@ -413,6 +413,10 @@ export const BotnetProbeMissAsBotnet: Story = {
   name: "Botnet · Card gained from an incorrect guess",
   args: { fixture: "botnet-probe-botnet-hand", pane: "hand" },
 };
+export const BotnetProbeBystander: Story = {
+  name: "Botnet · Bystander log after a Probe",
+  args: { fixture: "botnet-probe-bystander", pane: "log" },
+};
 export const SwarmObjective: Story = {
   name: "AI Swarm · Objective",
   args: { fixture: "swarm-objective", pane: "players" },

@@ -2344,7 +2344,8 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
     for (const auto &event : frames_[index].events) {
       if ((event.kind == EventKind::private_card &&
            event.card_viewer != viewer) ||
-          (event.kind == EventKind::botnet_card_shown &&
+          ((event.kind == EventKind::botnet_card_shown ||
+            event.kind == EventKind::botnet_probe) &&
            event.card_viewer != viewer && event.affected_seat != viewer))
         continue;
       LogEntry entry{event.kind,

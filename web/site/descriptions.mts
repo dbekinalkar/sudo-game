@@ -223,7 +223,7 @@ export const expansionHelp: Record<string, string> = {
   "Cell ability":
     "Choose whether the active Cell uses its ability in this battle.",
   Probe:
-    "Spend a matching card to check the type of a face-down Payload. The result is private to the probing player.",
+    "Show Botnet a matching card and guess the face-down Payload’s type. A correct guess removes the Payload and earns 1 VP. On a miss, Botnet takes the card. The guess and result are private to you and Botnet.",
   "Open access":
     "Flip a StarShield to StarLink. You may owe a card to the player who rules the station.",
 };

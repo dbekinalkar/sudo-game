@@ -74,7 +74,7 @@ void replay_equal(const MatchSession &match) {
 
 }  // namespace
 
-TEST_CASE("Probe reveals its card only to Botnet and the player probing") {
+TEST_CASE("Probe details are private to Botnet and the player probing") {
   auto match = setup(true);
   plant(match, BotnetPayload::phishing, false);
   const auto index = node_index(site);
@@ -89,13 +89,19 @@ TEST_CASE("Probe reveals its card only to Botnet and the player probing") {
   std::vector<Card> payments;
   std::ranges::copy_if(peer.hand, std::back_inserter(payments), matches_probe);
   REQUIRE(payments.size() >= 2);
+  const auto bystander_log = match.log_for(virus);
   play(match, cloud, ProbeBotnet{site, BotnetPayload::lockout, payments[0].id});
   const auto disclosed = [](const LogEntry &entry) {
     return entry.kind == EventKind::botnet_card_shown && entry.card;
   };
   CHECK(std::ranges::count_if(match.log_for(net), disclosed) == 1);
   CHECK(std::ranges::count_if(match.log_for(cloud), disclosed) == 1);
-  CHECK(std::ranges::count_if(match.log_for(virus), disclosed) == 0);
+  for (const auto viewer : {net, cloud}) {
+    const auto entry = match.log_for(viewer).back();
+    CHECK(entry.kind == EventKind::botnet_probe);
+    CHECK(entry.amount == 0);
+  }
+  CHECK(match.log_for(virus) == bystander_log);
   CHECK(match.view_for(cloud).hand.size() == peer.hand.size() - 1);
   CHECK(match.view_for(net).hand.size() == owner.hand.size() + 1);
   play(match, cloud,
@@ -106,6 +112,15 @@ TEST_CASE("Probe reveals its card only to Botnet and the player probing") {
   CHECK(success.scores[seat_index(cloud)] == 1);
   CHECK_FALSE(success.botnet->payloads[index]);
   CHECK(success.botnet->supply == 8);
+  for (const auto viewer : {net, cloud}) {
+    const auto entry = match.log_for(viewer).back();
+    CHECK(entry.kind == EventKind::botnet_probe);
+    CHECK(entry.amount == 1);
+  }
+  CHECK(match.log_for(virus) == bystander_log);
+  const auto observer = match.view_for(virus);
+  CHECK_FALSE(observer.botnet->payloads[index]);
+  CHECK(observer.scores[seat_index(cloud)] == 1);
   replay_equal(match);
 }
 

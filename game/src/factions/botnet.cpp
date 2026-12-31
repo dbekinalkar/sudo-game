@@ -176,8 +176,10 @@ CommandStatus MatchSession::Frame::probe_botnet(Seat actor,
   events.push_back({.kind = EventKind::botnet_probe,
                     .actor = actor,
                     .card = {},
+                    .card_viewer = operator_seat,
                     .battle_node = command.node,
-                    .amount = found});
+                    .amount = found,
+                    .affected_seat = actor});
   if (found) {
     remove_botnet_payload(command.node, true);
     SeatCounts points{};

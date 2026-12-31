@@ -2428,6 +2428,8 @@ The Botnet can move regardless of who rules their origin or destination node.
 Any number of times on their turn, an enemy with faction pieces in a node with a facedown Payload may show Botnet a matching card to guess the type of Payload in that node. If incorrect, Botnet says "no," and the enemy gives that card to Botnet. If correct, the enemy removes the Payload *(scoring one point)*. If this removes a Phishing Payload, it does not place processes. *(You cannot Probe once you have begun the last step of your turn. See 1.4.3.)*
 ([1.4.3 - End of Turn.](#law-1959))
 
+The node, guessed Payload type, and outcome are public. Only Botnet and the probing player see the card.
+
 <a id="law-614"></a>
 
 13.2.5 **Backdoor.**

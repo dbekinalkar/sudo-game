@@ -2344,8 +2344,7 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
     for (const auto &event : frames_[index].events) {
       if ((event.kind == EventKind::private_card &&
            event.card_viewer != viewer) ||
-          ((event.kind == EventKind::botnet_card_shown ||
-            event.kind == EventKind::botnet_probe) &&
+          (event.kind == EventKind::botnet_card_shown &&
            event.card_viewer != viewer && event.affected_seat != viewer))
         continue;
       LogEntry entry{event.kind,
@@ -2370,7 +2369,8 @@ std::vector<LogEntry> MatchSession::log_for(Seat viewer) const {
                      event.drafted_faction,
                      event.affected_seat,
                      index,
-                     event.payment_sites};
+                     event.payment_sites,
+                     event.payload_guess};
       if (entry.setup && event.actor != viewer)
         if (auto *setup = std::get_if<BotnetSetup>(&*entry.setup))
           setup->payload.reset();

@@ -87,7 +87,6 @@ start(
 );
 capture("botnet-probe-guess", 2, "probe", 3);
 const beforeProbe = engineCall(engine, "save");
-const bystander = call("view", 3);
 reachCheckpoint(call, "2 probe A2 lockout 30");
 const miss: ChoiceView = call("view", 2);
 const botnet: ChoiceView = call("view", 1);
@@ -98,8 +97,19 @@ assert(
 );
 assert(!miss.hand.some(({ id }) => id === 30));
 assert(botnet.hand.some(({ id }) => id === 30));
-assert.deepEqual(call("view", 3).log, bystander.log);
-assert.deepEqual(call("view", 3).results, bystander.results);
+function verifyProbeProjection(guess: string) {
+  const { log, results } = call("view", 3);
+  assert(log.includes(guess));
+  assert(results.at(-1).text.includes(guess));
+  assert(!log.includes("Prefetching"));
+  assert(!results.at(-1).text.includes("Prefetching"));
+  for (const seat of [1, 2]) {
+    const { log } = call("view", seat);
+    assert(log.includes(guess));
+    assert(log.includes("disclosed Prefetching"));
+  }
+}
+verifyProbeProjection("guessed Lockout at A2 and missed the Probe");
 capture("botnet-probe-miss", 2);
 capture("botnet-probe-botnet-hand", 1);
 capture("botnet-probe-bystander", 3);
@@ -111,8 +121,7 @@ assert(
     ({ faction }) => faction === "Botnet",
   ),
 );
-assert.deepEqual(call("view", 3).log, bystander.log);
-assert.deepEqual(call("view", 3).results, bystander.results);
+verifyProbeProjection("guessed DDoS at A2 and removed the Payload");
 capture("botnet-probe-hit", 2);
 
 start(copyleftMatching.seed, copyleftRoster, copyleftMatching.actions);

@@ -74,7 +74,7 @@ void replay_equal(const MatchSession &match) {
 
 }  // namespace
 
-TEST_CASE("Probe details are private to Botnet and the player probing") {
+TEST_CASE("Probe guesses and outcomes are public while the card is private") {
   auto match = setup(true);
   plant(match, BotnetPayload::phishing, false);
   const auto index = node_index(site);
@@ -89,19 +89,25 @@ TEST_CASE("Probe details are private to Botnet and the player probing") {
   std::vector<Card> payments;
   std::ranges::copy_if(peer.hand, std::back_inserter(payments), matches_probe);
   REQUIRE(payments.size() >= 2);
-  const auto bystander_log = match.log_for(virus);
   play(match, cloud, ProbeBotnet{site, BotnetPayload::lockout, payments[0].id});
   const auto disclosed = [](const LogEntry &entry) {
     return entry.kind == EventKind::botnet_card_shown && entry.card;
   };
   CHECK(std::ranges::count_if(match.log_for(net), disclosed) == 1);
   CHECK(std::ranges::count_if(match.log_for(cloud), disclosed) == 1);
-  for (const auto viewer : {net, cloud}) {
-    const auto entry = match.log_for(viewer).back();
-    CHECK(entry.kind == EventKind::botnet_probe);
-    CHECK(entry.amount == 0);
-  }
-  CHECK(match.log_for(virus) == bystander_log);
+  const auto check_probe = [&](BotnetPayload guess, bool correct) {
+    const auto public_entry = match.log_for(virus).back();
+    CHECK(public_entry.kind == EventKind::botnet_probe);
+    CHECK(public_entry.actor == cloud);
+    CHECK(public_entry.battle_node == site);
+    CHECK(public_entry.payload_guess == guess);
+    CHECK(public_entry.amount == correct);
+    CHECK_FALSE(public_entry.card);
+    CHECK(match.log_for(net).back() == public_entry);
+    CHECK(match.log_for(cloud).back() == public_entry);
+    CHECK(std::ranges::count_if(match.log_for(virus), disclosed) == 0);
+  };
+  check_probe(BotnetPayload::lockout, false);
   CHECK(match.view_for(cloud).hand.size() == peer.hand.size() - 1);
   CHECK(match.view_for(net).hand.size() == owner.hand.size() + 1);
   play(match, cloud,
@@ -112,12 +118,7 @@ TEST_CASE("Probe details are private to Botnet and the player probing") {
   CHECK(success.scores[seat_index(cloud)] == 1);
   CHECK_FALSE(success.botnet->payloads[index]);
   CHECK(success.botnet->supply == 8);
-  for (const auto viewer : {net, cloud}) {
-    const auto entry = match.log_for(viewer).back();
-    CHECK(entry.kind == EventKind::botnet_probe);
-    CHECK(entry.amount == 1);
-  }
-  CHECK(match.log_for(virus) == bystander_log);
+  check_probe(BotnetPayload::phishing, true);
   const auto observer = match.view_for(virus);
   CHECK_FALSE(observer.botnet->payloads[index]);
   CHECK(observer.scores[seat_index(cloud)] == 1);

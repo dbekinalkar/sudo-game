@@ -1681,9 +1681,12 @@ std::string render_log(std::span<const LogEntry> log, const BoardMap &map) {
           << map.node(*entry.battle_node).name;
       break;
     case EventKind::botnet_probe:
-      out << (entry.amount ? "removed a Payload by probing "
-                           : "missed a Probe at ")
-          << map.node(*entry.battle_node).name;
+      out << "Seat " << seat_number(*entry.actor) << " guessed "
+          << botnet_payload_names.at(
+                 static_cast<std::size_t>(*entry.payload_guess))
+          << " at " << map.node(*entry.battle_node).name
+          << (entry.amount ? " and removed the Payload"
+                           : " and missed the Probe");
       break;
     case EventKind::botnet_card_shown:
       out << "disclosed ";

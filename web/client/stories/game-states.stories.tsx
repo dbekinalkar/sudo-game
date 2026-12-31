@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { ActionRail } from "../action-rail";
 import type { ActionControls } from "../action-rail";
@@ -52,6 +52,7 @@ function GameState({
   const [selected, setSelected] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const [handIndex, setHandIndex] = useState(0);
+  const container = useRef<HTMLDivElement>(null);
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const [list, setList] = useState(false);
   const abend = view.results
@@ -60,7 +61,11 @@ function GameState({
   const nop = () => {};
 
   return (
-    <div className="match-app" style={{ width, minHeight: 540 }}>
+    <div
+      ref={container}
+      className="match-app"
+      style={{ width, minHeight: 540 }}
+    >
       <div className="match-shell reduce-map-motion">
         <MatchUI value={{ assets, players: view.players }}>
           {pane === "players" && <Players view={view} player={player} />}
@@ -84,7 +89,14 @@ function GameState({
                 canCompile: menu.actions.includes("compile"),
                 loadingActions: false,
                 sending: false,
-                focusCard: setHandIndex,
+                focusCard(index) {
+                  setHandIndex(
+                    Math.max(0, Math.min(view.hand.length - 1, index)),
+                  );
+                  container.current
+                    ?.querySelector<HTMLElement>("#phone-hand")
+                    ?.focus({ preventScroll: true });
+                },
                 toggleKeep(id) {
                   const next = new Set(kept);
                   if (next.has(id)) next.delete(id);
@@ -257,7 +269,24 @@ export const InterruptDefender: Story = {
 export const InterruptBystander: Story = {
   args: { fixture: "interrupt-bystander", pane: "actions" },
 };
+const phoneViewport = {
+  parameters: {
+    viewport: {
+      options: {
+        phone: { name: "Phone", styles: { width: "390px", height: "844px" } },
+      },
+    },
+  },
+  globals: { viewport: { value: "phone", isRotated: false } },
+} satisfies Pick<Story, "parameters" | "globals">;
+
+export const PhoneHandCarousel: Story = {
+  ...phoneViewport,
+  name: "Phone hand · Cycle cards",
+  args: { fixture: "spacex-deployment", pane: "hand", width: 390 },
+};
 export const AdvancedKeepThreeOnPhone: Story = {
+  ...phoneViewport,
   args: { fixture: "keep-starting-hand", pane: "hand", width: 390 },
 };
 export const AwsHomelandPlacement: Story = {
@@ -280,6 +309,14 @@ export const WormInventory: Story = {
 export const AwsManagedServices: Story = {
   name: "AWS · Managed services",
   args: { fixture: "aws-services", pane: "players" },
+};
+export const AwsBrokenService: Story = {
+  name: "AWS · Broken CloudFormation",
+  args: { fixture: "aws-service-outage", pane: "players" },
+};
+export const AwsOutageNoQuota: Story = {
+  name: "AWS · Service outage, no tier quota left",
+  args: { fixture: "aws-outage-no-quota", pane: "players" },
 };
 export const AttExchange: Story = {
   name: "AT&T · Exchange",

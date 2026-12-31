@@ -16,8 +16,6 @@ export const wormHelp: Record<string, string> = {
 export const rules: Record<string, string> = {
   Move: "Move processes along a legal route. Normally you must rule the origin or destination.",
   March: "Take up to two moves as one Microsoft Run action.",
-  Copyleft:
-    "Add a card matching the affected clearing to the GNU Repo. Root cards match. If none match, show your hand privately to GNU, who draws one card into the Repo.",
   Battle:
     "Pick an opposing faction at your clearing. The defender can play an Interrupt or pass before the dice roll.",
   Build:
@@ -688,6 +686,8 @@ export function actionDescription(
   confirming = false,
 ) {
   const faction = view.players[view.active - 1]?.faction;
+  if (command === "copyleft")
+    return "Add a card matching the affected clearing to the GNU Repo. Root cards match. If none match, show your hand privately to GNU, who draws one card into the Repo.";
   if (command === "place-landmark") return rules[view.landmarkSetup?.name ?? ""];
   if (command === "end") {
     if (localCompile) return "Skip optional compilation and start Run Jobs.";

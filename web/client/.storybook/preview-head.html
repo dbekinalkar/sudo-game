@@ -1,2 +1,20 @@
 <link rel="stylesheet" href="/site/game.css" />
 <link rel="stylesheet" href="/site/site.css" />
+<style>
+  /* Standalone panels need natural rows and a scrollable preview canvas. */
+  #storybook-root:has(> .match-app) {
+    block-size: 100dvh;
+    overflow: auto;
+  }
+  #storybook-root > .match-app {
+    height: auto;
+    max-inline-size: 100%;
+  }
+  #storybook-root .match-shell {
+    display: block;
+    height: auto;
+  }
+  #storybook-root .board-surface {
+    min-block-size: max(28rem, min(40rem, calc(100dvh - 2rem)));
+  }
+</style>

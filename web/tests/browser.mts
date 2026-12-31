@@ -332,6 +332,21 @@ try {
           ] }));
       });
       assert.match(await carousel.getAttribute("aria-label") ?? "", /^Card 2 of/);
+      assert.equal(
+        await carousel.locator(".card-tile[data-card]").evaluate((card) => card.getBoundingClientRect().height),
+        stack.active,
+        "The phone card stack should keep its height when cycling",
+      );
+      await host.setViewportSize({ width: 320, height: 844 });
+      const facts = carousel.locator(".card-tile[data-card] .card-facts");
+      assert(
+        await facts.evaluate((details) => {
+          const left = details.firstElementChild?.getBoundingClientRect().left;
+          return [...details.children].every((item) => item.getBoundingClientRect().left === left);
+        }),
+        "Card facts should stack on narrow phones",
+      );
+      await host.setViewportSize({ width: 390, height: 844 });
     }
   }
   const foreign = (await Promise.all(guests.map(current))).flatMap(

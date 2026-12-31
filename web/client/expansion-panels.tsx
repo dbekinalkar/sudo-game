@@ -81,8 +81,10 @@ function Rack({ name, modules }: { name: string; modules: string[] }) {
 function ManagedServiceTile({
   service,
   outage,
+  hasTierQuota,
 }: {
   service: ManagedService;
+  hasTierQuota: boolean;
   outage: ManagedService["id"][];
 }) {
   const { assets } = useMatchUI();
@@ -99,6 +101,7 @@ function ManagedServiceTile({
       className="managed-service"
       data-service={service.id}
       data-enabled={String(service.enabled)}
+      data-broken={service.broken || undefined}
     >
       <StatusMark className="service-status" name={status}>
         {icon}
@@ -107,8 +110,12 @@ function ManagedServiceTile({
       <Info title={service.name}>
         {assets.managedServiceRules[service.name]}
       </Info>
-      {outage.includes(service.id) && (
-        <small className="muted">At risk of outage</small>
+      {service.broken ? (
+        <small>{hasTierQuota ? "Broken" : "Broken · No tier quota left"}</small>
+      ) : (
+        outage.includes(service.id) && (
+          <small className="muted">At risk of outage</small>
+        )
       )}
     </li>
   );
@@ -165,6 +172,7 @@ export function ExpansionPanel({
                     key={service.id}
                     service={service}
                     outage={aws.outage}
+                    hasTierQuota={aws.quotas[service.tier - 1] > 0}
                   />
                 ))}
               </ul>

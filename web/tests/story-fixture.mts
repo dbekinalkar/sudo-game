@@ -194,6 +194,33 @@ for (const [faction, story, placement, turn] of expansion) {
 }
 
 start(
+  81,
+  "aws virus",
+  `
+1 setup-aws A1
+2 setup-virus D3 Compute
+1 end|aws-build 46 A1 billing|end|end|aws-enable 1 14 31|end|end|end
+2 end|store 50|store 37|end|end|end
+1 end|end|end|end|end|discard 10|end
+2 replace A1 1
+`,
+);
+assert.equal(call("view", 1).aws.catalog[0].broken, true);
+capture("aws-service-outage", 1);
+reachCheckpoint(
+  call,
+  `
+2 end|end|end|end
+1 end|end|end|aws-enable 2 46 31|end|end|end
+2 end|end|end|discard 32|end
+1 end|end|end|aws-enable 3 30 46
+`,
+);
+assert.equal(call("view", 1).aws.quotas[0], 0);
+assert.equal(call("view", 1).aws.catalog[0].broken, true);
+capture("aws-outage-no-quota", 1);
+
+start(
   42,
   "bears microsoft ibm",
   `

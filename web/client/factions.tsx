@@ -234,7 +234,7 @@ function VirusGarden({
           <dd>{matchingClearings?.join(", ") || "None"}</dd>
         </dl>
       )}
-      <div className="service-tracks">
+      <div className="service-tracks virus-host-tracks">
         {suits.map((suit, index) => (
           <div className="service-track" key={suit}>
             <h3>

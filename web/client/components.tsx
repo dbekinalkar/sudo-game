@@ -188,14 +188,25 @@ function CompileCost({ cost }: { cost: string }) {
   });
 }
 
-export function CardTile({ card, action }: { card: Card; action?: ReactNode }) {
+export function CardTile({
+  card,
+  action,
+  measureOnly = false,
+}: {
+  card: Card;
+  action?: ReactNode;
+  measureOnly?: boolean;
+}) {
   const { assets } = useMatchUI();
   const rule = assets.cardRule(card);
   return (
     <article
       className={"card-tile " + assets.suitClass(card.suit)}
-      data-card={card.id}
-      tabIndex={-1}
+      data-card={measureOnly ? undefined : card.id}
+      data-card-measure={measureOnly || undefined}
+      inert={measureOnly || undefined}
+      aria-hidden={measureOnly || undefined}
+      tabIndex={measureOnly ? undefined : -1}
     >
       <SuitBadge suit={card.suit} />
       <h3>

@@ -24,7 +24,7 @@ export function Hand({ controls }: { controls: HandControls }) {
   const { cards, phone, index, keeping, kept, sending } = controls;
   const indexOnPhone = Math.min(index, cards.length - 1);
   const count = cards.length - 1;
-  const cardTile = (card: Card) => {
+  const cardTile = (card: Card, measureOnly = false) => {
     const id = String(card.id);
     const chosen = kept.has(id);
     const canCompile =
@@ -33,10 +33,11 @@ export function Hand({ controls }: { controls: HandControls }) {
       <CardTile
         key={card.id}
         card={card}
+        measureOnly={measureOnly}
         action={
           keeping ? (
             <Button
-              id={"keep-card-" + id}
+              id={measureOnly ? undefined : "keep-card-" + id}
               aria-pressed={chosen}
               data-choice-state={chosen ? "selected" : undefined}
               disabled={sending}
@@ -122,10 +123,11 @@ export function Hand({ controls }: { controls: HandControls }) {
               </Button>
             );
           })}
-          {cardTile(cards[indexOnPhone])}
+          {/* Hidden cards also size the shared grid row. */}
+          {cards.map((card, index) => cardTile(card, index !== indexOnPhone))}
         </div>
       ) : (
-        <div className="card-grid">{cards.map(cardTile)}</div>
+        <div className="card-grid">{cards.map((card) => cardTile(card))}</div>
       )}
     </Panel>
   );

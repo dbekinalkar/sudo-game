@@ -442,6 +442,10 @@ async function review(layout: string, viewport: ViewportSize, phone: boolean) {
       ["Log", "log"],
       ["Help", "help"],
     ]) {
+      const wideHand = phone && tab === "Hand";
+      // Keep the historical two-column card comparison at a width that fits it.
+      // The phone browser test covers the new narrow-card layout and cycling.
+      if (wideHand) await page.setViewportSize({ ...viewport, width: 430 });
       await select(tab);
       if (tab === "Players") {
         await page.getByRole("tab", { name: "Microsoft", exact: true }).click();
@@ -450,6 +454,7 @@ async function review(layout: string, viewport: ViewportSize, phone: boolean) {
           .waitFor();
       }
       await screen(page, layout + "-" + suffix);
+      if (wideHand) await page.setViewportSize(viewport);
       if (tab === "Players") {
         await page.getByRole("tab", { name: /^Worm/ }).click();
         await page

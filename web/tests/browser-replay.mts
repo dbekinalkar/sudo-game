@@ -4,10 +4,34 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { BrowserContext, Page, WebSocketRoute } from "playwright-core";
+import type { EngineOperation } from "../engine/bridge.mts";
+import type { ChoiceCard, ChoiceNode, ChoiceProbe, ChoiceView } from "../engine/choice-view.mts";
+import type { MatchView } from "../client/view.ts";
+import type { MatchResult } from "../site/results.mts";
+import type { MatchProjection } from "../client/protocol.ts";
 import { chromium } from "playwright-core";
 import createEngine from "../dist/engine/sudo_core.mjs";
 import { engineCall } from "../engine/bridge.mts";
 import { actionMenu, actionText, legalChoices } from "../engine/choices.mts";
+
+type ReplayView = ChoiceView & MatchProjection & {
+  details: string;
+  botnet?: { ownSupply?: number[] };
+  att?: ChoiceView["att"] & { transit: boolean; lease: boolean; payments: number[] };
+};
+
+declare global {
+  interface Window {
+    testAnimations: number;
+    testMotion: string[];
+    testSounds: number;
+    endedSounds: number;
+    testPlaybackCount: number;
+    firstPopupPosition?: boolean;
+    clippedClearingOnRender?: { node?: string; margins: number[]; sized: string };
+  }
+}
 
 const base = process.argv[2] ?? "http://127.0.0.1:8787";
 assert(process.argv[3], "Supply the native sudo_game executable.");
@@ -20,12 +44,12 @@ const wasmBinary = await readFile(
   new URL("../dist/engine/sudo_core.wasm", import.meta.url),
 );
 const engine = await createEngine({ wasmBinary });
-const subscriptions = new Set();
-function call(operation, ...args) {
+const subscriptions = new Set<WebSocketRoute>();
+function call(operation: EngineOperation, ...args: (number | string)[]) {
   const result = JSON.parse(engineCall(engine, operation, ...args));
   if (operation === "action" && !result.error) {
     const notice = JSON.stringify({
-      v: 1, type: "changed", scope: "match", revision: args[1] + 1,
+      v: 1, type: "changed", scope: "match", revision: Number(args[1]) + 1,
     });
     for (const socket of subscriptions) socket.send(notice);
   }
@@ -38,10 +62,10 @@ const browser = await chromium.launch({
 const room = "/rooms/0123456789abcdef0123456789abcdef";
 const temporary = await mkdtemp(join(tmpdir(), "sudo-browser-replay-"));
 
-async function attach(context, seat, debug = false, project = (view) => view) {
+async function attach(context: BrowserContext, seat: number, debug = false, project = (view: MatchProjection) => view) {
   await context.routeWebSocket("**/events", (socket) => {
     subscriptions.add(socket);
-    socket.onClose(() => subscriptions.delete(socket));
+    socket.onClose(() => { subscriptions.delete(socket); });
     socket.send(JSON.stringify({
       v: 1, type: "ready", scope: "match", seat, leaseMs: 600_000,
     }));
@@ -81,13 +105,13 @@ async function attach(context, seat, debug = false, project = (view) => view) {
     await route.abort();
   });
   const page = await context.newPage();
-  const errors = [];
+  const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.setDefaultTimeout(15000);
   try {
     await page.goto(base + room + (debug ? "?debug=1" : ""));
   } catch (error) {
-    if (!error.message.includes("ERR_NETWORK_CHANGED")) throw error;
+    if (!(error instanceof Error && error.message.includes("ERR_NETWORK_CHANGED"))) throw error;
     await page.goto(base + room + (debug ? "?debug=1" : ""));
   }
   try {
@@ -108,7 +132,7 @@ async function attach(context, seat, debug = false, project = (view) => view) {
   return page;
 }
 
-async function command(page, seat, action) {
+async function command(page: Page, seat: number, action: string) {
   const before = call("view", seat).revision;
   await page.bringToFront();
   await page.locator(`[data-revision="${before}"]`).waitFor();
@@ -118,7 +142,7 @@ async function command(page, seat, action) {
     await page.getByRole("tab", { name: "Actions", exact: true }).click();
   }
   const details = page.getByText("Compound action", { exact: true });
-  if (!(await details.evaluate((node) => node.parentElement.open))) {
+  if (!(await details.evaluate((node) => (node.parentElement as HTMLDetailsElement | null)?.open))) {
     await details.focus();
     await details.press("Enter");
   }
@@ -133,7 +157,7 @@ async function command(page, seat, action) {
   await page.locator(`[data-revision="${before + 1}"]`).waitFor();
 }
 
-async function guidedSamples(name, seed, roster, custom = null) {
+async function guidedSamples(name: string, seed: number, roster: string[], custom: { mode: string; rounds: string; warmup?: string } | null = null) {
   if (name === "ROUNDS" || custom) {
     const record = join(temporary, name + ".sudo");
     execFileSync(
@@ -179,17 +203,20 @@ async function guidedSamples(name, seed, roster, custom = null) {
       };
     });
   const coverage = new Map();
-  let checkpoint = { name, seed };
+  let checkpoint: Record<string, string | number> = { name, seed };
   try {
     const pages = await Promise.all(
       contexts.map((context, index) => attach(context, index + 1)),
     );
     const rounds =
       custom?.rounds ??
-      fixtures.match(new RegExp(`^${name} = """([\\s\\S]*?)"""`, "m"))[1];
+      fixtures.match(new RegExp(`^${name} = """([\\s\\S]*?)"""`, "m"))?.[1];
+    assert(rounds, name);
     const limit = custom ? Infinity : roster.length * 2;
     for (const line of rounds.trim().split("\n").slice(0, limit)) {
-      const [, seatText, actions] = line.match(/^(\d+) (.+)$/);
+      const step = line.match(/^(\d+) (.+)$/);
+      assert(step, line);
+      const [, seatText, actions] = step;
       const seat = Number(seatText);
       const page = pages[seat - 1];
       for (const action of actions.split("|")) {
@@ -303,7 +330,7 @@ async function guidedSamples(name, seed, roster, custom = null) {
                   await info.evaluate(
                     (node) =>
                       node === document.activeElement &&
-                      !node.parentElement.querySelector(":popover-open"),
+                      !node.parentElement?.querySelector(":popover-open"),
                   ),
                 );
                 assert.equal(call("view", seat).revision, view.revision);
@@ -337,7 +364,7 @@ async function guidedSamples(name, seed, roster, custom = null) {
                     "click",
                     () => {
                       const popup =
-                        trigger.parentElement.querySelector(":popover-open");
+                        trigger.parentElement?.querySelector(":popover-open");
                       const rect = popup?.getBoundingClientRect();
                       window.firstPopupPosition = Boolean(
                         rect &&
@@ -364,14 +391,14 @@ async function guidedSamples(name, seed, roster, custom = null) {
                   await info.evaluate((node) =>
                     (() => {
                       const popup =
-                        node.parentElement.querySelector(":popover-open");
+                        node.parentElement?.querySelector(":popover-open");
                       if (!popup) return false;
                       const bounds = popup.getBoundingClientRect();
                       const footer = document
-                        .querySelector(".action-footer")
+                        .querySelector(".action-footer")!
                         .getBoundingClientRect();
                       const content = document
-                        .querySelector(".decision-content")
+                        .querySelector(".decision-content")!
                         .getBoundingClientRect();
                       return (
                         bounds.top >= 0 &&
@@ -379,7 +406,7 @@ async function guidedSamples(name, seed, roster, custom = null) {
                         bounds.left >= 0 &&
                         bounds.right <=
                           document
-                            .querySelector(".map-dock")
+                            .querySelector(".map-dock")!
                             .getBoundingClientRect().left &&
                         content.bottom <= footer.top &&
                         popup.contains(
@@ -405,7 +432,7 @@ async function guidedSamples(name, seed, roster, custom = null) {
           }
           if (!(command === "job" && args.length === 1)) {
             const confirm = page.locator("[data-submit-choice]");
-            const captions = {
+            const captions: Record<string, string> = {
               build: "Confirm build",
               job: "Confirm Run IBM job",
               "gnu-order": "Confirm GNU order",
@@ -427,7 +454,7 @@ async function guidedSamples(name, seed, roster, custom = null) {
           await page.locator('[data-open-action="operator"]').waitFor();
           await page.locator(".match-effects .abend-marker").waitFor();
           assert.match(
-            await page.getByRole("status").first().textContent(),
+            await page.getByRole("status").first().textContent() ?? "",
             /SYSTEM ABEND.*lost 1 VP/,
           );
         }
@@ -443,8 +470,8 @@ async function guidedSamples(name, seed, roster, custom = null) {
           assert.deepEqual(
             next.results
               .at(-1)
-              .changes.filter((change) => change.kind === "move")
-              .map((change) => change.site),
+              .changes.filter((change: MatchResult["changes"][number]) => change.kind === "move")
+              .map((change: MatchResult["changes"][number]) => change.site),
             ["A1"],
           );
         }
@@ -454,12 +481,12 @@ async function guidedSamples(name, seed, roster, custom = null) {
             next.results
               .at(-1)
               .changes.some(
-                (change) => change.kind === "move" && change.site === "B1",
+                (change: MatchResult["changes"][number]) => change.kind === "move" && change.site === "B1",
               ),
           );
         }
         for (const node of next.nodes) {
-          const before = view.nodes.find((site) => site.id === node.id);
+          const before = view.nodes.find((site: ChoiceNode) => site.id === node.id);
           if (
             before.licenses === node.licenses &&
             before.adopted === node.adopted
@@ -501,7 +528,7 @@ async function guidedSamples(name, seed, roster, custom = null) {
   }
 }
 
-async function play(name, seed, roster, victory) {
+async function play(name: string, seed: number, roster: string[], victory: string) {
   if (name === "ROUNDS") {
     const record = join(temporary, "standard.sudo");
     execFileSync(native, ["--record", record, "standard", String(seed)], {
@@ -536,9 +563,12 @@ async function play(name, seed, roster, victory) {
     );
     const rounds = fixtures.match(
       new RegExp(`^${name} = """([\\s\\S]*?)"""`, "m"),
-    )[1];
+    )?.[1];
+    assert(rounds, name);
     for (const line of rounds.trim().split("\n")) {
-      const [, seat, actions] = line.match(/^(\d+) (.+)$/);
+      const step = line.match(/^(\d+) (.+)$/);
+    assert(step, line);
+    const [, seat, actions] = step;
       for (const action of actions.split("|"))
         await command(pages[Number(seat) - 1], Number(seat), action);
     }
@@ -606,12 +636,12 @@ async function reconnectBattle() {
         return start.apply(this, args);
       };
     });
-  const activation = (page, selector) => page.locator(selector).press("Enter");
-  const pick = (page, value) =>
+  const activation = (page: Page, selector: string) => page.locator(selector).press("Enter");
+  const pick = (page: Page, value: string) =>
     activation(page, `[data-next-option="${value}"]`);
-  const open = (page, command) =>
+  const open = (page: Page, command: string) =>
     activation(page, `[data-open-action="${command}"]`);
-  const accept = async (page, trigger) => {
+  const accept = async (page: Page, trigger: () => Promise<void>) => {
     const response = page.waitForResponse((item) =>
       item.url().endsWith("/action"),
     );
@@ -619,7 +649,7 @@ async function reconnectBattle() {
     const result = await response;
     assert(result.ok(), await result.text());
   };
-  const confirm = (page) =>
+  const confirm = (page: Page) =>
     accept(page, () => activation(page, "[data-submit-choice]"));
   try {
     const ibm = await attach(ibmContext, 3);
@@ -641,7 +671,7 @@ async function reconnectBattle() {
     const boardGeometry = () =>
       ibm.evaluate(() =>
         [".network-map", ".map-dock"].map((selector) =>
-          document.querySelector(selector).getBoundingClientRect().toJSON(),
+          document.querySelector(selector)!.getBoundingClientRect().toJSON(),
         ),
       );
     const boardBefore = await boardGeometry();
@@ -793,10 +823,10 @@ async function reconnectBattle() {
     await observer
       .locator(`[data-revision="${call("view", 4).revision}"]`)
       .waitFor();
-    const passRequests = [];
+    const passRequests: string[] = [];
     ibm.on("request", (request) => {
       if (request.postDataJSON()?.command === "pass")
-        passRequests.push(new URL(request.url()).pathname.split("/").at(-1));
+        passRequests.push(new URL(request.url()).pathname.split("/").at(-1) ?? "");
     });
     await accept(ibm, () => open(ibm, "pass"));
     assert.deepEqual(passRequests, ["action"]);
@@ -857,7 +887,7 @@ async function boardMarch() {
       page.locator(".match-shell").evaluate((shell) =>
         shell
           .getAnimations({ subtree: true })
-          .filter((animation) => animation.animationName === "action-ripple")
+          .filter((animation) => animation instanceof CSSAnimation && animation.animationName === "action-ripple")
           .map((animation) => animation.startTime),
       );
     const firstRings = await ringStarts();
@@ -919,7 +949,7 @@ async function boardMarch() {
       "A selected origin for the second leg is still selectable",
     );
     assert.equal(call("view", 1).revision, revision, "Preview is seat-local");
-    const a1 = call("view", 1).nodes.find((node) => node.id === "A1");
+    const a1 = call("view", 1).nodes.find((node: ChoiceNode) => node.id === "A1");
     assert(
       await page
         .locator('[data-node="A1"]')
@@ -960,7 +990,7 @@ async function boardMarch() {
     await page.locator(`[data-revision="${revision + 1}"]`).waitFor();
     const result = call("view", 1).results.at(-1);
     assert.equal(
-      result.changes.filter((change) => change.kind === "move").length,
+      result.changes.filter((change: MatchResult["changes"][number]) => change.kind === "move").length,
       1,
     );
     await start.press("Enter");
@@ -982,8 +1012,8 @@ async function boardMarch() {
     assert.deepEqual(
       call("view", 1)
         .results.at(-1)
-        .changes.filter((change) => change.kind === "move")
-        .map((change) => change.site),
+        .changes.filter((change: MatchResult["changes"][number]) => change.kind === "move")
+        .map((change: MatchResult["changes"][number]) => change.site),
       ["A2", "A1"],
     );
   } finally {
@@ -1004,7 +1034,7 @@ async function denseMaps() {
       [1280, 800],
       [1366, 768],
       [1440, 920],
-    ].map(([width, height], index) => [map, width, height, index + 2]),
+    ].map(([width, height], index) => [map, width, height, index + 2] as const),
   )) {
     const overlays = map === "outage" ? 7 : 0;
     const roster = ["microsoft", "ibm", "gnu", "virus"]
@@ -1020,10 +1050,10 @@ async function denseMaps() {
     try {
       await context.addInitScript(() => {
         const observer = new MutationObserver(() => {
-          const graph = document.querySelector(".network-map");
+          const graph = document.querySelector<HTMLElement>(".network-map");
           if (!graph) return;
           const area = graph.getBoundingClientRect();
-          for (const node of graph.querySelectorAll(".clearing")) {
+          for (const node of graph.querySelectorAll<HTMLElement>(".clearing")) {
             const box = node.getBoundingClientRect();
             if (
               box.left < area.left + 7 ||
@@ -1045,7 +1075,7 @@ async function denseMaps() {
           }
         });
         window.addEventListener("DOMContentLoaded", () =>
-          observer.observe(document.getElementById("app"), {
+          observer.observe(document.getElementById("app")!, {
             childList: true,
             subtree: true,
           }),
@@ -1054,6 +1084,7 @@ async function denseMaps() {
       const page = await attach(context, 1, false, (view) => {
         if (map === "campus" && count === 4) {
           const edge = view.nodes.find((node) => node.id === "B4");
+          assert(edge);
           Object.assign(edge, {
             processes: [31, 19, 12, 23],
             ruler: 3,
@@ -1070,11 +1101,11 @@ async function denseMaps() {
         return view;
       });
       assert.equal(await page.locator(".network-map .clearing").count(), 12);
-      const projected = call("view", 1);
+      const projected: MatchProjection = call("view", 1);
       assert.equal(projected.players.length, count);
       const actual = await page.locator(".network-map").evaluate((graph) => ({
-        links: graph.routeLinks,
-        clearings: [...graph.querySelectorAll(".clearing")].map((node) => ({
+        links: (graph as HTMLElement & { routeLinks?: MatchProjection["links"] }).routeLinks,
+        clearings: [...graph.querySelectorAll<HTMLElement>(".clearing")].map((node) => ({
           name: node.dataset.node,
           label: node.getAttribute("aria-label"),
         })),
@@ -1086,7 +1117,7 @@ async function denseMaps() {
       );
       for (const { name, label } of actual.clearings) {
         const node = projected.nodes.find(({ id }) => id === name);
-        assert(label.startsWith(name + " " + node.suit), label);
+        assert(node && label?.startsWith(name + " " + node.suit), label ?? name);
       }
       assert.equal(
         await page.evaluate(() =>
@@ -1097,7 +1128,7 @@ async function denseMaps() {
       );
       const board = await page.locator(".board-workspace").boundingBox();
       assert(
-        board.y + board.height <= page.viewportSize().height,
+        board && board.y + board.height <= height,
         `${map} board fits at ${width}px`,
       );
       assert.equal(
@@ -1107,12 +1138,13 @@ async function denseMaps() {
       assert(
         (await page
           .locator(".network-map canvas")
-          .evaluate((canvas) => canvas.width)) > 500,
+          .evaluate((canvas) => (canvas as HTMLCanvasElement).width)) > 500,
       );
       await page.waitForFunction(() => {
-        const graph = document.querySelector(".network-map");
+        const graph = document.querySelector<HTMLElement>(".network-map");
+        if (!graph) return false;
         const bounds = graph.getBoundingClientRect();
-        return [...graph.querySelectorAll(".clearing")].every((node) => {
+        return [...graph.querySelectorAll<HTMLElement>(".clearing")].every((node) => {
           const box = node.getBoundingClientRect();
           return (
             box.left >= bounds.left + 7 &&
@@ -1122,11 +1154,12 @@ async function denseMaps() {
           );
         });
       });
-      const routes = call("view", 1).links;
+      const routes: ChoiceView["links"] = call("view", 1).links;
       const crossing = await page.evaluate(async (links) => {
-        const { routeBetween, crossesBox } = await import("/routes.mjs");
+        const routesUrl = "/routes.mjs";
+        const { routeBetween, crossesBox }: typeof import("../site/routes.mts") = await import(routesUrl);
         const boxes = new Map(
-          [...document.querySelectorAll(".network-map [data-node]")].map(
+          [...document.querySelectorAll<HTMLElement>(".network-map [data-node]")].map(
             (node) => [node.dataset.node, node.getBoundingClientRect()],
           ),
         );
@@ -1134,7 +1167,7 @@ async function denseMaps() {
           const obstacles = [...boxes]
             .filter(([id]) => id !== from && id !== to)
             .map(([, box]) => box);
-          const path = routeBetween(boxes.get(from), boxes.get(to), obstacles);
+          const path = routeBetween(boxes.get(from)!, boxes.get(to)!, obstacles);
           return (
             !path.length ||
             path.some(
@@ -1177,7 +1210,7 @@ async function denseMaps() {
       await page.keyboard.press("ArrowRight");
       assert(
         await page.evaluate(() =>
-          document.activeElement.classList.contains("clearing"),
+          document.activeElement?.classList.contains("clearing"),
         ),
       );
     } finally {
@@ -1250,7 +1283,7 @@ async function matchInformation() {
     const owner = await attach(context, 1);
     const before = call("view", 1);
     const graph = owner.locator(".network-map");
-    const hq = before.nodes.find(({ headquarters }) => headquarters);
+    const hq = before.nodes.find(({ headquarters }: ChoiceNode) => headquarters);
     assert.deepEqual(hq.tokens, [
       { name: "Microsoft HQ token", faction: "Microsoft" },
     ]);
@@ -1289,7 +1322,7 @@ async function matchInformation() {
     const licenseIcon = graph
       .getByTitle("1 License token")
       .locator(".game-icon");
-    const iconSource = (node) => getComputedStyle(node, "::before").maskImage;
+    const iconSource = (node: Element) => getComputedStyle(node, "::before").maskImage;
     assert.match(
       await hqIcon.evaluate(iconSource),
       /icons\/tokens\/microsoft-hq-token\.svg/,
@@ -1320,7 +1353,7 @@ async function matchInformation() {
       );
     assert.equal(new Set(scoreIcons).size, before.players.length);
     assert.match(
-      await hqNode.getAttribute("aria-label"),
+      await hqNode.getAttribute("aria-label") ?? "",
       /1 of 1 expansion slots occupied.*Tokens include 1 Microsoft HQ token/,
     );
     await owner
@@ -1381,11 +1414,11 @@ async function matchInformation() {
     assert.deepEqual(before.moduleMarket, call("view", 2).moduleMarket);
     assert.deepEqual(before.microsoftTracks, call("view", 2).microsoftTracks);
     assert.equal(
-      before.microsoftTracks.server.filter((slot) => slot.placed).length,
+      before.microsoftTracks.server.filter((slot: { placed: boolean }) => slot.placed).length,
       1,
     );
     assert.equal(
-      before.microsoftTracks.update.filter((slot) => slot.draws).length,
+      before.microsoftTracks.update.filter((slot: { draws: number }) => slot.draws).length,
       2,
     );
     const battle = owner.getByRole("button", { name: "Battle", exact: true });
@@ -1399,8 +1432,8 @@ async function matchInformation() {
         .first()
         .evaluate(
           (card) =>
-            card.querySelector("strong").getBoundingClientRect().bottom <=
-            card.parentElement.getBoundingClientRect().bottom,
+            card.querySelector("strong")!.getBoundingClientRect().bottom <=
+            card.parentElement!.getBoundingClientRect().bottom,
         ),
     );
     await hand.first().focus();
@@ -1439,7 +1472,8 @@ async function matchInformation() {
       0,
     );
     await owner.getByRole("tab", { name: "Modules" }).click();
-    const copies = before.moduleMarket.reduce((count, module) => count + module.available, 0);
+    const market: NonNullable<MatchView["moduleMarket"]> = before.moduleMarket;
+    const copies = market.reduce((count, module) => count + module.available, 0);
     assert.equal(await owner.locator(".module-tile").count(), copies);
   } finally {
     await context.close();
@@ -1501,24 +1535,24 @@ async function serviceTrackLoss() {
     {},
   );
   const initial = engineCall(engine, "save");
-  const turns = [
+  const turns: [number, string][] = [
     [1, "end|end|end"],
     [2, "end|store 9|end|end|end"],
     [1, "end|end|end"],
     [2, "end|store 9|end|end|end"],
     [1, "end|end"],
   ];
-  const play = (seat, action) =>
+  const play = (seat: number, action: string) =>
     assert.deepEqual(
       call("action", seat, call("view", seat).revision, action),
       {},
     );
-  const place = (target) => {
+  const place = (target: string) => {
     play(1, "setup-microsoft A1 A1 A2 B1");
     assert.equal(call("view", 1).virusGarden, undefined);
     play(2, "setup-virus D3 " + target);
   };
-  const playTurns = (rows) => {
+  const playTurns = (rows: readonly (readonly [number, string])[]) => {
     for (const [seat, actions] of rows)
       for (const action of actions.split("|")) play(seat, action);
   };
@@ -1575,9 +1609,9 @@ async function moduleOwnership() {
     call("create", 28, "campus", "base", 2, "standard", "microsoft worm", 0),
     {},
   );
-  const compiler = (seat) =>
-    call("view", seat).moduleMarket.find(({ name }) => name === "Compiler");
-  const play = (seat, text) =>
+  const compiler = (seat: number) =>
+    call("view", seat).moduleMarket.find(({ name }: { name: string }) => name === "Compiler");
+  const play = (seat: number, text: string) =>
     assert.deepEqual(
       call("action", seat, call("view", seat).revision, text),
       {},
@@ -1633,12 +1667,13 @@ async function moduleOwnership() {
     const starterTiles = page.getByRole("heading", { name: "Worm starting modules" })
       .locator("..")
       .locator('.module-tile[data-owner="Worm"]');
-    assert.equal(await starterTiles.count(), call("view", 1).worms[1].modules.filter((module) => module.starting).length);
+    assert.equal(await starterTiles.count(), call("view", 1).worms[1].modules.filter((module: { starting: boolean }) => module.starting).length);
     assert(await starterTiles.count());
     await page.getByRole("tab", { name: "Players" }).click();
     await page.getByRole("heading", { name: /Worm · Thief.*Public information/ }).waitFor();
     await page.getByRole("heading", { name: "Shared Subroutines" }).waitFor();
-    const worm = call("view", 1).worms[1];
+    const worm: NonNullable<NonNullable<MatchView["worms"]>[number]> = call("view", 1).worms[1];
+    const market = worm.market ?? [];
     const moduleTiles = page.locator(".worm-module");
     assert.equal(await moduleTiles.count(), worm.modules.length);
     for (const [state, mark] of [["ready", "✓"], ["exhausted", "×"], ["damaged", "!"]]) {
@@ -1650,8 +1685,8 @@ async function moduleOwnership() {
     }
     assert(await page.locator('.worm-module[data-module-state="exhausted"]').count());
     const subroutines = page.locator(".subroutine-tile");
-    assert.equal(await subroutines.count(), worm.market.length);
-    for (const [index, subroutine] of worm.market.entries()) {
+    assert.equal(await subroutines.count(), market.length);
+    for (const [index, subroutine] of market.entries()) {
       const cost = subroutines.nth(index).getByRole("list", { name: "Module cost" });
       const icons = await cost.locator(".game-icon").evaluateAll((items) =>
         items.map((icon) => getComputedStyle(icon, "::before").maskImage),
@@ -1662,7 +1697,7 @@ async function moduleOwnership() {
     }
     await page.setViewportSize({ width: 390, height: 844 });
     const squareModules = await moduleTiles.evaluateAll((tiles) =>
-      tiles.every((tile) => Math.abs(tile.offsetHeight - tile.offsetWidth) <= 1),
+      tiles.every((tile) => Math.abs((tile as HTMLElement).offsetHeight - (tile as HTMLElement).offsetWidth) <= 1),
     );
     assert(squareModules);
     assert.equal(await page.locator(".trust-track").count(), 1);
@@ -1738,8 +1773,8 @@ async function privateKeep() {
 }
 
 async function replayExpansion(
-  { name, seats, initial, actions },
-  checks = () => {},
+  { name, seats, initial, actions }: { name: string; seats: number; initial: string; actions: [number, string][] },
+  checks: (views: ReplayView[]) => void = () => {},
 ) {
   assert.deepEqual(call("restore", initial), {}, name);
   const contexts = await Promise.all(
@@ -1758,7 +1793,7 @@ async function replayExpansion(
   const nativeActions = actions
     .map(([seat, command]) => "seat " + seat + "\n" + command)
     .join("\n");
-  const windows = [];
+  const windows: string[] = [];
   try {
     await writeFile(record, initial);
     const nativeResult = execFileSync(native, ["--record", record, "local"], {
@@ -1773,7 +1808,7 @@ async function replayExpansion(
       encoding: "utf8",
       maxBuffer: 4 * 1024 * 1024,
     });
-    const pages = [];
+    const pages: Page[] = [];
     for (const [i, context] of contexts.entries())
       pages.push(await attach(context, i + 1));
     for (const page of pages)
@@ -1922,7 +1957,7 @@ async function replayExpansion(
         .locator(`.match-shell[data-revision="${view.revision + 1}"]`)
         .waitFor();
     }
-    const expected = Array.from({ length: seats }, (_, i) =>
+    const expected: ReplayView[] = Array.from({ length: seats }, (_, i) =>
       call("view", i + 1),
     );
     for (const [i, view] of expected.entries()) {
@@ -1951,7 +1986,7 @@ async function replayExpansion(
         await page.getByRole("tab", { name: "Players", exact: true }).click();
         await page.getByRole("tab", { name: "AWS", exact: true }).click();
         const services = page.locator(".managed-service");
-        assert.equal(await services.count(), view.aws.catalog.length);
+        assert.equal(await services.count(), view.aws?.catalog.length);
         const tiers = page.locator(".managed-service-track");
         assert.deepEqual(await tiers.locator("h4").allTextContents(), [
           "Tier 1 · Reveal 2",
@@ -1981,11 +2016,11 @@ async function replayExpansion(
     }
     if (name === "botnet") {
       const [owner, observer] = expected;
-      assert(owner.botnet.ownSupply);
-      assert.equal(observer.botnet.ownSupply, undefined);
+      assert(owner.botnet?.ownSupply);
+      assert.equal(observer.botnet?.ownSupply, undefined);
       assert(
         owner.nodes.some(({ tokens }) =>
-          tokens.some(
+          tokens?.some(
             ({ faction, name }) =>
               faction === "Botnet" && name !== "Face-down Payload",
           ),
@@ -1993,7 +2028,7 @@ async function replayExpansion(
       );
       assert(
         observer.nodes.some(({ tokens }) =>
-          tokens.some(({ name }) => name === "Face-down Payload"),
+          tokens?.some(({ name }) => name === "Face-down Payload"),
         ),
       );
     }
@@ -2040,7 +2075,7 @@ async function expansionReplays() {
       "crowdstrike",
       "bears",
     ]);
-    const inGroup = (name) =>
+    const inGroup = (name: string) =>
       selected === "factions"
         ? factions.has(name)
         : selected === "setup"
@@ -2053,7 +2088,7 @@ async function expansionReplays() {
     ))
       await replayExpansion(fixture);
   }
-  const readRecord = (name) =>
+  const readRecord = (name: string) =>
     readFile(new URL("./fixtures/" + name + ".sudo", import.meta.url), "utf8");
   if (!selected || interactionOnly || selected === "defense") {
     const initial = await readRecord("defense");
@@ -2073,6 +2108,7 @@ async function expansionReplays() {
         const node = views[0].nodes.find(
           ({ id }) => id === views[2].response?.node || id === "B1",
         );
+        assert(node);
         assert.equal(node.processes[0], 2);
         assert.equal(node.processes[1], 0);
       },
@@ -2095,7 +2131,7 @@ async function expansionReplays() {
       },
       ([space, virus]) => {
         assert(space.hand.some(({ id }) => id === card.id));
-        assert.equal(space.spacex.constellation.length, 0);
+        assert.equal(space.spacex?.constellation?.length, 0);
         assert(!virus.discard.some(({ id }) => id === card.id));
         const virusLog = virus.details
           .split("\n")
@@ -2111,7 +2147,7 @@ async function expansionReplays() {
       "lease",
       ["campus", "backbone", "switchboard", "firewall", "partition", "outage"],
     ],
-  ])
+  ] as const)
     for (const map of maps) {
       const name = service + "-" + map;
       if (selected && !interactionOnly && selected !== name) continue;
@@ -2119,10 +2155,10 @@ async function expansionReplays() {
       assert.deepEqual(call("restore", initial), {});
       const [move, battle] = ["move", "battle"];
       const fresh = call("view", 2);
-      const probe = (batch) =>
+      const probe: ChoiceProbe = (batch) =>
         engineCall(engine, "probe", 2, fresh.revision, batch.join("\n"));
       assert(legalChoices(fresh, "buy-att", [service], probe).complete);
-      const actions = [
+      const actions: [number, string][] = [
         [2, "buy-att " + service],
         [2, "end"],
       ];
@@ -2131,19 +2167,19 @@ async function expansionReplays() {
           call("action", seat, call("view", seat).revision, action),
           {},
         );
-      const before = call("view", 2);
-      assert(before.att[service]);
+      const before: ReplayView = call("view", 2);
+      assert(before.att?.[service]);
       if (service === "transit") {
         const target = before.links.find(
           (link) =>
             link.kind === "backbone" &&
             [link.from, link.to].some(
-              (site) => before.nodes.find(({ id }) => id === site).ruler === 2,
+              (site) => before.nodes.find(({ id }) => id === site)?.ruler === 2,
             ),
         );
         assert(target);
         const forward =
-          before.nodes.find(({ id }) => id === target.from).ruler === 2;
+          before.nodes.find(({ id }) => id === target.from)?.ruler === 2;
         actions.push([
           2,
           move +
@@ -2164,7 +2200,7 @@ async function expansionReplays() {
       await replayExpansion(
         { name, seats: fresh.players.length, initial, actions },
         (views) => {
-          if (service === "lease") assert.equal(views[1].att.payments[1], 1);
+          if (service === "lease") assert.equal(views[1].att?.payments[1], 1);
         },
       );
     }

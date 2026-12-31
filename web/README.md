@@ -79,8 +79,8 @@ node tests/browser.mts
 SUDO_AUDIT_EXPANSION=1 node tests/browser-audit.mts http://127.0.0.1:8787
 SUDO_AUDIT_ROSTER=botnet,swarm,scale,bears node tests/browser-audit.mts http://127.0.0.1:8787
 SUDO_AUDIT_ROSTER=microsoft,aws,worm,worm-two node tests/browser-audit.mts http://127.0.0.1:8787
-node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
-SUDO_EXPANSION_REPLAY=1 node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
+node tests/browser-replay.mts http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
+SUDO_EXPANSION_REPLAY=1 node tests/browser-replay.mts http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
 ```
 
 The four-player audit uses the local Worker and regular browser controls through a win or turn 20. After each accepted action it visits every match tab in all four sessions, compares public player summaries and module ownership, and checks each hand against its seat-scoped view. Run it without roster flags for Microsoft, IBM, GNU, and Virus. Use the three rosters above to cover the remaining factions and the second Worm seat. Set `SUDO_AUDIT_SCREENSHOTS` to a private local directory to capture the first turn of each faction. These images can contain private hands and logs.
@@ -92,8 +92,8 @@ For a resumable audit, launch Wrangler with `--persist-to` pointing to a private
 Run the desktop faction samples and their conditional branches with the same Worker and Chromium setup.
 
 ```sh
-SUDO_FACTION_SAMPLES=1 SUDO_GUIDED_ONLY=1 node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
-SUDO_TRIAL=all node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
+SUDO_FACTION_SAMPLES=1 SUDO_GUIDED_ONLY=1 node tests/browser-replay.mts http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
+SUDO_TRIAL=all node tests/browser-replay.mts http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
 ```
 
 Set `SUDO_TRIAL` to one fixture name, such as `wormTrim`, for a targeted rerun.

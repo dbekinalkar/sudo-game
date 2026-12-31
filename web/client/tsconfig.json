@@ -7,7 +7,8 @@
     "jsx": "react-jsx",
     "strict": true,
     "verbatimModuleSyntax": true,
-    "noEmit": true
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
-  "include": ["*.ts", "*.tsx", "*.mts"]
+  "include": ["*.ts", "*.tsx", "*.mts", "stories/*.tsx"]
 }

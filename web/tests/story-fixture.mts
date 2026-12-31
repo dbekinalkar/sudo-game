@@ -4,18 +4,216 @@ import createEngine from "../dist/engine/sudo_core.mjs";
 import type { EngineOperation } from "../engine/bridge.mts";
 import { engineCall } from "../engine/bridge.mts";
 import { reachCheckpoint } from "./faction-scenarios.mts";
+import {
+  copyleftReveal,
+  copyleftMatching,
+  copyleftRoster,
+} from "./copyleft-fixtures.mts";
+import { actionMenu, legalChoices } from "../engine/choices.mts";
+import type { ChoiceView } from "../engine/choice-view.mts";
 
 const engine = await createEngine({
-  wasmBinary: await readFile(new URL("../dist/engine/sudo_core.wasm", import.meta.url)),
+  wasmBinary: await readFile(
+    new URL("../dist/engine/sudo_core.wasm", import.meta.url),
+  ),
 });
-const call = (name: EngineOperation, ...values: (string | number)[]) => JSON.parse(engineCall(engine, name, ...values));
-assert.deepEqual(call("create", 28, "campus", "base", 2, "standard", "microsoft worm", 0), {});
-reachCheckpoint(call, `
+const call = (name: EngineOperation, ...values: (string | number)[]) =>
+  JSON.parse(engineCall(engine, name, ...values));
+const folder = new URL("../build/react-stories/", import.meta.url);
+await mkdir(folder, { recursive: true });
+
+const scenarios: Record<
+  string,
+  {
+    view: ChoiceView;
+    menu: ReturnType<typeof actionMenu>;
+    draft?: {
+      command: string;
+      choices: ReturnType<typeof legalChoices>;
+      next: Record<string, ReturnType<typeof legalChoices>>;
+    };
+  }
+> = {};
+
+function start(
+  seed: number,
+  roster: string,
+  actions: string,
+  setup = "standard",
+  seats = roster.split(" ").length,
+) {
+  assert.deepEqual(
+    call("create", seed, "campus", "base", seats, setup, roster, 0),
+    {},
+  );
+  reachCheckpoint(call, actions);
+}
+
+function capture(name: string, seat: number, command?: string) {
+  const view: ChoiceView = call("view", seat);
+  const probe = (batch: string[]) =>
+    engineCall(engine, "probe", seat, view.revision, batch.join("\n"));
+  const menu = actionMenu(view, probe);
+  if (!command) {
+    scenarios[name] = { view, menu };
+    return;
+  }
+  const choices = legalChoices(view, command, [], probe);
+  assert(choices.complete || choices.options.length, name);
+  const next = Object.fromEntries(
+    choices.options.map(({ value }) => [
+      value,
+      legalChoices(view, command, [value], probe),
+    ]),
+  );
+  scenarios[name] = { view, menu, draft: { command, choices, next } };
+}
+
+start(copyleftMatching.seed, copyleftRoster, copyleftMatching.actions);
+capture("copyleft-payment", 1, "copyleft");
+start(copyleftReveal.seed, copyleftRoster, copyleftReveal.actions);
+capture("copyleft-prompt", 1, "copyleft");
+reachCheckpoint(call, "1 copyleft reveal");
+capture("copyleft-gnu", 2);
+capture("copyleft-bystander", 3);
+
+start(
+  278,
+  "virus microsoft ibm worm",
+  `
+3 setup-ibm D3 strike
+4 setup-worm ranger F1
+2 setup-microsoft A1 A2 A1 B1
+1 setup-virus D1 Compute
+3 submit 152 battle|end|end|job 1 D3 D2 3|target 1 job 1 D2
+`,
+);
+capture("interrupt-defender", 1);
+capture("interrupt-bystander", 4);
+capture("virus-garden", 1);
+
+start(
+  53,
+  "aws ibm microsoft att spacex",
+  `
+2 draft ibm|setup-ibm A1 compiler
+3 draft microsoft|setup-microsoft A3 A2 A3 B3
+4 draft spacex|setup-spacex B1
+1 draft aws
+`,
+  "draft",
+  4,
+);
+capture("aws-homeland", 1, "setup-aws");
+reachCheckpoint(call, "1 setup-aws D2 C1 D1");
+capture("keep-starting-hand", 2);
+
+start(
+  28,
+  "microsoft worm",
+  `
 1 setup-microsoft A1 A2 A1 B1
 2 setup-worm thief F2
 1 end|compile 7 A1|end|end
 2 hop B3|end|aid 1 23 4
-`);
-const folder = new URL("../build/react-stories/", import.meta.url);
-await mkdir(folder, { recursive: true });
-await writeFile(new URL("worm-market.json", folder), JSON.stringify(call("view", 1)));
+`,
+);
+await writeFile(
+  new URL("worm-market.json", folder),
+  JSON.stringify(call("view", 1)),
+);
+capture("microsoft-services", 1);
+capture("worm-inventory", 2);
+
+const expansion: [
+  faction: string,
+  story: string,
+  placement: string,
+  turn: string,
+][] = [
+  [
+    "aws",
+    "aws-services",
+    "D3",
+    "end|aws-recruit|aws-connect 8 A2 1|end|end|aws-enable 1 6 26",
+  ],
+  [
+    "att",
+    "att-exchange",
+    "B1 B1 B1 B1 1 1 1",
+    "end|att exchange B1|end|att prices 1 1 1",
+  ],
+  [
+    "botnet",
+    "botnet-payloads",
+    "B3 A2 A3",
+    "end|end|botnet recruit 8 Compute|end|botnet plant A2 ddos",
+  ],
+  [
+    "swarm",
+    "swarm-objective",
+    "D3",
+    "swarm objective 1|end|end|end|swarm advance C1 0|end|swarm overload 8 C1",
+  ],
+  [
+    "scale",
+    "scale-workflow",
+    "D3 C2",
+    "scale deploy C2 1 front|end|scale pack 1|end|end|end|scale move 1 C2 B3 1",
+  ],
+  [
+    "spacex",
+    "spacex-deployment",
+    "A3",
+    "end|spacex reinforce|end|spacex deploy A1",
+  ],
+  [
+    "crowdstrike",
+    "crowdstrike-review",
+    "A3 A2",
+    "crowd move 8 A2 A3 1|end|end",
+  ],
+];
+for (const [faction, story, placement, turn] of expansion) {
+  start(
+    42,
+    faction + " microsoft",
+    `
+2 setup-microsoft A1 A1 A2 A2
+1 setup-${faction} ${placement}
+2 end|end|end${faction === "att" ? "|end" : ""}
+1 ${turn}
+`,
+  );
+  capture(story, 1);
+  if (faction === "botnet") capture("botnet-public", 2);
+  if (faction === "spacex") {
+    reachCheckpoint(call, "1 spacex finish pass|end");
+    capture("spacex-sync", 1);
+  }
+}
+
+start(
+  42,
+  "bears microsoft ibm",
+  `
+3 setup-ibm A1 compiler
+2 setup-microsoft A3 A3 A2 A2
+1 setup-bears thief F1 builder F2 ranger F3
+3 submit 35 recruit|end|end|job 1 A1
+`,
+);
+capture("ibm-queue", 3);
+reachCheckpoint(call, "3 job 2");
+capture("ibm-abend", 3);
+reachCheckpoint(
+  call,
+  `
+3 operator provisioning|end
+2 end|end|end
+1 bears ready 1|end|bears move A1 0
+`,
+);
+capture("bears-cells", 1);
+
+await writeFile(new URL("scenarios.json", folder), JSON.stringify(scenarios));

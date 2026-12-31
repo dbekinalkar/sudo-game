@@ -1,0 +1,325 @@
+import { useState } from "react";
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { ActionRail } from "../action-rail";
+import type { ActionControls } from "../action-rail";
+import { Board } from "../board";
+import type { BoardControls } from "../board";
+import { MatchUI } from "../components";
+import type { MatchAssets } from "../components";
+import { Players, TurnSheet } from "../factions";
+import { Hand, TurnLog } from "../match-views";
+import type { ActionMenu, LegalChoices, MatchProjection } from "../protocol";
+
+type Pane = "actions" | "board" | "hand" | "log" | "players" | "sheet";
+type Snapshot = {
+  view: MatchProjection &
+    ActionControls["view"] &
+    BoardControls["view"] &
+    Parameters<Resources["help"]["continueLabel"]>[0];
+  menu: ActionMenu;
+  draft?: {
+    command: string;
+    choices: LegalChoices;
+    next: Record<string, LegalChoices>;
+  };
+};
+type Resources = {
+  assets: MatchAssets;
+  help: typeof import("../../site/descriptions.mts");
+  board: typeof import("../../site/board.mts");
+  landscapes: BoardControls["landscapes"];
+};
+
+interface ExampleArgs {
+  fixture: string;
+  pane: Pane;
+  width?: number;
+}
+
+function GameState({
+  snapshot,
+  resources,
+  pane,
+  width,
+}: Omit<ExampleArgs, "fixture"> & {
+  snapshot: Snapshot;
+  resources: Resources;
+}) {
+  const { view, menu, draft } = snapshot;
+  const { assets, help, board, landscapes } = resources;
+  const player = view.players[view.seat - 1];
+  const keeping = Boolean(view.keepReady && !view.keepReady[view.seat - 1]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const [handIndex, setHandIndex] = useState(0);
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
+  const [list, setList] = useState(false);
+  const abend = view.results
+    ?.at(-1)
+    ?.changes.find(({ kind }) => kind === "abend");
+  const nop = () => {};
+
+  return (
+    <div className="match-app" style={{ width, minHeight: 540 }}>
+      <div className="match-shell reduce-map-motion">
+        <MatchUI value={{ assets, players: view.players }}>
+          {pane === "players" && <Players view={view} player={player} />}
+          {pane === "sheet" && (
+            <TurnSheet
+              view={view}
+              player={player}
+              diagnostics={false}
+              choice={{ pending: false, choose: nop }}
+            />
+          )}
+          {pane === "log" && <TurnLog transcript={view.log} />}
+          {pane === "hand" && (
+            <Hand
+              controls={{
+                cards: view.hand,
+                phone: Boolean(width && width <= 760),
+                index: handIndex,
+                keeping,
+                kept,
+                canCompile: menu.actions.includes("compile"),
+                loadingActions: false,
+                sending: false,
+                focusCard: setHandIndex,
+                toggleKeep(id) {
+                  const next = new Set(kept);
+                  if (next.has(id)) next.delete(id);
+                  else if (next.size < 3) next.add(id);
+                  setKept(next);
+                },
+                confirmKeep: nop,
+                compile: nop,
+              }}
+            />
+          )}
+          {pane === "board" && (
+            <section
+              className="board-surface"
+              aria-label={"Board · " + view.map}
+            >
+              <Board
+                controls={{
+                  view,
+                  landscapes,
+                  draw: board.drawBoard,
+                  regionPosition: board.regionPosition,
+                  selected,
+                  options: draft?.choices.options ?? [],
+                  list,
+                  pick: setSelected,
+                  deselect: () => setSelected(null),
+                  choose: setSelected,
+                  choiceLabel: draft?.choices.label,
+                  pending: false,
+                  selectedSites: null,
+                  toggleList: () => setList(!list),
+                  openCard: nop,
+                  phone: false,
+                  actionLabel: "Actions",
+                  openActions: nop,
+                }}
+              />
+            </section>
+          )}
+          {pane === "actions" && (
+            <aside className="map-dock" aria-label="Match actions">
+              <ActionRail
+                controls={{
+                  view,
+                  draft: draft && {
+                    ...draft,
+                    prefix: picked ? [picked] : [],
+                    labels: picked
+                      ? [
+                          draft.choices.options.find(
+                            ({ value }) => value === picked,
+                          )?.label ?? picked,
+                        ]
+                      : [],
+                    choices: picked ? draft.next[picked] : draft.choices,
+                  },
+                  abendPoints: abend?.pointsLost,
+                  board: false,
+                  tab: "Actions",
+                  actionKey: draft?.command ?? "",
+                  sending: false,
+                  loadingActions: false,
+                  actionsLoaded: true,
+                  canCompile: menu.actions.includes("compile"),
+                  canPass: menu.actions.includes("end"),
+                  actions: menu.actions.flatMap<
+                    ActionControls["actions"][number]
+                  >((command) =>
+                    command === "spacex"
+                      ? (menu.spaceXOperations ?? []).map(
+                          ({ value, legal }) => ({
+                            command,
+                            option: value,
+                            legal,
+                          }),
+                        )
+                      : [{ command, legal: true }],
+                  ),
+                  keeping,
+                  diagnostics: false,
+                  label: help.actionLabel,
+                  operationName: help.spaceXOperationLabel,
+                  description: (command, localCompile, advance) =>
+                    help.actionDescription(
+                      command,
+                      view,
+                      localCompile,
+                      advance,
+                    ) ?? undefined,
+                  optionInfo: help.actionOptionDescription,
+                  advance: (localCompile) =>
+                    help.continueLabel(view, localCompile),
+                  termInfo: help.termDescription,
+                  selectHand: nop,
+                  selectBoard: nop,
+                  choose: setPicked,
+                  confirm: nop,
+                  cancel: () => setPicked(undefined),
+                  back: () => setPicked(undefined),
+                  activate: nop,
+                  play: nop,
+                }}
+              />
+            </aside>
+          )}
+        </MatchUI>
+      </div>
+    </div>
+  );
+}
+
+const meta = {
+  title: "SUDO/Game states",
+  parameters: { layout: "fullscreen" },
+  loaders: [
+    async () => {
+      const assetModule = "/site/match-assets.mjs";
+      const helpModule = "/site/descriptions.mjs";
+      const boardModule = "/site/board.mjs";
+      const positionsModule = "/site/positions.mjs";
+      const [response, { matchAssets }, help, board, { landscapes }] =
+        await Promise.all([
+          fetch("/seeded/scenarios.json"),
+          import(/* @vite-ignore */ assetModule),
+          import(/* @vite-ignore */ helpModule),
+          import(/* @vite-ignore */ boardModule),
+          import(/* @vite-ignore */ positionsModule),
+        ]);
+      if (!response.ok) throw new Error("Build the WASM story fixtures first.");
+      return {
+        scenarios: await response.json(),
+        resources: { assets: matchAssets, help, board, landscapes },
+      };
+    },
+  ],
+  render: ({ fixture, ...args }, { loaded }) => {
+    const snapshot = loaded.scenarios[fixture];
+    if (!snapshot) throw new Error(`Unknown game state: ${fixture}`);
+    return (
+      <GameState
+        key={fixture}
+        {...args}
+        snapshot={snapshot}
+        resources={loaded.resources}
+      />
+    );
+  },
+} satisfies Meta<ExampleArgs>;
+
+export default meta;
+type Story = StoryObj<ExampleArgs>;
+
+export const CopyleftMatchingCard: Story = {
+  args: { fixture: "copyleft-payment", pane: "actions" },
+};
+export const CopyleftRevealPrompt: Story = {
+  args: { fixture: "copyleft-prompt", pane: "actions" },
+};
+export const CopyleftGnuPrivateLog: Story = {
+  name: "Copyleft · GNU private log",
+  args: { fixture: "copyleft-gnu", pane: "log" },
+};
+export const CopyleftBystanderLog: Story = {
+  args: { fixture: "copyleft-bystander", pane: "log" },
+};
+export const InterruptDefender: Story = {
+  args: { fixture: "interrupt-defender", pane: "actions" },
+};
+export const InterruptBystander: Story = {
+  args: { fixture: "interrupt-bystander", pane: "actions" },
+};
+export const AdvancedKeepThreeOnPhone: Story = {
+  args: { fixture: "keep-starting-hand", pane: "hand", width: 390 },
+};
+export const AwsHomelandPlacement: Story = {
+  name: "AWS · Advanced homeland placement",
+  args: { fixture: "aws-homeland", pane: "board" },
+};
+export const MicrosoftServiceTracks: Story = {
+  args: { fixture: "microsoft-services", pane: "players" },
+};
+export const IbmSystemAbend: Story = {
+  name: "IBM · System ABEND",
+  args: { fixture: "ibm-abend", pane: "actions" },
+};
+export const VirusGarden: Story = {
+  args: { fixture: "virus-garden", pane: "players" },
+};
+export const WormInventory: Story = {
+  args: { fixture: "worm-inventory", pane: "players" },
+};
+export const AwsManagedServices: Story = {
+  name: "AWS · Managed services",
+  args: { fixture: "aws-services", pane: "players" },
+};
+export const AttExchange: Story = {
+  name: "AT&T · Exchange",
+  args: { fixture: "att-exchange", pane: "players" },
+};
+export const BotnetPayloads: Story = {
+  args: { fixture: "botnet-payloads", pane: "players" },
+};
+export const SwarmObjective: Story = {
+  name: "AI Swarm · Objective",
+  args: { fixture: "swarm-objective", pane: "players" },
+};
+export const ScaleWorkflow: Story = {
+  name: "Scale AI · Workflow",
+  args: { fixture: "scale-workflow", pane: "players" },
+};
+export const SpaceXDeployment: Story = {
+  name: "SpaceX · Deployment in progress",
+  args: { fixture: "spacex-deployment", pane: "actions" },
+};
+export const SpaceXTurnSheet: Story = {
+  name: "SpaceX · Turn sheet",
+  args: { fixture: "spacex-deployment", pane: "sheet" },
+};
+export const CrowdStrikeReview: Story = {
+  args: { fixture: "crowdstrike-review", pane: "players" },
+};
+export const DancingBearsCells: Story = {
+  args: { fixture: "bears-cells", pane: "players" },
+};
+
+export const IbmRunningQueue: Story = {
+  name: "IBM · Running queue",
+  args: { fixture: "ibm-queue", pane: "players" },
+};
+export const BotnetPublicPayloads: Story = {
+  name: "Botnet · Opponent view",
+  args: { fixture: "botnet-public", pane: "board" },
+};
+export const SpaceXSync: Story = {
+  name: "SpaceX · Sync",
+  args: { fixture: "spacex-sync", pane: "actions" },
+};

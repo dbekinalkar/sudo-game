@@ -2,7 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import { engineCall } from "../engine/bridge.mts";
 import type { MatchEngine } from "../engine/bridge.mts";
 import type { WorkerEnv } from "./env.mts";
-import { actionMenu, actionText, legalChoices } from "../engine/choices.mjs";
+import { actionMenu, actionText, legalChoices } from "../engine/choices.mts";
+import type { ChoiceView } from "../engine/choice-view.mts";
 import { loadEngine } from "./engine.mts";
 import { rosterError, wormPacks } from "../site/setup.mts";
 
@@ -410,7 +411,7 @@ export class Room extends DurableObject<WorkerEnv> {
         }
         if (operation === "choices") {
           const { revision, command, prefix = [] } = body;
-          const view = JSON.parse(engineCall(engine, "view", index + 1));
+          const view: ChoiceView = JSON.parse(engineCall(engine, "view", index + 1));
           if (typeof revision !== "number" || revision !== view.revision)
             return failure("This view is stale. Refresh your choices.", 409);
           const probe = (batch: string[]) =>

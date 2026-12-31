@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import createEngine from "../dist/engine/sudo_core.mjs";
 import { engineCall } from "../engine/bridge.mts";
-import { actionNames, actionText, legalChoices } from "../engine/choices.mjs";
+import { actionNames, actionText, legalChoices } from "../engine/choices.mts";
 
 const binary = await readFile(
   new URL("../dist/engine/sudo_core.wasm", import.meta.url),

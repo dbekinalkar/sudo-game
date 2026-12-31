@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import createEngine from "../dist/engine/sudo_core.mjs";
 import { engineCall } from "../engine/bridge.mts";
-import { actionMenu, legalChoices } from "../engine/choices.mjs";
+import { actionMenu, legalChoices } from "../engine/choices.mts";
 import { reachCheckpoint } from "./faction-scenarios.mjs";
 
 const [mode, referenceArg, candidateArg, outputArg] = process.argv.slice(2);

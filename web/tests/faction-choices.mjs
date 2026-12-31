@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import create from "../dist/engine/sudo_core.mjs";
 import { engineCall } from "../engine/bridge.mts";
-import { legalChoices } from "../engine/choices.mjs";
+import { legalChoices } from "../engine/choices.mts";
 import { reachCheckpoint, trials } from "./faction-scenarios.mjs";
 
 assert(process.argv[2], "Supply the native sudo_game executable.");

@@ -5,7 +5,9 @@ import {
   expansionField,
   expansionLabel,
   offeredVerbs,
-} from "./expansion-choices.mjs";
+} from "./expansion-choices.mts";
+import type { ChoiceDomain, ChoiceOption, ChoiceProbe, ChoiceView } from "./choice-view.mts";
+
 export { actionNames } from "../site/action-names.mts";
 // Candidate domains come from the seat projection. The engine checks whole
 // commands so a prefix is offered only when it has a legal completion.
@@ -40,7 +42,7 @@ const simple = new Set([
   "storage-hub",
   "brick",
 ]);
-const steps = {
+const steps: Record<string, string[]> = {
   "setup-microsoft": [
     "Headquarters",
     "License Generator",
@@ -186,14 +188,14 @@ Object.assign(steps, {
   ],
   terminate: ["Piece to remove"],
 });
-const one = (values) => values.map((value) => [String(value)]);
-const product = (...sources) =>
-  sources.reduce(
+const one = (values: (string | number)[]) => values.map((value) => [String(value)]);
+const product = (...sources: (string | number)[][]): string[][] =>
+  sources.reduce<string[][]>(
     (rows, values) =>
       rows.flatMap((row) => values.map((value) => [...row, String(value)])),
     [[]],
   );
-const choose = (items, size, index = 0) => {
+const choose = (items: (string | number)[], size: number, index = 0): string[][] => {
   if (size === 0) return [[]];
   const rows = [];
   for (let i = index; i <= items.length - size; i++) {
@@ -203,13 +205,13 @@ const choose = (items, size, index = 0) => {
   }
   return rows;
 };
-const sizes = (values, min, max) =>
+const sizes = (values: (string | number)[], min: number, max: number) =>
   Array.from(
     { length: Math.max(0, Math.min(max, values.length) - min + 1) },
     (_, i) => i + min,
   ).flatMap((n) => choose(values, n));
 
-function unchosen(items, prefix) {
+function unchosen(items: (string | number)[], prefix: string[]) {
   const remaining = items.map(String);
   for (const value of prefix) {
     const index = remaining.indexOf(value);
@@ -219,18 +221,18 @@ function unchosen(items, prefix) {
   return remaining;
 }
 
-function fixedSizeChoices(items, prefix, count) {
+function fixedSizeChoices(items: (string | number)[], prefix: string[], count: number) {
   const remaining = unchosen(items, prefix);
   if (!remaining || prefix.length > count) return [];
   if (prefix.length === count) return [prefix];
   return [...new Set(remaining)].flatMap((next) =>
-    choose(unchosen(remaining, [next]), count - prefix.length - 1).map(
+    choose(remaining.toSpliced(remaining.indexOf(next), 1), count - prefix.length - 1).map(
       (tail) => [...prefix, next, ...tail],
     ),
   );
 }
 
-function domain(view) {
+function domain(view: ChoiceView): ChoiceDomain {
   const nodes = view.nodes.map((node) => node.id);
   const seats = view.players.map((player) => String(player.seat));
   const hand = view.hand.map((card) => String(card.id));
@@ -275,7 +277,7 @@ function domain(view) {
   };
 }
 
-function* movementPairs(routes, prefix, view) {
+function* movementPairs(routes: string[][], prefix: string[], view: ChoiceView) {
   for (const route of routes) {
     yield route;
     // The first move can open routes for the second. Candidate expansion is
@@ -302,7 +304,7 @@ function* movementPairs(routes, prefix, view) {
 
 // These dimensions have independent rules. Probe one completion per next
 // choice instead of materializing every possible ordering.
-function setupWitnesses(domains, prefix, distinct = false) {
+function setupWitnesses(domains: string[][], prefix: string[], distinct = false) {
   if (prefix.length === domains.length) return [prefix];
   return domains[prefix.length].flatMap((value) => {
     const candidate = [...prefix, value];
@@ -325,7 +327,7 @@ function setupWitnesses(domains, prefix, distinct = false) {
   });
 }
 
-function compileRows(view, domain, prefix) {
+function compileRows(view: ChoiceView, domain: ChoiceDomain, prefix: string[]) {
   const { nodes, hand, effects, possibilities, seats } = domain;
   const owned = view.nodes.filter(
     (node) =>
@@ -345,7 +347,7 @@ function compileRows(view, domain, prefix) {
         .map((n) => n.id),
     ]),
   ];
-  const copies = sites.flatMap((site) => Array(4).fill(site));
+  const copies = sites.flatMap((site) => Array<string>(4).fill(site));
   return view.hand
     .filter(
       (card) =>
@@ -400,7 +402,7 @@ function compileRows(view, domain, prefix) {
     });
 }
 
-function candidates(command, view, prefix) {
+function candidates(command: string, view: ChoiceView, prefix: string[]): Iterable<string[]> {
   const context = domain(view);
   const {
     nodes,
@@ -423,7 +425,7 @@ function candidates(command, view, prefix) {
         view.draft
           ?.filter((card) => !card.locked)
           .map((card) => factionId.get(card.faction))
-          .filter(Boolean) ?? [],
+          .filter((id) => id !== undefined) ?? [],
       );
     case "setup-ibm":
       return product(
@@ -468,7 +470,7 @@ function candidates(command, view, prefix) {
       return (prefix.length ? [prefix[0]] : nodes).flatMap((home) => {
         const { neighbors, extras } = awsSetupDistribution(view, home);
         if (!neighbors.length) return [];
-        const distribute = (chosen) =>
+        const distribute = (chosen: string[]): string[][] =>
           chosen.length === extras
             ? [[home, ...chosen]]
             : neighbors.filter((node) => !chosen.includes(node))
@@ -495,10 +497,10 @@ function candidates(command, view, prefix) {
         ),
       ];
       const starts = backbone.filter(
-        (id) => !view.nodes.find((node) => node.id === id).headquarters,
+        (id) => !view.nodes.find((node) => node.id === id)?.headquarters,
       );
       return setupWitnesses(
-        [...Array(4).fill(starts), prices, prices, prices],
+        [...Array<string[]>(4).fill(starts), prices, prices, prices],
         prefix,
       );
     }
@@ -511,7 +513,7 @@ function candidates(command, view, prefix) {
       if (view.draftPlacement)
         locations.push(
           nodes.filter(
-            (id) => !view.nodes.find((node) => node.id === id).headquarters,
+            (id) => !view.nodes.find((node) => node.id === id)?.headquarters,
           ),
           ["ddos", "lockout", "blackmail", "phishing"],
         );
@@ -519,7 +521,7 @@ function candidates(command, view, prefix) {
     }
     case "setup-bears": {
       const profiles =
-        view.draftPlacement?.cells.map((name) => name.toLowerCase()) ??
+        view.draftPlacement?.cells?.map((name) => name.toLowerCase()) ??
         cellProfiles;
       const regions = view.regions.map(({ id }) => id);
       return setupWitnesses(
@@ -538,7 +540,7 @@ function candidates(command, view, prefix) {
       return possibilities;
     case "shuttle":
       return possibilities.filter(([origin]) =>
-        view.nodes.find((n) => n.id === origin).landmarks.includes("Shuttle"),
+        view.nodes.find((n) => n.id === origin)?.landmarks.includes("Shuttle"),
       );
     case "battle":
       return (
@@ -582,7 +584,7 @@ function candidates(command, view, prefix) {
         .flatMap((e) => product([e.from], [e.to], hand));
     case "build": {
       const payments = view.nodes.flatMap((node) =>
-        Array(node.licenses ?? 0).fill(node.id),
+        Array<string>(node.licenses ?? 0).fill(node.id),
       );
       const targets = view.nodes
         .filter((node) => node.slots.includes(null))
@@ -813,7 +815,7 @@ function candidates(command, view, prefix) {
   }
 }
 
-function choiceField(view, command, prefix) {
+function choiceField(view: ChoiceView, command: string, prefix: string[]) {
   const index = prefix.length;
   if (command === "setup-aws" && index > 0) return "Extra process clearing";
   if (
@@ -831,13 +833,13 @@ function choiceField(view, command, prefix) {
       : "Payment clearing";
   }
   return (
-    expansionField(view, command, prefix) ??
+    expansionField(command, prefix) ??
     steps[command]?.[index] ??
     "Next choice"
   );
 }
 
-function label(view, command, prefix, value) {
+function label(view: ChoiceView, command: string, prefix: string[], value: string): ChoiceOption {
   const cards = [
     ...view.hand,
     ...(view.att?.hand ?? []),
@@ -918,7 +920,7 @@ function label(view, command, prefix, value) {
   if (field === "Use ability")
     return {
       value,
-      label: value === "yes" ? "Use " + view.response.step : "Pass",
+      label: value === "yes" ? "Use " + view.response?.step : "Pass",
     };
   if (field === "Module type" && command === "coerce")
     return {
@@ -961,7 +963,7 @@ function label(view, command, prefix, value) {
     };
   if (field === "Job") {
     const job = view.ibm?.jobs.find(
-      (j) => j.index === Number(value) && j.column === view.ibm.next,
+      (j) => j.index === Number(value) && j.column === view.ibm?.next,
     );
     return {
       value,
@@ -980,7 +982,7 @@ function label(view, command, prefix, value) {
       ? `${value} · ${node.suit}`
       : region
         ? `${value} · Off-grid`
-        : (expansionLabel(view, command, prefix, field, value) ?? value),
+        : (expansionLabel(view, command, field, value) ?? value),
     ...(node
       ? { site: value, suit: node.suit }
       : region
@@ -989,7 +991,7 @@ function label(view, command, prefix, value) {
   };
 }
 
-export function actionText(command, args) {
+export function actionText(command: string, args: string[]) {
   if (command === "network-hub" && args.length === 2)
     return ["target", args[1], command, args[0]].join(" ");
   if (command === "job" && args.length === 3)
@@ -997,7 +999,7 @@ export function actionText(command, args) {
   return [command, ...args].join(" ");
 }
 
-export function legalChoices(view, command, prefix, probe) {
+export function legalChoices(view: ChoiceView, command: string, prefix: string[], probe: ChoiceProbe) {
   if (!actionNames(view).includes(command))
     return { revision: view.revision, complete: false, options: [] };
   const blocked = new Set();
@@ -1005,14 +1007,14 @@ export function legalChoices(view, command, prefix, probe) {
     // A bare job is accepted only when there is no way to execute it.
     // The engine then performs SYSTEM ABEND regardless of a supplied target.
     const jobs = (view.ibm?.jobs ?? []).filter(
-      (job) => !job.done && job.column === view.ibm.next,
+      (job) => !job.done && job.column === view.ibm?.next,
     );
     const accepted = probe(jobs.map((job) => "job " + job.index));
     jobs.forEach((job, i) => {
       if (accepted[i] === "1") blocked.add(String(job.index));
     });
   }
-  const choices = [];
+  const choices: string[][] = [];
   const unique = new Set();
   for (const args of candidates(command, view, prefix)) {
     if (blocked.has(args[0]) && args.length > 1) continue;
@@ -1023,7 +1025,7 @@ export function legalChoices(view, command, prefix, probe) {
       choices.push(args);
     }
   }
-  const options = new Map();
+  const options = new Map<string, ChoiceOption>();
   let complete = false;
   // Only one legal witness per next choice is needed.
   const groups = Map.groupBy(choices, (args) => args[prefix.length]);
@@ -1053,8 +1055,8 @@ export function legalChoices(view, command, prefix, probe) {
   };
 }
 
-function hasLegalAction(command, view, probe, prefix = []) {
-  let batch = [];
+function hasLegalAction(command: string, view: ChoiceView, probe: ChoiceProbe, prefix: string[] = []) {
+  let batch: string[] = [];
   for (const args of candidates(command, view, prefix)) {
     batch.push(actionText(command, args));
     if (batch.length !== 32) continue;
@@ -1064,12 +1066,12 @@ function hasLegalAction(command, view, probe, prefix = []) {
   return batch.length > 0 && probe(batch).includes("1");
 }
 
-export function legalActions(view, probe) {
+export function legalActions(view: ChoiceView, probe: ChoiceProbe) {
   return actionNames(view).filter((command) => hasLegalAction(command, view, probe));
 }
 
-export function actionMenu(view, probe) {
-  let spaceXOperations = [];
+export function actionMenu(view: ChoiceView, probe: ChoiceProbe) {
+  let spaceXOperations: { value: string; legal: boolean }[] = [];
   const actions = actionNames(view).filter((command) => {
     if (command !== "spacex") return hasLegalAction(command, view, probe);
     spaceXOperations = Array.from(offeredVerbs(view, command), (value) => ({

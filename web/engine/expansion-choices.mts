@@ -1,4 +1,6 @@
-const array = (count, from = 1) =>
+import type { ChoiceCard, ChoiceDomain, ChoiceNode, ChoiceView } from "./choice-view.mts";
+
+const array = (count: number, from = 1) =>
   Array.from({ length: Math.max(0, count) }, (_, i) => String(i + from));
 const suits = ["Compute", "Storage", "Network"];
 const prices = ["1", "2", "3", "4"];
@@ -16,7 +18,7 @@ const columns = ["move", "extract", "curate"];
 const moduleIds = array(8);
 const compilers = ["data", "billing"];
 
-function* product(...domains) {
+function* product(...domains: (string | number)[][]): Generator<string[]> {
   if (!domains.length) {
     yield [];
     return;
@@ -26,7 +28,7 @@ function* product(...domains) {
     for (const tail of product(...rest)) yield [String(item), ...tail];
 }
 
-function* subsets(values, min = 0, max = values.length, chosen = []) {
+function* subsets(values: string[], min = 0, max = values.length, chosen: string[] = []): Generator<string[]> {
   if (chosen.length >= min) yield chosen;
   if (chosen.length >= max) return;
   for (let index = 0; index < values.length; index++) {
@@ -36,12 +38,12 @@ function* subsets(values, min = 0, max = values.length, chosen = []) {
   }
 }
 
-function* withDefender(nodes, rivals) {
+function* withDefender(nodes: string[], rivals: string[]) {
   yield* product(nodes);
   yield* product(nodes, rivals);
 }
 
-function unchosen(items, prefix) {
+function unchosen(items: string[], prefix: string[]) {
   const unused = [...items];
   for (const value of prefix) {
     const index = unused.indexOf(value);
@@ -51,34 +53,34 @@ function unchosen(items, prefix) {
   return unused;
 }
 
-function* payments(values, minimum, maximum, prefix) {
+function* payments(values: string[], minimum: number, maximum: number, prefix: string[]) {
   const unused = unchosen(values, prefix);
   if (unused.length + prefix.length !== values.length) return;
   yield* subsets(unused, minimum, maximum, prefix);
 }
 
-export function offeredVerbs(view, family) {
+export function offeredVerbs(view: Pick<ChoiceView, "commands">, family: string) {
   const prefix = new RegExp(`\\b${family} ([a-z-]+(?:\\|[a-z-]+)*)`, "g");
   return new Set(
     [...view.commands.matchAll(prefix)].flatMap((entry) => entry[1].split("|")),
   );
 }
 
-export function* expansionRows(command, view, prefix, domain, compile) {
+export function* expansionRows(command: string, view: ChoiceView, prefix: string[], domain: ChoiceDomain, compile: (prefix: string[]) => string[][]): Generator<string[]> {
   const { nodes, seats, hand, possibilities } = domain;
   const { aws, att, botnet, swarm, scale, spacex, crowdstrike, bears } = view;
   const rivals = seats.filter((seat) => Number(seat) !== view.seat);
   const regions = view.regions.map(({ id }) => id);
-  const owned = (site, seat = view.seat) => site.processes[seat - 1];
-  const has = (node, name) => node.tokens?.some((token) => token.name === name);
-  const sitesWith = (name) =>
+  const owned = (site: ChoiceNode | undefined, seat: number | string = view.seat) => site?.processes[Number(seat) - 1] ?? 0;
+  const has = (node: ChoiceNode, name: string) => node.tokens?.some((token) => token.name === name);
+  const sitesWith = (name: string) =>
     view.nodes.filter((node) => has(node, name)).map(({ id }) => id);
-  const present = (node, seat = view.seat) =>
+  const present = (node: string, seat: number | string = view.seat) =>
     owned(
       view.nodes.find((site) => site.id === node),
       seat,
     );
-  const ids = (cards) => cards.map(({ id }) => String(id));
+  const ids = (cards: ChoiceCard[]) => cards.map(({ id }) => String(id));
   const choices = offeredVerbs(view, command);
   if (
     command === "crowd" &&
@@ -87,12 +89,13 @@ export function* expansionRows(command, view, prefix, domain, compile) {
     !view.response
   )
     choices.add("release-reserves");
-  const selectedVerb = (verb) =>
+  const selectedVerb = (verb: string) =>
     (!prefix.length || prefix[0] === verb) && choices.has(verb);
-  const withVerb = function* (verb, rows) {
+  const withVerb = function* (verb: string, rows: Iterable<string[]>) {
     if (selectedVerb(verb)) for (const row of rows) yield [verb, ...row];
   };
   const transfers = function* () {
+    if (!aws) return;
     for (const node of sitesWith("Gateway")) {
       yield* product([node], array(present(node)), ["in"]);
       yield* product([node], array(aws.cloud), ["out"]);
@@ -124,7 +127,8 @@ export function* expansionRows(command, view, prefix, domain, compile) {
       yield* product(aws?.outage ?? []);
       return;
     case "aws-enable":
-      for (const service of aws?.catalog ?? []) {
+      if (!aws) return;
+      for (const service of aws.catalog) {
         if (
           service.enabled ||
           !aws.quotas[service.tier - 1] ||
@@ -142,7 +146,7 @@ export function* expansionRows(command, view, prefix, domain, compile) {
       return;
     case "aws-service": {
       if (!aws) return;
-      function* serviceRows(id, followUp = false, paid = []) {
+      function* serviceRows(id: number, followUp = false, paid: string[] = []) {
         if (id === 1 && !followUp) {
           for (const [card, node, type] of awsBuild())
             yield ["build", node, card, type];
@@ -355,11 +359,11 @@ export function* expansionRows(command, view, prefix, domain, compile) {
     case "scale": {
       if (!scale) return;
       const tasks = array(scale.workflow[scale.column ?? 0].length);
-      const samplesAt = (node) =>
+      const samplesAt = (node: string) =>
         scale.samples
           .filter((sample) => sample.site === node)
           .map((sample) => String(sample.id));
-      const nearSamples = (node) =>
+      const nearSamples = (node: string) =>
         scale.samples
           .filter((sample) =>
             view.regions.some(
@@ -415,7 +419,7 @@ export function* expansionRows(command, view, prefix, domain, compile) {
         if (selected.length && selected.length % 2 === 0)
           yield ["schedule", ...selected];
         for (const card of selected.length % 2
-          ? [selected.at(-1)]
+          ? [selected[selected.length - 1]]
           : hand.filter((id) => !chosen.includes(id)))
           for (const column of columns)
             yield [
@@ -532,7 +536,7 @@ export function* expansionRows(command, view, prefix, domain, compile) {
       if (!bears) return;
       const cells = array(bears.cells.length);
       const active = bears.cells[bears.active - 1];
-      const count = regions.includes(active?.site)
+      const count = active?.site && regions.includes(active.site)
         ? bears.operators[regions.indexOf(active.site)]
         : active?.site
           ? present(active.site)
@@ -573,7 +577,7 @@ export function* expansionRows(command, view, prefix, domain, compile) {
   }
 }
 
-const fields = {
+const fields: Record<string, string[] | Record<string, string[]>> = {
   "aws-build": ["Card payment", "Clearing", "Center type"],
   "aws-transfer": ["Gateway clearing", "Processes", "Direction"],
   "aws-connect": [
@@ -677,7 +681,7 @@ const fields = {
   },
 };
 
-export function expansionField(view, command, prefix) {
+export function expansionField(command: string, prefix: string[]) {
   const spec = fields[command];
   if (command === "buy-att" && prefix.length)
     return prefix[0] === "data" && prefix.length === 1
@@ -693,13 +697,13 @@ export function expansionField(view, command, prefix) {
     if (!operation) return "Service action";
     const part = prefix.length - index - again - 1;
     return (
-      {
+      ({
         move: ["Origin", "Destination", "Processes"],
         transfer: ["Gateway clearing", "Processes", "Direction"],
         battle: ["Clearing", "Defender"],
         build: ["Clearing", "Card payment", "Center type"],
         spend: ["Card payment"],
-      }[operation]?.[part] ?? "Card payment"
+      } as Record<string, string[]>)[operation]?.[part] ?? "Card payment"
     );
   }
   if (command === "scale" && prefix[0] === "schedule")
@@ -729,10 +733,10 @@ const objectives = [
   "Hardening",
   "Aggressive Optimization",
 ];
-const title = (name) =>
+const title = (name: string) =>
   name[0]?.toUpperCase() + name.slice(1).replaceAll("-", " ");
 
-export function expansionLabel(view, command, prefix, field, value) {
+export function expansionLabel(view: ChoiceView, command: string, field: string, value: string) {
   if (field === "Managed service" || field === "Copy managed service")
     return view.aws?.catalog.find(({ id }) => id === Number(value))?.name;
   if (field === "Objective") return objectives[Number(value) - 1];
@@ -762,7 +766,7 @@ export function expansionLabel(view, command, prefix, field, value) {
   if (field === "Action" && fields[command]) return title(value);
   if (field === "Service" && command === "buy-att") {
     const index = ["data", "transit", "lease"].indexOf(value);
-    if (index >= 0) return `${title(value)} · Cost ${view.att.prices[index]}`;
+    if (index >= 0 && view.att) return `${title(value)} · Cost ${view.att.prices[index]}`;
   }
   if (field === "Module type")
     return view.moduleMarket?.[Number(value) - 1]?.name;

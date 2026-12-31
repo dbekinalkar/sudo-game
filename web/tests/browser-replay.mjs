@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import createEngine from "../dist/engine/sudo_core.mjs";
 import { engineCall } from "../engine/bridge.mts";
-import { actionMenu, actionText, legalChoices } from "../engine/choices.mjs";
+import { actionMenu, actionText, legalChoices } from "../engine/choices.mts";
 
 const base = process.argv[2] ?? "http://127.0.0.1:8787";
 assert(process.argv[3], "Supply the native sudo_game executable.");

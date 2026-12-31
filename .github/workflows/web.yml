@@ -31,6 +31,7 @@ jobs:
       - run: npm ci --prefix web/client
       - run: npm ci --prefix web
       - run: npm --prefix web run typecheck:tools
+      - run: npm --prefix web run typecheck:tests
       - run: npm --prefix web/client run lint
       - run: npm --prefix web/client run format
       - run: npm --prefix web/client test
@@ -50,10 +51,10 @@ jobs:
           path: web/build/visual-diffs/
           if-no-files-found: ignore
       - run: node web/tests/choices.mjs
-      - run: node web/tests/feedback.mjs
-      - run: node web/tests/capacity.mjs
+      - run: node web/tests/feedback.mts
+      - run: node web/tests/capacity.mts
       - run: node web/tests/discord.mjs
-      - run: node web/tests/local-worker.mjs
+      - run: node web/tests/local-worker.mts
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && inputs.deploy_staging
         with:
@@ -99,5 +100,5 @@ jobs:
           set -euo pipefail
           curl --fail --silent --show-error --retry 12 --retry-all-errors \
             --retry-delay 2 --output /dev/null "${SUDO_WEB_URL%/}/engine/sudo_core.wasm"
-          node web/tests/smoke.mjs "$SUDO_WEB_URL"
-          node web/tests/staging.mjs "$SUDO_WEB_URL"
+          node web/tests/smoke.mts "$SUDO_WEB_URL"
+          node web/tests/staging.mts "$SUDO_WEB_URL"

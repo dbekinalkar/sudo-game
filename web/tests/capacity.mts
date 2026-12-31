@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import createEngine from "../dist/engine/sudo_core.mjs";
+import type { EngineOperation } from "../engine/bridge.mts";
+import type { ChoiceView } from "../engine/choice-view.mts";
 import { engineCall } from "../engine/bridge.mts";
 import { actionNames, actionText, legalChoices } from "../engine/choices.mts";
 
@@ -9,7 +11,7 @@ const binary = await readFile(
 );
 const newEngine = () => createEngine({ wasmBinary: binary });
 const engine = await newEngine();
-const call = (operation, ...args) =>
+const call = (operation: EngineOperation, ...args: (number | string)[]) =>
   JSON.parse(engineCall(engine, operation, ...args));
 assert.deepEqual(
   call(
@@ -27,7 +29,7 @@ assert.deepEqual(
 );
 
 const timings = [];
-const queryTimings = [];
+const queryTimings: number[] = [];
 const desired = [
   "pass",
   "end",
@@ -43,13 +45,13 @@ const desired = [
 ];
 const turns = 120;
 for (;;) {
-  const table = call("view", 1);
+  const table: ChoiceView & { turn: number; winner?: number; placementSeat?: number } = call("view", 1);
   if (table.turn > turns) break;
   assert(!table.winner && timings.length < 1500);
   const seat = table.placementSeat ?? table.response?.responder ?? table.active;
-  const view = call("view", seat);
+  const view: ChoiceView = call("view", seat);
   const available = actionNames(view);
-  function choices(command, prefix) {
+  function choices(command: string, prefix: string[]) {
     const start = performance.now();
     const result = legalChoices(view, command, prefix, (batch) =>
       engineCall(engine, "probe", seat, view.revision, batch.join("\n")),
@@ -63,7 +65,7 @@ for (;;) {
     return result.complete || result.options.length;
   });
   assert(command, view.commands);
-  const prefix = [];
+  const prefix: string[] = [];
   for (;;) {
     const result = choices(command, prefix);
     if (result.complete) break;
@@ -87,7 +89,7 @@ for (const seat of [1, 2, 3, 4])
     JSON.parse(engineCall(fresh, "view", seat)),
     call("view", seat),
   );
-const p95 = (values) =>
+const p95 = (values: number[]) =>
   [...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1];
 const recordBytes = Buffer.byteLength(record);
 assert(

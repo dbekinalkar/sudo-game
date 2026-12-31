@@ -1,4 +1,4 @@
-import { reachCheckpoint, trials } from "./faction-scenarios.mjs";
+import { reachCheckpoint, trials } from "./faction-scenarios.mts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";

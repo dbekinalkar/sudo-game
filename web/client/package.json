@@ -8,8 +8,8 @@
     "lint": "eslint .",
     "format": "prettier --check \"*.ts\" \"*.tsx\" \"*.mts\" \"stories/*.tsx\" \".storybook/*.ts\"",
     "test": "vitest run",
-    "storybook": "node ../tests/story-fixture.mjs && storybook dev -p 6006",
-    "storybook:build": "node ../tests/story-fixture.mjs && storybook build -o ../build/storybook"
+    "storybook": "node ../tests/story-fixture.mts && storybook dev -p 6006",
+    "storybook:build": "node ../tests/story-fixture.mts && storybook build -o ../build/storybook"
   },
   "dependencies": {
     "@tanstack/query-core": "5.109.0",

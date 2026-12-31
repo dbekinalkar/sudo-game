@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import createEngine from "../dist/engine/sudo_core.mjs";
+import type { EngineOperation } from "../engine/bridge.mts";
 import { engineCall } from "../engine/bridge.mts";
-import { reachCheckpoint } from "./faction-scenarios.mjs";
+import { reachCheckpoint } from "./faction-scenarios.mts";
 
 const engine = await createEngine({
   wasmBinary: await readFile(new URL("../dist/engine/sudo_core.wasm", import.meta.url)),
 });
-const call = (name, ...values) => JSON.parse(engineCall(engine, name, ...values));
+const call = (name: EngineOperation, ...values: (string | number)[]) => JSON.parse(engineCall(engine, name, ...values));
 assert.deepEqual(call("create", 28, "campus", "base", 2, "standard", "microsoft worm", 0), {});
 reachCheckpoint(call, `
 1 setup-microsoft A1 A2 A1 B1

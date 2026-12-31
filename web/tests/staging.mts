@@ -25,7 +25,7 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage();
-  const apiCalls = [];
+  const apiCalls: string[] = [];
   page.on("request", (request) => {
     if (request.url().startsWith(origin + "/api/"))
       apiCalls.push(request.url());

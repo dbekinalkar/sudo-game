@@ -13,10 +13,12 @@ const temporary = await mkdtemp(join(tmpdir(), "sudo-worker-check-"));
 const wrangler = process.env.SUDO_WRANGLER_PATH ?? "npx";
 const wranglerArgs = wrangler === "npx" ? ["--no-install", "wrangler"] : [];
 
-async function startWorker(persist, variables = []) {
+async function startWorker(persist: string, variables: string[] = []) {
   const socket = createServer().listen(0, "127.0.0.1");
   await once(socket, "listening");
-  const { port } = socket.address();
+  const address = socket.address();
+  assert(address && typeof address !== "string");
+  const { port } = address;
   await new Promise((resolve) => socket.close(resolve));
   const url = "http://127.0.0.1:" + port;
   const worker = spawn(
@@ -37,7 +39,7 @@ async function startWorker(persist, variables = []) {
     { cwd: web, detached: true, stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";
-  let workerError;
+  let workerError: Error | undefined;
   worker.on("error", (error) => (workerError = error));
   for (const stream of [worker.stdout, worker.stderr])
     stream.on("data", (data) => (output = (output + data).slice(-10000)));
@@ -68,7 +70,7 @@ async function startWorker(persist, variables = []) {
   }
 }
 
-async function test(file, url, args = [], environment = {}) {
+async function test(file: string, url: string, args: string[] = [], environment: NodeJS.ProcessEnv = {}) {
   const child = spawn(process.execPath, ["tests/" + file, url, ...args], {
     cwd: web,
     stdio: "inherit",
@@ -105,7 +107,7 @@ try {
   const base = join(temporary, "base.json");
   const expansion = join(temporary, "expansion.json");
   worker = await startWorker("durable-state");
-  await test("smoke.mjs", worker.url);
+  await test("smoke.mts", worker.url);
   await test("rooms.mjs", worker.url, ["save", base]);
   await test("rooms.mjs", worker.url, ["save-expansion", expansion]);
   await worker.stop();

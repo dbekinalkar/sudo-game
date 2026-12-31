@@ -62,11 +62,11 @@ The map shows clearing tokens and recent action highlights. Open a clearing’s 
 With Wrangler running, run these commands from `web/`. Generated assets go in `web/dist/`.
 
 ```sh
-node tests/smoke.mjs
+node tests/smoke.mts
 node tests/rooms.mjs
 node tests/choices.mjs
-node tests/feedback.mjs
-node tests/faction-choices.mjs ../game/build/native/build/Debug/sudo_game
+node tests/feedback.mts
+node tests/faction-choices.mts ../game/build/native/build/Debug/sudo_game
 node tests/replay.mjs ../game/build/native/build/Debug/sudo_game
 ```
 

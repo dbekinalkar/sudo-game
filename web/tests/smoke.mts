@@ -8,7 +8,7 @@ const asset = await fetch(new URL("/engine/sudo_core.wasm", base));
 assert.equal(asset.status, 200);
 assert.match(asset.headers.get("content-type") ?? "", /^application\/wasm\b/);
 const wasmBinary = new Uint8Array(await asset.arrayBuffer());
-let browserFixture;
+let browserFixture: unknown;
 if (local) {
   const { default: createEngine } = await import("../dist/engine/sudo_core.mjs");
   browserFixture = readPreview(await createEngine({ wasmBinary }));
@@ -67,6 +67,11 @@ if (local) {
   const previewPage = await fetch(new URL("/preview.html", base));
   assert.equal(previewPage.status, 404);
 }
+assert(browserFixture && typeof browserFixture === "object");
+assert("players" in browserFixture);
+assert("firstSeat" in browserFixture && typeof browserFixture.firstSeat === "number");
+assert("deckRemaining" in browserFixture);
+assert("handSizes" in browserFixture);
 assert.equal(browserFixture.players, 4);
 assert.ok(browserFixture.firstSeat >= 1 && browserFixture.firstSeat <= 4);
 assert.equal(browserFixture.deckRemaining, 42);

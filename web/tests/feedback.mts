@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createCue, cueNames, cueLevel, cueRms } from "../site/cues.mts";
 import { routeBetween, crossesBox } from "../site/routes.mts";
 
-const box = (x, y, w, h) => ({ left: x, right: x + w, top: y, bottom: y + h });
+const box = (x: number, y: number, w: number, h: number) => ({ left: x, right: x + w, top: y, bottom: y + h });
 const a = box(10, 10, 50, 50),
   obstacle = box(110, 10, 55, 50),
   b = box(220, 10, 60, 50);
@@ -11,7 +11,7 @@ assert(path.length > 2, "Route must bend around a non-endpoint clearing.");
 for (let i = 1; i < path.length; i++)
   assert(!crossesBox(path[i - 1], path[i], obstacle));
 assert.equal(path[0][0], a.right);
-assert.equal(path.at(-1)[0], b.left);
+assert.equal(path.at(-1)?.[0], b.left);
 
 let maximum = 0;
 for (const name of cueNames) {

@@ -1,4 +1,10 @@
-export const trials = {
+type Trial = [mode: string, roster: string[], rounds: string, options?: { seed?: number; warmup?: string }];
+type CheckpointEngine = {
+  (name: "view", seat: number): { revision: number };
+  (name: "action", seat: number, revision: number, action: string): { error?: string };
+};
+
+export const trials: Record<string, Trial> = {
   abend: [
     "standard",
     ["microsoft", "ibm"],
@@ -169,11 +175,11 @@ trials.copyleftReveal = [
 `,
 ];
 
-const garrison = (discard) =>
+const garrison = (discard?: number) =>
   "1 end|roll-out|march A2 A1 1|end" +
   (discard ? "|discard " + discard : "") +
   "|end";
-const commit = (...cards) =>
+const commit = (...cards: number[]) =>
   "2 end|" + cards.map((card) => "commit " + card).join("|") + "|end|end|end";
 
 trials.repoTrim = [
@@ -214,10 +220,12 @@ ${commit(25, 16)}
   },
 ];
 
-export function reachCheckpoint(call, warmup) {
+export function reachCheckpoint(call: CheckpointEngine, warmup?: string) {
   if (!warmup) return;
   for (const line of warmup.trim().split("\n")) {
-    const [, who, actions] = line.match(/^(\d+) (.+)$/);
+    const match = line.match(/^(\d+) (.+)$/);
+    if (!match) throw new Error("Invalid checkpoint line: " + line);
+    const [, who, actions] = match;
     const seat = Number(who);
     for (const action of actions.split("|")) {
       const { revision } = call("view", seat);

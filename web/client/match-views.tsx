@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import type { CSSProperties } from "react";
 import { Button, CardTile, Panel, Text, useMatchUI } from "./components";
 import type { Card } from "./view";
+import type { ChoiceOption } from "./protocol";
 
 export interface HandControls {
   cards: Card[];
@@ -12,6 +13,11 @@ export interface HandControls {
   canCompile: boolean;
   loadingActions: boolean;
   sending: boolean;
+  payment?: {
+    options: ChoiceOption[];
+    pending: boolean;
+    choose: (value: string) => void;
+  };
   focusCard: (index: number) => void;
   toggleKeep: (card: string) => void;
   confirmKeep: () => void;
@@ -21,12 +27,16 @@ export interface HandControls {
 export function Hand({ controls }: { controls: HandControls }) {
   const { assets } = useMatchUI();
   const touchStart = useRef<number | undefined>(undefined);
-  const { cards, phone, index, keeping, kept, sending } = controls;
+  const { cards, phone, index, keeping, kept, sending, payment } = controls;
+  const paymentOptions = new Map(
+    payment?.options.map((option) => [option.card, option.value]),
+  );
   const indexOnPhone = Math.min(index, cards.length - 1);
   const count = cards.length - 1;
   const cardTile = (card: Card, measureOnly = false) => {
     const id = String(card.id);
     const chosen = kept.has(id);
+    const paymentValue = paymentOptions.get(card.id);
     const canCompile =
       controls.canCompile && assets.cardRule(card)?.cost !== "—";
     return (
@@ -34,8 +44,21 @@ export function Hand({ controls }: { controls: HandControls }) {
         key={card.id}
         card={card}
         measureOnly={measureOnly}
+        selectable={paymentValue !== undefined && !payment?.pending}
         action={
-          keeping ? (
+          payment ? (
+            paymentValue !== undefined && (
+              <Button
+                data-next-option={
+                  payment.pending || measureOnly ? undefined : paymentValue
+                }
+                disabled={payment.pending}
+                onClick={() => payment.choose(paymentValue)}
+              >
+                <Text>{`Show ${card.name} to Botnet`}</Text>
+              </Button>
+            )
+          ) : keeping ? (
             <Button
               id={measureOnly ? undefined : "keep-card-" + id}
               aria-pressed={chosen}
@@ -60,6 +83,7 @@ export function Hand({ controls }: { controls: HandControls }) {
   };
   return (
     <Panel heading={keeping ? "Keep three starting cards" : "Your hand"}>
+      {payment && <p>Show a highlighted card to Botnet.</p>}
       {keeping && (
         <div className="keep-controls">
           <p role="status">{`${kept.size} of 3 selected`}</p>
@@ -112,8 +136,13 @@ export function Hand({ controls }: { controls: HandControls }) {
                     zIndex: count - offset,
                   } as CSSProperties
                 }
-                aria-label={"View " + card.name}
+                aria-label={
+                  "View " +
+                  card.name +
+                  (paymentOptions.has(card.id) ? ", eligible for Probe" : "")
+                }
                 data-kept={kept.has(String(card.id)) ? "true" : undefined}
+                data-payment={paymentOptions.has(card.id) || undefined}
                 title={card.name}
                 onClick={() => controls.focusCard(index)}
               >

@@ -70,6 +70,7 @@ export function createRoomData(room: string, read: Read) {
 }
 
 export {
+  isProbePayment,
   reconcileDraft,
   reduceNavigation,
   reducePrefix,

@@ -45,6 +45,11 @@ export interface DraftPrefix {
   labels: string[];
   sites: (string | null)[];
 }
+
+export function isProbePayment(draft?: { command: string; prefix: string[] }) {
+  return draft?.command === "probe" && draft.prefix.length === 2;
+}
+
 type PrefixEvent =
   | { type: "add"; option: ChoiceOption; label?: string }
   | { type: "remove"; index: number }

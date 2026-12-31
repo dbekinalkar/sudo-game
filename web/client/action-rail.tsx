@@ -8,6 +8,7 @@ import {
   useMatchUI,
 } from "./components";
 import { TurnProgress } from "./match-header";
+import { isProbePayment } from "./match-state";
 import type { MatchHeaderProps } from "./match-header";
 import type { ChoiceOption, LegalChoices } from "./protocol";
 import type { Card } from "./view";
@@ -364,6 +365,7 @@ function DraftPanel({
   const advancement =
     advance && controls.description("end", localCompile, true);
   const answer = draft.choices;
+  const handPayment = isProbePayment(draft);
   const term =
     draft.command === "setup-microsoft"
       ? ["Microsoft HQ", ...Object.values(services)][draft.prefix.length]
@@ -466,6 +468,9 @@ function DraftPanel({
             )}
           </p>
         )}
+        {handPayment && controls.tab !== "Hand" && !draft.loading && (
+          <Button onClick={controls.selectHand}>Choose from hand</Button>
+        )}
         {first?.revision === view.revision && (
           <p className="march-preview">{`First move preview · ${first.from} → ${first.site} · ${first.count}`}</p>
         )}
@@ -482,7 +487,7 @@ function DraftPanel({
             (draft.command === "submit" && card ? " job-choices" : "")
           }
         >
-          {!operatorPrompt && (
+          {!operatorPrompt && !handPayment && (
             <DraftOptions controls={controls} draft={draft} />
           )}
         </div>

@@ -191,10 +191,12 @@ function CompileCost({ cost }: { cost: string }) {
 export function CardTile({
   card,
   action,
+  selectable,
   measureOnly = false,
 }: {
   card: Card;
   action?: ReactNode;
+  selectable?: boolean;
   measureOnly?: boolean;
 }) {
   const { assets } = useMatchUI();
@@ -203,6 +205,7 @@ export function CardTile({
     <article
       className={"card-tile " + assets.suitClass(card.suit)}
       data-card={measureOnly ? undefined : card.id}
+      data-choice-state={!measureOnly && selectable ? "selectable" : undefined}
       data-card-measure={measureOnly || undefined}
       inert={measureOnly || undefined}
       aria-hidden={measureOnly || undefined}

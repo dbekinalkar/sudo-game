@@ -1782,6 +1782,10 @@ body:has(.match-app) .masthead {
     background-color: var(--suit);
     color: var(--match-action-ink);
   }
+  .hand-neighbor[data-payment] .hand-corner {
+    background-color: var(--target-color);
+    color: var(--match-action-ink);
+  }
   .phone-actions-link {
     margin-block-end: 0.4rem;
   }

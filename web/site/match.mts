@@ -1,5 +1,5 @@
 import { landscapes } from "./positions.mjs";
-import { reconcileDraft, reduceNavigation, reducePrefix, savedSetupDraftSchema } from "./react/room-data.mjs";
+import { isProbePayment, reconcileDraft, reduceNavigation, reducePrefix, savedSetupDraftSchema } from "./react/room-data.mjs";
 import { mountActionRail, mountMatchHeader, mountMatchPane } from "./react/match-pane.mjs";
 import { matchAssets } from "./match-assets.mjs";
 import {
@@ -285,7 +285,17 @@ export function createMatchScreen(
       for (const option of reply.options)
         if (option.site) activeDraft.offeredSites.add(option.site);
       if (awsExtras || reply.options.some(mapOption)) navigate({ type: "tab", tab: "Board" });
+      else if (isProbePayment(activeDraft)) {
+        if (navigation.tab !== "Hand") {
+          handIndex = Math.max(0, view.hand.findIndex((card) =>
+            reply.options.some((option) => option.card === card.id),
+          ));
+        }
+        navigate({ type: "tab", tab: "Hand", closeMenu: true });
+      }
       else if (phone.matches && activeDraft.command !== "keep") navigate({ type: "tab", tab: "Actions" });
+      else if (activeDraft.command === "probe" && navigation.tab === "Hand")
+        navigate({ type: "tab", tab: "Board" });
       const march = activeDraft.command === "march" && prefix.length >= 3;
       if (!march) activeDraft.firstMove = undefined;
       if (
@@ -315,6 +325,8 @@ export function createMatchScreen(
         render();
         if (draft.choices?.options.some(mapOption)) {
           focus(".board-surface [data-next-option]");
+        } else if (isProbePayment(draft)) {
+          focus(".tab-scroll [data-next-option]:not(:disabled)");
         } else {
           focus(
             "[data-next-option]:not(:disabled), [data-submit-choice]:not(:disabled), #cancel-draft",
@@ -575,6 +587,8 @@ export function createMatchScreen(
           const { command, fixedOption } = draft;
           draft = undefined;
           ++epoch;
+          if (command === "probe" && navigation.tab === "Hand")
+            navigate({ type: "tab", tab: phone.matches ? "Actions" : "Board" });
           render();
           focus(fixedOption
             ? `[data-open-option="${fixedOption}"]`
@@ -688,9 +702,14 @@ export function createMatchScreen(
           index: handIndex,
           keeping,
           kept: startingCards,
-          canCompile: actions.includes("compile"),
+          canCompile: draft?.command !== "probe" && actions.includes("compile"),
           loadingActions,
           sending,
+          payment: isProbePayment(draft) ? {
+            options: draft?.choices?.options ?? [],
+            pending: Boolean(draft?.loading || sending),
+            choose: chooseOption,
+          } : undefined,
           focusCard: focusHand,
           toggleKeep(id) {
             if (!startingCards.delete(id) && startingCards.size < 3) startingCards.add(id);

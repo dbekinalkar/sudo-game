@@ -13,12 +13,17 @@ interface StoryProps {
 }
 
 function SeededPane({ view, assets, pane = "market", width }: StoryProps) {
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   return (
     <div
       className="match-app"
       style={{ ...(width ? { width } : {}), minHeight: 540 }}
     >
-      <div className="match-shell reduce-map-motion">
+      <div
+        className={
+          reducedMotion ? "match-shell reduce-map-motion" : "match-shell"
+        }
+      >
         <MatchUI value={{ assets, players: view.players }}>
           {pane === "market" && <ModuleMarket view={view} />}
           {pane === "players" && (

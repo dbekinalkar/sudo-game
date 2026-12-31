@@ -9,6 +9,7 @@ import type { MatchAssets } from "../components";
 import { Players, TurnSheet } from "../factions";
 import { ModuleMarket } from "../module-market";
 import { Hand, TurnLog } from "../match-views";
+import { isProbePayment } from "../match-state";
 import type { ActionMenu, LegalChoices, MatchProjection } from "../protocol";
 
 type Pane =
@@ -73,11 +74,26 @@ function GameState({
   const choices = prefix.length
     ? draft?.next[JSON.stringify(prefix)]
     : draft?.choices;
+  const handPayment = Boolean(
+    draft && isProbePayment({ command: draft.command, prefix }),
+  );
   const choose = (value: string) => {
     const next = [...prefix, value];
-    if (draft?.next[JSON.stringify(next)]) setPrefix(next);
+    const answer = draft?.next[JSON.stringify(next)];
+    if (!draft || !answer) return;
+    if (isProbePayment({ command: draft.command, prefix: next }))
+      setHandIndex(
+        Math.max(
+          0,
+          view.hand.findIndex((card) =>
+            answer.options.some((option) => option.card === card.id),
+          ),
+        ),
+      );
+    setPrefix(next);
   };
   const nop = () => {};
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   return (
     <div
@@ -87,7 +103,9 @@ function GameState({
     >
       <div
         className={
-          "match-shell reduce-map-motion" + (combined ? " board-workspace" : "")
+          "match-shell" +
+          (reducedMotion ? " reduce-map-motion" : "") +
+          (combined ? " board-workspace" : "")
         }
       >
         <MatchUI value={{ assets, players: view.players }}>
@@ -102,7 +120,7 @@ function GameState({
             />
           )}
           {pane === "log" && <TurnLog transcript={view.log} />}
-          {pane === "hand" && (
+          {(pane === "hand" || handPayment) && (
             <Hand
               controls={{
                 cards: view.hand,
@@ -113,6 +131,9 @@ function GameState({
                 canCompile: menu.actions.includes("compile"),
                 loadingActions: false,
                 sending: false,
+                payment: handPayment
+                  ? { options: choices?.options ?? [], pending: false, choose }
+                  : undefined,
                 focusCard(index) {
                   setHandIndex(
                     Math.max(0, Math.min(view.hand.length - 1, index)),
@@ -132,7 +153,7 @@ function GameState({
               }}
             />
           )}
-          {(pane === "board" || combined) && (
+          {(pane === "board" || (combined && !handPayment)) && (
             <section
               className="board-surface"
               aria-label={"Board · " + view.map}
@@ -188,8 +209,8 @@ function GameState({
                     choices,
                   },
                   abendPoints: abend?.pointsLost,
-                  board: combined,
-                  tab: "Actions",
+                  board: combined && !handPayment,
+                  tab: handPayment ? "Hand" : "Actions",
                   actionKey: draft?.command ?? "",
                   sending: false,
                   loadingActions: false,

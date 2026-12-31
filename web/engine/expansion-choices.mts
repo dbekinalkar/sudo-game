@@ -4,7 +4,13 @@ const array = (count: number, from = 1) =>
   Array.from({ length: Math.max(0, count) }, (_, i) => String(i + from));
 const suits = ["Compute", "Storage", "Network"];
 const prices = ["1", "2", "3", "4"];
-const payloads = ["ddos", "lockout", "blackmail", "phishing"];
+const payloadNames: Record<string, string> = {
+  ddos: "DDoS",
+  lockout: "Lockout",
+  blackmail: "Blackmail",
+  phishing: "Phishing",
+};
+const payloads = Object.keys(payloadNames);
 const operations = [
   "dash",
   "assault",
@@ -737,6 +743,7 @@ const title = (name: string) =>
   name[0]?.toUpperCase() + name.slice(1).replaceAll("-", " ");
 
 export function expansionLabel(view: ChoiceView, command: string, field: string, value: string) {
+  if (field === "Payload" || field === "Payload type") return payloadNames[value];
   if (field === "Managed service" || field === "Copy managed service")
     return view.aws?.catalog.find(({ id }) => id === Number(value))?.name;
   if (field === "Objective") return objectives[Number(value) - 1];

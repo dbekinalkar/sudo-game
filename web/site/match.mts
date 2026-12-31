@@ -1,5 +1,5 @@
 import { landscapes } from "./positions.mjs";
-import { reconcileDraft, reduceNavigation, reducePrefix } from "./react/room-data.mjs";
+import { reconcileDraft, reduceNavigation, reducePrefix, savedSetupDraftSchema } from "./react/room-data.mjs";
 import { mountActionRail, mountMatchHeader, mountMatchPane } from "./react/match-pane.mjs";
 import { matchAssets } from "./match-assets.mjs";
 import {
@@ -30,6 +30,29 @@ import { decorateMatchText, drawBoard, regionPosition } from "./board.mjs";
 import { factionTone } from "./assets/icons.mjs";
 import { cues } from "./assets/sound.mjs";
 
+import type { MatchSection, DraftPrefix } from "../client/match-state.js";
+import type { MatchProjection, ActionMenu, ChoiceOption, ChoiceQuery, LegalChoices } from "../client/protocol.js";
+import type { ActionControls } from "../client/action-rail.js";
+import type { FeedbackControls } from "../client/match-header.js";
+import type { BoardControls } from "../client/board.js";
+import type { MatchResult } from "./results.mjs";
+import type { createAccountControls } from "./account.mjs";
+
+interface Draft extends DraftPrefix {
+  command: string;
+  offeredSites: Set<string>;
+  fixedOption?: string;
+  choices?: LegalChoices;
+  loading?: boolean;
+  awsExtras?: ChoiceOption[];
+  firstMove?: { revision: number; from: string; site: string; count: number; inMotion: boolean };
+}
+
+interface MatchChoices {
+  query: (selection: ChoiceQuery & { command: string }) => Promise<LegalChoices>;
+  menu: (revision: number) => Promise<ActionMenu>;
+}
+
 const simple = new Set([
   "end",
   "pass",
@@ -42,12 +65,12 @@ const simple = new Set([
 ]);
 const diagnostics = new URLSearchParams(location.search).get("debug") === "1";
 
-const microsoftServices = {
+const microsoftServices: Record<string, string> = {
   license: "License Generator",
   server: "Build Server",
   update: "Deployment Server",
 };
-function nameLogActors(text, view, started = false) {
+function nameLogActors(text: string, view: MatchProjection, started = false) {
   return text
     .split("\n")
     .map((line) => {
@@ -63,11 +86,11 @@ function nameLogActors(text, view, started = false) {
     .join("\n");
 }
 
-function resultText(result, view) {
-  return nameLogActors(result.text, view, result.frame > view.firstTurnFrame);
+function resultText(result: MatchResult, view: MatchProjection) {
+  return nameLogActors(result.text, view, result.frame > (view.firstTurnFrame ?? Infinity));
 }
 
-function playerName(view, seat) {
+function playerName(view: MatchProjection, seat: number) {
   const player = view.players[seat - 1];
   return player?.faction && player.faction !== "Unassigned"
     ? wormName(player)
@@ -75,10 +98,10 @@ function playerName(view, seat) {
 }
 
 export function createMatchScreen(
-  root,
-  submit,
-  requestChoices,
-  { matchMenu, matchNotice },
+  root: HTMLElement,
+  submit: (command: string, args: string[], revision: number) => Promise<boolean>,
+  requestChoices: MatchChoices,
+  { matchMenu, matchNotice }: ReturnType<typeof createAccountControls>,
   surface = root,
 ) {
   surface.classList.add("match-app");
@@ -95,22 +118,29 @@ export function createMatchScreen(
   main.append(header, matchPanel);
   root.replaceChildren(live, main, effects);
   const matchHeader = mountMatchHeader(header, matchAssets);
-  let view, rival, sheetSeat, draft, notice;
-  let navigation = { tab: "Board", selected: null, phoneMenu: false };
-  const navigate = (event) => { navigation = reduceNavigation(navigation, event); };
+  let view: MatchProjection;
+  let rival: number | undefined;
+  let sheetSeat: number | undefined;
+  let draft: Draft | undefined;
+  let notice: string | undefined;
+  let navigation: Parameters<typeof reduceNavigation>[0] = { tab: "Board", selected: null, phoneMenu: false };
+  const navigate = (event: Parameters<typeof reduceNavigation>[1]) => { navigation = reduceNavigation(navigation, event); };
   let actionsLoaded = false;
-  let matchPane, paneElement, actionRail, dock;
+  let matchPane: ReturnType<typeof mountMatchPane> | undefined;
+  let paneElement: HTMLElement | undefined;
+  let actionRail: ReturnType<typeof mountActionRail> | undefined;
+  let dock: HTMLElement | undefined;
   const setupDraftKey = () =>
     "sudo:placement:" + location.pathname + ":" + view.seat;
-  const setupCommand = (command) =>
+  const setupCommand = (command?: string) =>
     command === "draft" ||
     command === "keep" ||
     command === "place-landmark" ||
     command?.startsWith("setup-");
-  let result,
-    scoreChanges = [],
+  let result: MatchResult | undefined,
+    scoreChanges: string[] = [],
     animateNext = false,
-    changedPhase;
+    changedPhase: string | null | undefined;
   const feedback = feedbackSettings();
   const mixer = soundMixer();
   const phone = matchMedia("(max-width: 760px)");
@@ -125,7 +155,7 @@ export function createMatchScreen(
     if (feedback.values.audio) void mixer.enable().catch(() => {});
   };
   for (const event of ["pointerdown", "keydown"]) root.addEventListener(event, soundGesture);
-  const feedbackControls = {
+  const feedbackControls: FeedbackControls = {
     notification: matchNotice,
     ...feedback.values,
     samples: Object.entries(cues),
@@ -149,33 +179,33 @@ export function createMatchScreen(
       feedback.update({ volume });
     },
     setMotion(motion) {
-      feedback.update({ motion });
+      feedback.update({ motion: motion === "full" || motion === "reduced" ? motion : "system" });
       main.classList.toggle("reduce-map-motion", feedback.reduced());
     },
     async sample(id) {
-      if (feedback.values.audio && (await mixer.enable()))
-        mixer.play(id, feedback.values.volume);
+      if (Object.hasOwn(cues, id) && feedback.values.audio && (await mixer.enable()))
+        mixer.play(id as keyof typeof cues, feedback.values.volume);
     },
   };
   let mode = matchMedia("(max-width: 760px)").matches ? "list" : "graph",
-    actions = [],
-    spaceXOperations = [];
+    actions: string[] = [],
+    spaceXOperations: NonNullable<ActionMenu["spaceXOperations"]> = [];
   let loadingActions = true;
-  const startingCards = new Set();
-  const choosingStartingCards = (state) =>
+  const startingCards = new Set<string>();
+  const choosingStartingCards = (state?: MatchProjection) =>
     Boolean(state?.keepReady && !state.keepReady[state.seat - 1]);
   let sending = false,
     epoch = 0,
     promptKey = "";
-  const focus = (selector) =>
-    main.querySelector(selector)?.focus({ preventScroll: true });
-  const mapOption = (option) => Boolean(option.site || option.anchor);
-  const awsSplit = ({ neighbors, minimum }) =>
-    `2 at ${draft.prefix[0]} · ${neighbors.map((site) =>
-      `${minimum + Number(draft.prefix.slice(1).includes(site))} at ${site}`,
+  const focus = (selector: string) =>
+    main.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+  const mapOption = (option: ChoiceOption) => Boolean(option.site || option.anchor);
+  const awsSplit = ({ neighbors, minimum }: ReturnType<typeof awsSetupDistribution>, prefix: string[]) =>
+    `2 at ${prefix[0]} · ${neighbors.map((site) =>
+      `${minimum + Number(prefix.slice(1).includes(site))} at ${site}`,
     ).join(" · ")}`;
 
-  function selectTab(name) {
+  function selectTab(name: MatchSection) {
     navigate({ type: "tab", tab: name, closeMenu: true });
     render();
     focus(phone.matches ? "#phone-menu" : `[data-tab="${name}"]`);
@@ -187,9 +217,10 @@ export function createMatchScreen(
     render();
   }
 
-  function selectNode(id) {
+  function selectNode(id: string) {
     navigate({ type: "select", site: id });
-    if (draft?.awsExtras?.some((option) => option.value === id)) {
+    const extra = draft?.awsExtras?.find((option) => option.value === id);
+    if (draft?.awsExtras && extra) {
       if (draft.loading || sending) return;
       navigate({ type: "select", site: null });
       const index = draft.prefix.indexOf(id, 1);
@@ -197,23 +228,24 @@ export function createMatchScreen(
       if (index >= 1) {
         Object.assign(draft, reducePrefix(draft, { type: "remove", index }));
       } else if (draft.prefix.length <= extras) {
-        const option = draft.awsExtras.find((entry) => entry.value === id);
-        Object.assign(draft, reducePrefix(draft, { type: "add", option: { ...option, site: id } }));
+        Object.assign(draft, reducePrefix(draft, { type: "add", option: { ...extra, site: id } }));
       }
-      const complete = draft.prefix.length === extras + 1;
+      const { prefix, choices } = draft;
+      if (!choices) return;
+      const complete = prefix.length === extras + 1;
       draft.choices = {
-        ...draft.choices,
+        ...choices,
         complete,
         options: complete
           ? []
-          : draft.awsExtras.filter(({ value }) => !draft.prefix.includes(value)),
+          : draft.awsExtras.filter(({ value }) => !prefix.includes(value)),
       };
       render();
       focus(`[data-node="${id}"]`);
       return;
     }
     const option = draft?.choices?.options.find((option) => option.site === id);
-    if (option && !draft.loading) chooseOption(option.value);
+    if (option && !draft?.loading) chooseOption(option.value);
     else {
       render();
       focus(`[data-node="${id}"]`);
@@ -229,8 +261,8 @@ export function createMatchScreen(
 
     render();
     try {
-      const query = (prefix) =>
-        requestChoices({ revision, command: activeDraft.command, prefix });
+      const query = (prefix: string[]) =>
+        requestChoices.query({ revision, command: activeDraft.command, prefix });
       const current = () => id === epoch && view.revision === revision && draft === activeDraft;
       const checked = await reconcileDraft(activeDraft.prefix, query, current);
       if (!checked) return;
@@ -240,10 +272,10 @@ export function createMatchScreen(
       // Keep the homeland's legal options available when a completed split is edited.
       const awsExtras = awsMultiselect
         ? (prefix.length === 1 ? reply : await query(prefix.slice(0, 1))).options
-        : null;
+        : undefined;
       if (!current()) return;
       if (activeDraft.fixedOption && prefix[0] !== activeDraft.fixedOption) {
-        draft = null;
+        draft = undefined;
         render();
         return;
       }
@@ -255,7 +287,7 @@ export function createMatchScreen(
       if (awsExtras || reply.options.some(mapOption)) navigate({ type: "tab", tab: "Board" });
       else if (phone.matches && activeDraft.command !== "keep") navigate({ type: "tab", tab: "Actions" });
       const march = activeDraft.command === "march" && prefix.length >= 3;
-      if (!march) activeDraft.firstMove = null;
+      if (!march) activeDraft.firstMove = undefined;
       if (
         march &&
         (!activeDraft.firstMove || activeDraft.firstMove.revision !== revision)
@@ -275,8 +307,8 @@ export function createMatchScreen(
       }
     } catch (error) {
       if (id !== epoch) return;
-      activeDraft.choices = null;
-      notice = error.message;
+      activeDraft.choices = undefined;
+      notice = error instanceof Error ? error.message : String(error);
     } finally {
       if (id === epoch && draft === activeDraft) {
         activeDraft.loading = false;
@@ -292,7 +324,7 @@ export function createMatchScreen(
     }
   }
 
-  async function open(command, prefix = [], fixedOption = null) {
+  async function open(command: string, prefix: string[] = [], fixedOption?: string) {
     draft = {
       command,
       prefix,
@@ -305,7 +337,6 @@ export function createMatchScreen(
       ),
       sites: prefix.map(() => null),
       offeredSites: new Set(),
-      choices: null,
     };
     notice = "";
     await queryDraft();
@@ -313,7 +344,7 @@ export function createMatchScreen(
 
   function saveSetupDraft() {
     try {
-      if (setupCommand(draft?.command))
+      if (draft && setupCommand(draft.command))
         sessionStorage.setItem(
           setupDraftKey(),
           JSON.stringify({
@@ -332,28 +363,25 @@ export function createMatchScreen(
 
   function restoreSetupDraft() {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(setupDraftKey()));
+      const stored: unknown = JSON.parse(sessionStorage.getItem(setupDraftKey()) ?? "null");
+      const parsed = savedSetupDraftSchema.safeParse(stored);
+      if (!parsed.success) return;
+      const saved = parsed.data;
       if (
-        saved?.revision === view.revision &&
+        saved.revision === view.revision &&
         setupCommand(saved.command) &&
         actionNames(view).includes(saved.command)
       )
-        draft = { ...saved, choices: null, offeredSites: new Set() };
+        draft = { command: saved.command, prefix: saved.prefix, labels: saved.labels, sites: saved.sites, offeredSites: new Set() };
     } catch {
       // An old or unavailable draft can be restarted from its legal action.
     }
   }
 
-  function chooseOption(value) {
-    if (
-      sending ||
-      draft?.loading ||
-      !draft?.choices?.options.some((option) => option.value === value)
-    )
-      return;
-    const option = draft.choices.options.find(
-      (choice) => choice.value === value,
-    );
+  function chooseOption(value: string) {
+    if (sending || !draft || draft.loading) return;
+    const option = draft.choices?.options.find((choice) => choice.value === value);
+    if (!option) return;
     if (option.abend) {
       void play(draft.command, [value]);
       return;
@@ -363,7 +391,7 @@ export function createMatchScreen(
     void queryDraft();
   }
 
-  async function play(command, args = []) {
+  async function play(command: string, args: string[] = []) {
     if (sending) return;
     sending = true;
     const current = draft;
@@ -372,7 +400,7 @@ export function createMatchScreen(
     try {
       const accepted = await submit(command, args, revision);
       if (accepted && draft === current) {
-        draft = null;
+        draft = undefined;
         ++epoch;
       }
     } finally {
@@ -426,8 +454,8 @@ export function createMatchScreen(
     if (!view || disposed) return;
     const { tab, selected, phoneMenu } = navigation;
     saveSetupDraft();
-    const activeControl = document.activeElement;
-    const actionScroll = main.querySelector(".action-scroll");
+    const activeControl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const actionScroll = main.querySelector<HTMLElement>(".action-scroll");
     const tabScroll = main.querySelector(".tab-scroll");
     const tabTop = phone.matches
       ? workspace?.dataset.section === tab ? workspace.scrollTop : 0
@@ -455,7 +483,7 @@ export function createMatchScreen(
               : [],
         )[0];
     const keeping = choosingStartingCards(view);
-    const focusHand = (index) => {
+    const focusHand = (index: number) => {
       handIndex = Math.max(0, Math.min(view.hand.length - 1, index));
       render();
       focus("#phone-hand");
@@ -463,8 +491,8 @@ export function createMatchScreen(
     if (workspace.dataset.section !== tab) {
       matchPane?.unmount();
       paneElement?.remove();
-      matchPane = null;
-      paneElement = null;
+      matchPane = undefined;
+      paneElement = undefined;
       workspace.dataset.section = tab;
       matchPanel.setAttribute("aria-labelledby", `match-tab-${tab}`);
     }
@@ -483,7 +511,7 @@ export function createMatchScreen(
       workspace.prepend(paneElement);
       matchPane = mountMatchPane(paneElement, matchAssets);
     }
-    main.dataset.revision = view.revision;
+    main.dataset.revision = String(view.revision);
     main.dataset.step = view.step ?? "setup";
     matchHeader.render({
       view,
@@ -508,7 +536,7 @@ export function createMatchScreen(
       }
       const abend = view.step === "operator" && result?.changes.find((change) => change.kind === "abend");
       const placement = draft?.command === "setup-aws" && view.draftPlacement && draft.prefix.length
-        ? awsSetupDistribution(view, draft.prefix[0]) : null;
+        ? { ...awsSetupDistribution(view, draft.prefix[0]), prefix: draft.prefix } : null;
       actionRail.render({
         view,
         draft,
@@ -522,16 +550,16 @@ export function createMatchScreen(
         actionsLoaded,
         canCompile: actions.includes("compile"),
         canPass: actions.includes("end"),
-        actions: visibleActions().flatMap((command) =>
+        actions: visibleActions().flatMap<ActionControls["actions"][number]>((command) =>
           command === "spacex"
             ? spaceXOperations.map(({ value, legal }) => ({ command, option: value, legal }))
             : [{ command, legal: actions.includes(command) }]),
         keeping,
         diagnostics,
-        aws: placement ? { left: placement.extras - draft.prefix.length + 1, split: awsSplit(placement) } : undefined,
+        aws: placement && draft ? { left: placement.extras - placement.prefix.length + 1, split: awsSplit(placement, placement.prefix) } : undefined,
         label,
         operationName: spaceXOperationLabel,
-        description: (command, localCompile, advance) => actionDescription(command, view, localCompile, advance),
+        description: (command, localCompile, advance) => actionDescription(command, view, localCompile, advance) ?? undefined,
         optionInfo: actionOptionDescription,
         advance: (localCompile) => continueLabel(view, localCompile),
         termInfo: termDescription,
@@ -541,10 +569,11 @@ export function createMatchScreen(
           focus(".board-surface [data-next-option]");
         },
         choose: chooseOption,
-        confirm: () => play(draft.command, draft.prefix),
+        confirm: () => { if (draft) void play(draft.command, draft.prefix); },
         cancel() {
+          if (!draft) return;
           const { command, fixedOption } = draft;
-          draft = null;
+          draft = undefined;
           ++epoch;
           render();
           focus(fixedOption
@@ -552,11 +581,12 @@ export function createMatchScreen(
             : `[data-open-action="${command}"]`);
         },
         back() {
+          if (!draft) return;
           if (draft.awsExtras) draft.offeredSites.clear();
           Object.assign(draft, reducePrefix(draft, {
             type: "trim", size: draft.awsExtras ? 0 : draft.prefix.length - 1,
           }));
-          draft.awsExtras = null;
+          draft.awsExtras = undefined;
           void queryDraft();
         },
         activate({ command, option }, localCompile) {
@@ -569,20 +599,20 @@ export function createMatchScreen(
       });
     } else if (actionRail) {
       actionRail.unmount();
-      dock.remove();
-      actionRail = null;
-      dock = null;
+      dock?.remove();
+      actionRail = undefined;
+      dock = undefined;
     }
     if (matchPane) {
-      const showFaction = (group, seat) => {
+      const showFaction = (group: "players" | "sheet", seat: number) => {
         if (group === "players") rival = seat;
         else sheetSeat = seat;
         render();
         focus(`#faction-${group}-${seat}`);
       };
-      const boardControls = () => {
+      const boardControls = (): BoardControls => {
         const move = draft?.firstMove;
-        const preview = move?.revision === view.revision && !move.inMotion && draft.prefix.length >= 3;
+        const preview = move?.revision === view.revision && !move.inMotion && (draft?.prefix.length ?? 0) >= 3;
         const mapView = preview ? {
           ...view,
           nodes: view.nodes.map((node) => {
@@ -607,7 +637,7 @@ export function createMatchScreen(
           choose: chooseOption,
           choiceLabel: draft?.choices?.label,
           pending: Boolean(draft?.loading || sending),
-          selectedSites: draft ? new Set(draft.sites) : null,
+          selectedSites: draft ? new Set(draft.sites.filter((site) => site !== null)) : null,
           offeredSites: draft?.offeredSites,
           toggleList() {
             mode = mode === "graph" ? "list" : "graph";
@@ -617,19 +647,19 @@ export function createMatchScreen(
           openCard(index, id) {
             handIndex = index;
             selectTab("Hand");
-            const tile = main.querySelector(`[data-card="${id}"]`);
+            const tile = main.querySelector<HTMLElement>(`[data-card="${id}"]`);
             tile?.focus({ preventScroll: true });
             tile?.scrollIntoView({ block: "nearest" });
           },
           phone: phone.matches,
           actionLabel: draft ? (draft.fixedOption ? spaceXOperationLabel(draft.fixedOption) : label(draft.command)) + " · Actions" : "Actions",
           openActions: () => selectTab("Actions"),
-          aws: placement ? {
+          aws: placement && draft ? {
             extras: placement.extras,
             count: draft.prefix.length - 1,
-            split: awsSplit(placement),
+            split: awsSplit(placement, draft.prefix),
             disabled: sending || draft.loading || !draft.choices?.complete,
-            confirm: () => play(draft.command, draft.prefix),
+            confirm: () => { if (draft) void play(draft.command, draft.prefix); },
           } : undefined,
         };
       };
@@ -638,7 +668,7 @@ export function createMatchScreen(
         controls: boardControls(),
       } : tab === "Players" ? {
         name: tab,
-        seat: rival,
+        seat: rival ?? view.seat,
         choose: (seat) => showFaction("players", seat),
       } : tab === "Faction" ? {
         name: tab,
@@ -681,7 +711,7 @@ export function createMatchScreen(
     // Match renders replace controls. Keep every ring on the same timeline,
     // including an unchanged control that was just recreated or revealed.
     for (const animation of main.getAnimations({ subtree: true }))
-      if (animation.animationName === "action-ripple") animation.startTime = 0;
+      if (animation instanceof CSSAnimation && animation.animationName === "action-ripple") animation.startTime = 0;
     for (const player of view.players) {
       const faction = factionTone(player.faction);
       main.style.setProperty(
@@ -697,18 +727,18 @@ export function createMatchScreen(
           summary.getAttribute("aria-label") ?? summary.textContent,
         )
       )
-        summary.parentElement.open = true;
+        if (summary.parentElement instanceof HTMLDetailsElement) summary.parentElement.open = true;
     }
     const nextTab = main.querySelector(".tab-scroll");
-    if (phone.matches) main.querySelector(".board-workspace").scrollTop = tabTop;
+    if (phone.matches) workspace.scrollTop = tabTop;
     else if (nextTab) nextTab.scrollTop = tabTop;
     const nextHand = main.querySelector(".hand-peek-cards");
     if (nextHand) nextHand.scrollLeft = handOffset;
-    const nextScroll = main.querySelector(".action-scroll");
+    const nextScroll = main.querySelector<HTMLElement>(".action-scroll");
     if (nextScroll)
       (nextScroll.querySelector(".decision-content") ?? nextScroll).scrollTop =
         actionTop;
-    if (matchNotice.contains(activeControl))
+    if (activeControl && matchNotice.contains(activeControl))
       activeControl.focus({ preventScroll: true });
     else if (restore && activeControl !== document.activeElement) focus(restore);
     if (tab === "Board" && result) highlightResult(main, result);
@@ -719,9 +749,9 @@ export function createMatchScreen(
     animateNext = false;
   }
 
-  async function loadActions(revision) {
+  async function loadActions(revision: number) {
     try {
-      const response = await requestChoices({ revision });
+      const response = await requestChoices.menu(revision);
       if (view.revision !== revision) return;
       actions = response.actions;
       spaceXOperations = response.spaceXOperations ?? [];
@@ -730,7 +760,7 @@ export function createMatchScreen(
       render();
     } catch (error) {
       if (view.revision === revision) {
-        notice = error.message;
+        notice = error instanceof Error ? error.message : String(error);
         render();
       }
     }
@@ -748,7 +778,7 @@ export function createMatchScreen(
       actionRail?.unmount();
       matchHeader.unmount();
     },
-    update(next, liveUpdate = true) {
+    update(next: MatchProjection, liveUpdate = true) {
       if (next.revision === view?.revision) return;
       const previous = view;
       const latest = next.results?.at(-1);
@@ -757,7 +787,7 @@ export function createMatchScreen(
         result = latest;
         animateNext = Boolean(previous && liveUpdate);
         changedPhase = previous?.phase !== next.phase ? next.phase : null;
-        scoreChanges = animateNext
+        scoreChanges = previous && animateNext
           ? next.players.flatMap((player, i) => {
               const delta = player.score - previous.players[i].score;
               return delta
@@ -783,7 +813,7 @@ export function createMatchScreen(
       if (next.response && key !== promptKey) navigate({ type: "select", site: next.response.node ?? null });
       view = next;
       if (choosingStartingCards(next) && !choosingStartingCards(previous)) {
-        draft = null;
+        draft = undefined;
         navigate({ type: "tab", tab: "Hand" });
       } else if (!choosingStartingCards(next)) {
         startingCards.clear();

@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/query-core";
 import { lobbySchema, matchSchema } from "./protocol";
 import type { Lobby, MatchProjection } from "./protocol";
-export { checkRequest, checkResponse, errorSchema } from "./protocol";
+export { checkRequest, checkResponse, errorSchema, savedSetupDraftSchema } from "./protocol";
 export { createRoomEvents } from "./room-events";
 
 type Read = (path: string) => Promise<{ data: unknown }>;

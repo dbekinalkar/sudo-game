@@ -92,6 +92,28 @@ export const playerSchema = z.looseObject({
   effects: z.array(cardSchema),
 });
 
+const matchResult = z.looseObject({
+  frame: unsigned,
+  text: z.string(),
+  changes: z.array(z.looseObject({
+    kind: z.string(),
+    from: z.string().optional(),
+    site: z.string().optional(),
+    payment: z.array(z.string()).optional(),
+    label: z.string().optional(),
+    dice: z.array(unsigned).optional(),
+    count: z.int().optional(),
+    pointsLost: unsigned.optional(),
+  })),
+});
+
+const draftCard = z.looseObject({
+  faction: z.string(),
+  profile: z.string().optional(),
+  cells: z.array(z.string()).optional(),
+  locked: z.boolean().optional(),
+});
+
 export const matchSchema = z.looseObject({
   revision,
   seat,
@@ -100,7 +122,39 @@ export const matchSchema = z.looseObject({
   step: z.string().optional(),
   hand: z.array(cardSchema),
   players: z.array(playerSchema).min(2).max(4),
-  nodes: z.array(z.looseObject({ id: z.string() })),
+  turn: unsigned,
+  round: unsigned,
+  winner: seat.optional(),
+  firstTurnFrame: unsigned.optional(),
+  results: z.array(matchResult).optional(),
+  keepReady: z.array(z.boolean()).optional(),
+  draftPlacement: draftCard.optional(),
+  actionsSpent: unsigned.optional(),
+  actionLimit: unsigned.optional(),
+  map: z.string(),
+  nodes: z.array(z.looseObject({
+    id: z.string(),
+    suit: z.string(),
+    ruler: unsigned,
+    headquarters: z.boolean(),
+    processes: z.array(unsigned),
+    slots: z.array(z.looseObject({
+      name: z.string(),
+      owner: seat.optional(),
+      activated: z.boolean().optional(),
+    }).nullable()),
+    landmarks: z.array(z.string()),
+    tokens: z.array(z.looseObject({ name: z.string(), faction: z.string() })),
+    licenses: unsigned,
+    adopted: z.boolean(),
+    bricked: z.boolean(),
+  })),
+  links: z.array(z.looseObject({
+    from: z.string(),
+    to: z.string(),
+    kind: z.enum(["open", "closed", "backbone", "bridge", "barrier"]),
+  })),
+  regions: z.array(z.looseObject({ id: z.string(), adjacent: z.array(z.string()) })),
   commands: z.string(),
   log: z.string(),
   response: z
@@ -146,6 +200,14 @@ export const actionSchema = z.looseObject({
   args: z.array(argument).max(32),
 });
 
+export const savedSetupDraftSchema = z.object({
+  revision,
+  command,
+  prefix: z.array(argument),
+  labels: z.array(z.string()),
+  sites: z.array(z.string().nullable()),
+});
+
 const choiceQuerySchema = z.looseObject({
   revision,
   command: command.optional(),
@@ -158,8 +220,10 @@ const receipt = z.looseObject({ revision });
 const roomPath = /^\/api\/v1\/rooms\/[a-f0-9]{32}\/(\w+)$/;
 
 export type Account = z.infer<typeof accountSchema>;
+export type Rooms = z.infer<typeof roomsSchema>;
 export type Lobby = z.infer<typeof lobbySchema>;
 export type MatchProjection = z.infer<typeof matchSchema>;
+export type ActionMenu = z.infer<typeof actionMenuSchema>;
 export type LegalChoices = z.infer<typeof choicesSchema>;
 export type ChoiceOption = z.infer<typeof choiceOptionSchema>;
 export type Action = z.infer<typeof actionSchema>;

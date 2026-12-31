@@ -150,7 +150,7 @@ export const rules: Record<string, string> = {
     "Once in Run, if you rule this clearing, spend a card to place one process in an adjacent clearing matching that card.",
 };
 
-export const factionNotes = {
+export const factionNotes: Record<string, [string, string]> = {
   Microsoft: [
     "Build an infrastructure network.",
     "Collect licenses in Init, spend them on connected services in Run, then draw in Sync.",
@@ -309,9 +309,9 @@ const optionHelp: Record<string, string> = {
     "Choose the active Cell and, when prompted, its off-grid region.",
 };
 
-export function actionOptionDescription(command: string, value: string) {
+export function actionOptionDescription(command: string, value?: string) {
   return command === "spacex"
-    ? spaceX[value]
+    ? spaceX[value ?? ""]
     : optionHelp[command + "/" + value];
 }
 
@@ -523,7 +523,7 @@ export const turnPlans: Record<string, TurnPlan> = {
   ],
 };
 
-export const operators = {
+export const operators: Record<string, [string, string]> = {
   compiler: ["Recruit · Move", "Ignore Legacy Overhead when compiling."],
   provisioning: ["Recruit · Battle", "Recruit two processes instead of one."],
   strike: ["Move · Battle", "Deal one extra hit when attacking."],

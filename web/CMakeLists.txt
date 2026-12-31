@@ -30,7 +30,7 @@ execute_process(COMMAND "${NPM_EXECUTABLE}" exec --no -- tsx engine/worm-profile
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
   OUTPUT_VARIABLE worm_profile_text COMMAND_ERROR_IS_FATAL ANY)
 file(CONFIGURE OUTPUT "${site_dir}/worm-profiles.mjs" CONTENT "export const profileAbilities = @worm_profile_text@;\n" @ONLY)
-foreach(asset IN ITEMS index.html preview.html game.mjs match.mjs game.css
+foreach(asset IN ITEMS index.html preview.html game.css
     site.css assets/colors.css assets/campus-in-play.webp)
   configure_file("site/${asset}" "${site_dir}/${asset}" COPYONLY)
 endforeach()

@@ -2,26 +2,36 @@ import { element as h } from "./ui.mjs";
 import { createAccountControls } from "./account.mjs";
 import { createRoomData, createRoomEvents, reduceSubmission } from "./react/room-data.mjs";
 import { mountLobby, mountSite, mountStagingGate } from "./react/site-routes.mjs";
-import { activityClientId, requestApi } from "./api.mjs";
+import { activityClientId, apiFailure, requestApi } from "./api.mjs";
 import { activityHref, canInviteToActivity, hasLaunch, openDiscordInvite, openSharedRoom } from "./activity.mjs";
 import { factions, hasAttPack, isMilitant, rosterError, setupModes, wormPacks } from "./setup.mjs";
 
-const root = document.getElementById("app");
-const status = document.getElementById("status");
-const identity = document.getElementById("identity");
-const nav = document.querySelector(".site-nav");
-const wordmark = document.querySelector(".wordmark");
+import type { Account, Action, ActionMenu, ChoiceQuery, LegalChoices, Lobby, Rooms } from "../client/protocol.js";
+import type { RoomChange } from "../client/room-events.js";
+import type { createMatchScreen as createMatch } from "./match.mjs";
+
+function required<T extends HTMLElement>(selector: string): T {
+  const element = document.querySelector<T>(selector);
+  if (!element) throw new Error(`Missing page element: ${selector}`);
+  return element;
+}
+
+const root = required("#app");
+const status = required("#status");
+const identity = required("#identity");
+const nav = required(".site-nav");
+const wordmark = required<HTMLAnchorElement>(".wordmark");
 const staging = location.hostname === "sudo-web-staging.dbekinalkar.workers.dev";
 const hasStageSession = document.cookie.split(/;\s*/).includes("sudo_stage=1");
 const message = (text = "") => { status.textContent = text; };
 const account = createAccountControls(message, !staging || hasStageSession);
-let stopSite;
+let stopSite: ReturnType<typeof mountSite> | null;
 
 function showStagingGate(blocked = false) {
   stopSite?.();
   stopSite = null;
   nav.hidden = true;
-  document.querySelector(".site-tools .account-menu").hidden = true;
+  required(".site-tools .account-menu").hidden = true;
   identity.textContent = "";
   root.inert = false;
   root.className = "desk";
@@ -29,34 +39,39 @@ function showStagingGate(blocked = false) {
   mountStagingGate(root, blocked, account);
 }
 
-function openRoom(room, app, session) {
+function openRoom(room: string, app: HTMLElement, session: Account | null) {
   root.className = "";
   account.showHeaderNotifications(false);
   message();
   const base = `/api/v1/rooms/${room}`;
   const roomData = createRoomData(room, request);
   roomData.updateIdentity(session?.discordId ?? null);
-  let lobby, lobbyView, match, revision, scope;
+  let lobby: Lobby | null = null;
+  let lobbyView: ReturnType<typeof mountLobby> | null = null;
+  let match: ReturnType<typeof createMatch> | null = null;
+  let revision = 0;
+  let scope: RoomChange["scope"] | undefined;
   let busy = false;
   let online = false;
   let connectionInterrupted = false;
-  let refreshing;
+  let refreshing: Promise<void> | undefined;
   let readRequested = false;
-  let pendingChange;
+  let pendingChange: RoomChange | undefined;
   let generation = 0;
   let accessEnded = false;
   let retryAt = 0;
-  let pendingSubmission = null;
-  let timer;
+  let pendingSubmission: Action | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
   let disposed = false;
   const events = createRoomEvents(base + "/events", onRoomEvent, onRoomDisconnect, () => retryAt);
 
-  function enterMatch(createMatchScreen) {
+  function enterMatch(createMatchScreen: typeof createMatch) {
     lobbyView?.unmount();
     lobbyView = null;
     account.showHeaderNotifications(false);
     match = createMatchScreen(app, submit, matchChoices, account, root);
+    return match;
   }
 
   function renderLobby() {
@@ -79,21 +94,22 @@ function openRoom(room, app, session) {
     lobbyView.render(lobby);
   }
 
-  async function request(path, body) {
+  async function request<T = unknown>(path: string, body?: unknown) {
     try {
-      return await requestApi(base + path, body);
+      return await requestApi<T>(base + path, body);
     } catch (error) {
-      if (error.status === 429) retryAt = Date.now() + error.retryAfter * 1000;
+      const failure = apiFailure(error);
+      if (failure?.status === 429) retryAt = Date.now() + failure.retryAfter * 1000;
       throw error;
     }
   }
 
-  async function update(operation, body) {
+  async function update(operation: string, body: unknown) {
     if (disposed || busy || !online) return;
     busy = true;
     message("");
     try {
-      const { data } = await request(`/${operation}`, body);
+      const { data } = await request<Lobby>(`/${operation}`, body);
       if (disposed) return;
       // A lobby read that began before the mutation may still be in flight.
       generation++;
@@ -102,14 +118,14 @@ function openRoom(room, app, session) {
       if (!match) renderLobby();
       return true;
     } catch (error) {
-      message(error.message);
+      message(error instanceof Error ? error.message : String(error));
     } finally {
       busy = false;
       drainEvents();
     }
   }
 
-  async function submit(command, args, revision) {
+  async function submit(command: string, args: string[], revision: number) {
     if (disposed || busy || !online) return false;
     busy = true;
     const attempt = reduceSubmission(pendingSubmission, {
@@ -125,12 +141,13 @@ function openRoom(room, app, session) {
       return true;
     } catch (error) {
       if (disposed) return false;
-      if (error.status >= 400 && error.status < 500 && error.status !== 429)
+      const failure = apiFailure(error);
+      if (failure && failure.status >= 400 && failure.status < 500 && failure.status !== 429)
         pendingSubmission = reduceSubmission(pendingSubmission, { type: "settled", id: attempt.id });
       await refresh();
       message(
-        error.status
-          ? error.message
+        failure?.status
+          ? failure.message
           : "Submission interrupted. Check the board before retrying.",
       );
       return false;
@@ -140,11 +157,16 @@ function openRoom(room, app, session) {
     }
   }
 
-  async function matchChoices(selection) {
-    return (await request("/choices", selection)).data;
-  }
+  const matchChoices = {
+    async query(selection: ChoiceQuery & { command: string }) {
+      return (await request<LegalChoices>("/choices", selection)).data;
+    },
+    async menu(revision: number) {
+      return (await request<ActionMenu>("/choices", { revision })).data;
+    },
+  };
 
-  function noteRevision(nextScope, next) {
+  function noteRevision(nextScope: RoomChange["scope"], next: number) {
     scope = nextScope;
     revision = next;
     if (scope === "match")
@@ -166,7 +188,7 @@ function openRoom(room, app, session) {
         if (!match) {
           const { createMatchScreen } = await import("./match.mjs");
           if (!current()) return;
-          enterMatch(createMatchScreen);
+          match = enterMatch(createMatchScreen);
           identity.textContent = `Seat ${data.seat}`;
         }
         match.update(data, online);
@@ -186,7 +208,7 @@ function openRoom(room, app, session) {
           const view = await roomData.view();
           const { createMatchScreen } = await import("./match.mjs");
           if (!current()) return;
-          enterMatch(createMatchScreen);
+          match = enterMatch(createMatchScreen);
 
           noteRevision("match", view.revision);
           match.update(view);
@@ -204,14 +226,15 @@ function openRoom(room, app, session) {
     } catch (error) {
       if (!current()) return;
       online = false;
+      const failure = apiFailure(error);
       if (
         staging &&
-        error.message === "This Discord account is not on the staging allowlist."
+        failure?.message === "This Discord account is not on the staging allowlist."
       ) {
         showStagingGate(true);
-      } else if (staging && error.status === 401) {
+      } else if (staging && failure?.status === 401) {
         showStagingGate();
-      } else if ([403, 404].includes(error.status)) {
+      } else if (failure && [403, 404].includes(failure.status)) {
         accessEnded = true;
         events.follow(null);
         roomData.clear();
@@ -225,24 +248,24 @@ function openRoom(room, app, session) {
         account.showHeaderNotifications(true);
         app.replaceChildren(h("a", { href: activityHref("/") }, "Return home"));
         identity.textContent = "";
-        message(error.message);
+        message(failure.message);
       } else {
         if (!lobby && !match) events.follow("unknown");
         events.reconnect();
         onRoomDisconnect();
-        if (error.status === 429) message(error.message);
+        if (failure?.status === 429) message(failure.message);
       }
     }
   }
 
-  function isNew(change) {
+  function isNew(change?: RoomChange) {
     if (!change) return false;
     return change.scope === scope
       ? change.revision > revision
       : change.scope === "match";
   }
 
-  function onRoomEvent(change) {
+  function onRoomEvent(change?: RoomChange) {
     if (!active()) return;
     if (!change) readRequested = true;
     else if (isNew(change) && (
@@ -254,14 +277,14 @@ function openRoom(room, app, session) {
     drainEvents();
   }
 
-  function onRoomDisconnect(code) {
+  function onRoomDisconnect(code?: number) {
     if (!active()) return;
     online = false;
     connectionInterrupted = true;
     message("Connection interrupted. Reconnecting…");
     // A lease renewal or room closure warrants one check of the HTTP session.
     // Transport failures wait for a successful socket upgrade.
-    if ([4001, 4003, 4004].includes(code)) onRoomEvent();
+    if (code !== undefined && [4001, 4003, 4004].includes(code)) onRoomEvent();
   }
 
   function drainEvents() {
@@ -308,7 +331,7 @@ function openRoom(room, app, session) {
     roomData.clear();
     clearTimeout(timer);
   };
-  const restore = (event) => {
+  const restore = (event: PageTransitionEvent) => {
     if (!event.persisted) return;
     closed = false;
     clearTimeout(timer);
@@ -355,13 +378,16 @@ else stopSite = mountSite({
   signIn: account.signIn,
   async createRoom() {
     const { response } = await requestApi("/api/v1/rooms", {});
-    return response.headers.get("Location");
+    const redirect = response.headers.get("Location");
+    if (!redirect) throw new Error("The server did not return a room location.");
+    return redirect;
   },
   openActivityRoom: openSharedRoom,
   async listRooms(cursor) {
-    return (await requestApi("/api/v1/rooms" + (cursor ? `?after=${cursor}` : ""))).data;
+    const { data } = await requestApi<Rooms>("/api/v1/rooms" + (cursor ? `?after=${cursor}` : ""));
+    return { ...data, next: data.next ?? null };
   },
-  openRoom: (room, app) => openRoom(room, app, session),
+  openRoom: (room, app) => openRoom(room, app, session ?? null),
   app: root,
   nav,
   wordmark,

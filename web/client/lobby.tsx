@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import type { Lobby as LobbyData } from "./protocol";
 
 type Configuration = NonNullable<LobbyData["config"]>;
-type Faction = readonly [id: string, name: string, reach: number];
+type Faction = readonly [id: string, name: string, reach: number, militant?: boolean];
 type SelectOption = readonly [value: string | number, label: string];
 
 export interface LobbyRules {

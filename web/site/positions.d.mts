@@ -1,5 +1,5 @@
 export type Landscape = {
-  points: Record<string, [number, number]>;
+  points: Record<string, readonly [number, number]>;
   special: Record<string, "bridge" | "barrier">;
   regions: [string, string[]][];
 };

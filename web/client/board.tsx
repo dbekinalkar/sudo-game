@@ -9,11 +9,11 @@ import {
   Text,
   useMatchUI,
 } from "./components";
-import type { ChoiceOption } from "./protocol";
+import type { ChoiceOption, MatchProjection } from "./protocol";
 import type { Card, MatchView } from "./view";
 
 type Point = readonly [x: number, y: number];
-type BoardLink = { from: string; to: string; kind: string };
+type BoardLink = MatchProjection["links"][number];
 type BoardSlot = { name: string; owner?: number; activated?: boolean };
 type BoardToken = { name: string; faction: string; count: number };
 interface Clearing {
@@ -40,7 +40,7 @@ interface BoardView extends MatchView {
 interface Landscape {
   points: Record<string, Point>;
   regions: [string, string[]][];
-  special: Record<string, string>;
+  special: Record<string, "bridge" | "barrier">;
 }
 
 interface RegionGraph extends HTMLDivElement {

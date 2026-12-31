@@ -59,7 +59,7 @@ function center(element: Element | null): Point | null {
 export function animateResult(
   root: HTMLElement,
   layer: HTMLElement,
-  result: MatchResult | null | undefined,
+  result: Pick<MatchResult, "changes"> | null | undefined,
   scores: readonly string[],
   phase: string | null | undefined,
   { preview = false } = {},

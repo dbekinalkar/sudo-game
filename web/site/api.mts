@@ -5,6 +5,14 @@ export const activityClientId =
 
 export type ApiError = Error & { status: number; retryAfter: number };
 
+export function apiFailure(error: unknown): ApiError | undefined {
+  return error instanceof Error &&
+    "status" in error && typeof error.status === "number" &&
+    "retryAfter" in error && typeof error.retryAfter === "number"
+    ? error as ApiError
+    : undefined;
+}
+
 export async function requestApi<T = unknown>(path: string, body?: unknown) {
   checkRequest(path, body);
   const headers: Record<string, string> = {};

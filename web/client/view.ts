@@ -77,8 +77,8 @@ export interface ModuleChoice {
 export interface MatchView {
   seat: number;
   active: number;
-  phase: string;
-  step: string;
+  phase?: string;
+  step?: string;
   winner?: number;
   response?: { responder: number; node?: string; step: string } | null;
   skippedSteps?: string[];

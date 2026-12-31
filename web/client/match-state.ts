@@ -100,6 +100,14 @@ type SubmissionEvent =
 
 export function reduceSubmission(
   pending: Action | null,
+  event: Extract<SubmissionEvent, { type: "stage" }>,
+): Action;
+export function reduceSubmission(
+  pending: Action | null,
+  event: SubmissionEvent,
+): Action | null;
+export function reduceSubmission(
+  pending: Action | null,
   event: SubmissionEvent,
 ): Action | null {
   switch (event.type) {

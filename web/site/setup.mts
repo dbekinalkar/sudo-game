@@ -17,7 +17,7 @@ export const factions: Faction[] = [
   ["worm-two", "Worm 2", 2],
 ];
 export const factionById = new Map(factions.map((entry) => [entry[0], entry]));
-export const setupModes = [
+export const setupModes: [string, string, string][] = [
   ["standard", "Standard", "Choose factions and use Standard placement."],
   [
     "advanced",
@@ -30,7 +30,7 @@ export const setupModes = [
     "Draft a faction, use its Advanced placement card, then keep three starting cards privately.",
   ],
 ];
-export const wormPacks = [
+export const wormPacks: [string, string][] = [
   ["base", "Base · Thief, Recycler, Ranger"],
   ["att", "AT&T · Adds Vagrant, Arbiter, Saboteur"],
   ["worm", "Worm Pack · Adds Adventurer, Jumper, Ronin"],

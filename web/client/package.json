@@ -28,6 +28,7 @@
     "@types/react-dom": "19.3.0",
     "eslint": "10.17.0",
     "eslint-plugin-react-hooks": "7.1.1",
+    "jiti": "2.6.1",
     "jsdom": "31.3.0",
     "prettier": "3.10.3",
     "storybook": "11.1.2",

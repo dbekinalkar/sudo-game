@@ -34,7 +34,7 @@ cmake --build web/build
 Open a separate shell with your current Node.js on the path. From `web/`, run the local Worker.
 
 ```sh
-npx --yes wrangler@4.177.0 dev --ip 127.0.0.1 --port 8787 --var LOCAL_GUEST_HOSTS:true
+npx --no-install wrangler dev --ip 127.0.0.1 --port 8787 --var LOCAL_GUEST_HOSTS:true
 ```
 
 Open [SUDO](http://127.0.0.1:8787) and choose **Create room** as a guest. Set the player count, map, deck, setup mode, and factions, then copy the invite. Each guest opens it in a separate browser profile or browser context, claims a seat, and marks ready. The host starts once all seats are ready. The guest host flag applies to the loopback development server. Staging requires approved Discord accounts, and production guests can join by invite.
@@ -59,7 +59,15 @@ The map shows clearing tokens and recent action highlights. Open a clearing’s 
 
 ## Verify
 
-With Wrangler running, run these commands from `web/`. Generated assets go in `web/dist/`.
+After building, run the TypeScript and integration checks from `web/`. The CMake build checks the browser modules and emits JavaScript into `web/dist/`.
+
+```sh
+npm run typecheck:tools
+npm run typecheck:tests
+npm run typecheck:worker
+```
+
+Start Wrangler locally for the smoke and room tests.
 
 ```sh
 node tests/smoke.mts

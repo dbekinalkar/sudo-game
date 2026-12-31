@@ -2,8 +2,20 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import type { Browser, BrowserContext, Locator, Page, Request, Response } from "playwright-core";
+import type { MatchProjection } from "../client/protocol.ts";
 import { chromium } from "playwright-core";
 import { factionById, rosterError } from "../site/setup.mts";
+
+type Bounds = Pick<DOMRectReadOnly, "left" | "right" | "top" | "bottom">;
+type AuditFrame = { revision: string; interrupted: boolean; issues: string[] };
+
+declare global {
+  interface Window {
+    auditInspect: () => void;
+    auditDrain?: () => AuditFrame[];
+  }
+}
 
 const base = process.argv[2] ?? "http://127.0.0.1:8787";
 const expansion = process.env.SUDO_AUDIT_EXPANSION === "1";
@@ -17,15 +29,17 @@ assert.equal(
   rosterError({ players: 4, setup: "standard", factions: roster, wormPack }),
   "",
 );
-const lastSeat = factionById.get(roster.at(-1))[1];
+const lastFaction = factionById.get(roster.at(-1) ?? "");
+assert(lastFaction);
+const lastSeat = lastFaction[1];
 const statePath = process.env.SUDO_AUDIT_STATE;
 const restartAt = Number(process.env.SUDO_AUDIT_RESTART_AT);
-let browser;
+let browser!: Browser;
 let browserLost = false;
 let stopping = false;
-let storageStates;
+let storageStates: Awaited<ReturnType<BrowserContext["storageState"]>>[] | undefined;
 let reviewedRevision = 0;
-let pendingAction;
+let pendingAction: { command: string; key: string; faction: string | null } | undefined;
 let browserRecoveries = 0;
 const sizes = [
   { width: 1280, height: 800 },
@@ -33,24 +47,24 @@ const sizes = [
   { width: 1440, height: 920 },
   { width: 1280, height: 800 },
 ];
-const issues = new Map();
+const issues = new Map<string, { kind: string; seat: number; action: string; turn: number; revision: number | string | null }>();
 let turn = 0;
 let checks = 0;
 let recoveryChecks = 0;
 let acceptedActions = 0;
 let tabChecks = 0;
 let presses = 0;
-let url;
-let checkpoint;
-const pages = [];
-const apiRequests = new Map();
-const apiStarted = new WeakMap();
-const latestViews = new WeakMap();
-const recentRequests = [];
-const actionTimings = [];
-const observerTimings = [];
+let url!: string;
+let checkpoint: { turn: number; seat: number; command: string; revision: number; step: number; rendered?: Record<string, unknown> } | undefined;
+const pages: Page[] = [];
+const apiRequests = new Map<string, number>();
+const apiStarted = new WeakMap<Request, number>();
+const latestViews = new WeakMap<Page, MatchProjection>();
+const recentRequests: number[] = [];
+const actionTimings: number[] = [];
+const observerTimings: number[] = [];
 let acceptedSockets = 0;
-const factionActions = new Map();
+const factionActions = new Map<string, Set<string>>();
 const auditStarted = performance.now();
 let previousElapsed = 0;
 
@@ -132,15 +146,16 @@ async function restoreProgress() {
     factionActions.set(faction, new Set(commands));
 }
 
-async function finishReview(revision) {
+async function finishReview(revision: number) {
   await reviewViews(revision, pendingAction?.command ?? "Match started");
   if (pendingAction && revision > reviewedRevision) {
     acceptedActions++;
     const { faction, command, key } = pendingAction;
     used.add(key);
     if (faction) {
-      if (!factionActions.has(faction)) factionActions.set(faction, new Set());
-      factionActions.get(faction).add(command);
+      const actions = factionActions.get(faction) ?? new Set<string>();
+      actions.add(command);
+      factionActions.set(faction, actions);
     }
   }
   reviewedRevision = revision;
@@ -148,12 +163,12 @@ async function finishReview(revision) {
   await saveProgress();
 }
 
-function record(kind, seat, action, revision) {
+function record(kind: string, seat: number, action: string, revision: number | string | null) {
   if (!issues.has(kind))
     issues.set(kind, { kind, seat, action, turn, revision });
 }
 
-async function check(action, selected = pages) {
+async function check(action: string, selected = pages) {
   const observations = await Promise.all(
     selected.map((page) => page.evaluate(() => window.auditDrain?.() ?? [])),
   );
@@ -183,7 +198,7 @@ async function check(action, selected = pages) {
   }
 }
 
-async function activate(page, locator, description, keyboard = false) {
+async function activate(page: Page, locator: Locator, description: string, keyboard = false) {
   // Read every rendered state and pause play at each interaction.
   await check("Before " + description);
   await page.bringToFront();
@@ -193,7 +208,7 @@ async function activate(page, locator, description, keyboard = false) {
   await check(description);
 }
 
-async function state(page) {
+async function state(page: Page) {
   const revision = Number(
     await page.locator(".match-shell").getAttribute("data-revision"),
   );
@@ -205,7 +220,9 @@ async function state(page) {
     );
     await delay(25);
   }
-  return latestViews.get(page);
+  const view = latestViews.get(page);
+  assert(view, "Missing seat view");
+  return view;
 }
 
 async function pace() {
@@ -215,11 +232,11 @@ async function pace() {
     // Leave room under the shared guest limit for the next guided action,
     // its observers' refreshes, and any reconnects.
     if (recentRequests.length < 224) return;
-    await delay(recentRequests.at(-223) + 60100 - now);
+    await delay(recentRequests[recentRequests.length - 223] + 60100 - now);
   }
 }
 
-async function synchronize(revision, description) {
+async function synchronize(revision: number, description: string) {
   for (const page of pages) {
     const current = page.locator(`.match-shell[data-revision="${revision}"]`);
     if (
@@ -234,16 +251,16 @@ async function synchronize(revision, description) {
   return rendered;
 }
 
-async function reviewViews(revision, command) {
+async function reviewViews(revision: number, command: string) {
   const results = await Promise.all(
     pages.map(async (page) => {
       const view = await state(page);
       return page.evaluate(
         ({ faction, hand, logLength, inTurn }) => {
-          const panel = () => document.querySelector("#match-panel");
+          const panel = () => document.querySelector("#match-panel")!;
           const section = () =>
-            panel()?.querySelector(".board-workspace")?.dataset.section;
-          const click = (selector) => document.querySelector(selector).click();
+            panel()?.querySelector<HTMLElement>(".board-workspace")?.dataset.section;
+          const click = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();
           const players = [];
           let modules;
           let opened = 0;
@@ -261,7 +278,7 @@ async function reviewViews(revision, command) {
             const content = panel()?.querySelector(
               tab === "Board" ? ".board-surface" : ".tab-scroll",
             );
-            if (section() !== tab || !content?.textContent.trim()) {
+            if (section() !== tab || !content?.textContent?.trim()) {
               invalid.push(tab);
               continue;
             }
@@ -270,7 +287,7 @@ async function reviewViews(revision, command) {
             if (tab === "Faction" && faction !== "Unassigned") {
               const sheet = panel().querySelector(".turn-sheet");
               if (
-                sheet?.parentElement.querySelector("h2").textContent !==
+                sheet?.parentElement?.querySelector("h2")?.textContent !==
                 faction + " turn sheet"
               )
                 invalid.push("own turn sheet");
@@ -281,13 +298,13 @@ async function reviewViews(revision, command) {
                 invalid.push("turn sheet phase marker");
             } else if (tab === "Hand") {
               const cards = [
-                ...panel().querySelectorAll(".tab-scroll [data-card]"),
+                ...panel().querySelectorAll<HTMLElement>(".tab-scroll [data-card]"),
               ].map((card) => Number(card.dataset.card));
               if (JSON.stringify(cards.sort()) !== JSON.stringify(hand.sort()))
                 invalid.push("private hand contents");
             } else if (tab === "Players") {
               for (const seat of Array.from(
-                panel().querySelectorAll("[data-rival]"),
+                panel().querySelectorAll<HTMLElement>("[data-rival]"),
                 (button) => button.dataset.rival,
               )) {
                 click(`[data-rival="${seat}"]`);
@@ -297,7 +314,7 @@ async function reviewViews(revision, command) {
                 );
               }
             } else if (tab === "Modules") {
-              modules = [...panel().querySelectorAll(".module-tile")].map(
+              modules = [...panel().querySelectorAll<HTMLElement>(".module-tile")].map(
                 (tile) => [tile.dataset.module, tile.dataset.owner ?? null],
               );
             } else if (
@@ -324,7 +341,7 @@ async function reviewViews(revision, command) {
     tabChecks += result.opened;
     for (const tab of result.invalid)
       record("Missing or empty " + tab + " view", index + 1, command, revision);
-    for (const key of ["players", "modules"])
+    for (const key of ["players", "modules"] as const)
       if (JSON.stringify(result[key]) !== JSON.stringify(results[0][key]))
         record(
           "Seats disagree about public " + key,
@@ -382,7 +399,7 @@ const TabNames = [
   "Board",
 ];
 
-function pick(available, view) {
+function pick(available: string[], view: MatchProjection) {
   if (view.response) return available.includes("pass") ? "pass" : available[0];
   const faction = view.players[view.seat - 1].faction.toLowerCase();
   const ranked =
@@ -396,10 +413,10 @@ function pick(available, view) {
   );
 }
 
-async function play(page, command, revision) {
-  let pending;
-  const attachResponse = (response) => {
-    if (response.url().endsWith("/action")) pending = response;
+async function play(page: Page, command: string, revision: number) {
+  const submission: { response?: Response } = {};
+  const attachResponse = (response: Response) => {
+    if (response.url().endsWith("/action")) submission.response = response;
   };
   page.on("response", attachResponse);
   checkpoint = {
@@ -417,12 +434,12 @@ async function play(page, command, revision) {
       command,
       true,
     );
-    for (let step = 0; !pending && step < 30; step++) {
+    for (let step = 0; !submission.response && step < 30; step++) {
       checkpoint.step = step;
       const outcome = await page.waitForFunction(
         (revision) => {
           if (
-            document.querySelector(".match-shell")?.dataset.revision !==
+            document.querySelector<HTMLElement>(".match-shell")?.dataset.revision !==
             String(revision)
           )
             return "advanced";
@@ -443,7 +460,7 @@ async function play(page, command, revision) {
       );
       const ready = await outcome.jsonValue();
       await outcome.dispose();
-      if (pending || ready === "advanced") break;
+      if (submission.response || ready === "advanced") break;
       assert.notEqual(
         ready,
         "empty",
@@ -468,14 +485,15 @@ async function play(page, command, revision) {
     await page
       .locator(`.match-shell[data-revision="${revision + 1}"]`)
       .waitFor({ state: "attached" });
-    assert(pending?.ok(), "Action was not accepted: " + command);
+    const pending = submission.response;
+    assert(pending && pending.ok(), "Action was not accepted: " + command);
     const rendered = await synchronize(revision + 1, command + " accepted");
     const started = apiStarted.get(pending.request());
     if (started !== undefined) observerTimings.push(rendered - started);
   } catch (error) {
     if (browserLost) throw error;
     checkpoint.rendered = await page.evaluate(() => ({
-      revision: document.querySelector(".match-shell")?.dataset.revision,
+      revision: document.querySelector<HTMLElement>(".match-shell")?.dataset.revision,
       draft: Boolean(document.querySelector(".decision-grid")),
       enabledChoices: document.querySelectorAll(
         "button[data-next-option]:enabled",
@@ -518,15 +536,15 @@ async function openPlayers() {
   );
   for (const context of contexts) {
     await context.addInitScript(() => {
-      const frames = [];
+      const frames: AuditFrame[] = [];
       function inspect() {
         const issues = [];
-        const shell = document.querySelector(".match-shell");
+        const shell = document.querySelector<HTMLElement>(".match-shell");
         const board = document.querySelector(".network-map");
         const rail = document.querySelector(".map-dock");
         const footer = document.querySelector(".action-footer");
         const status = document.querySelector("#status")?.textContent;
-        const inBounds = (box, area, padding = 0) =>
+        const inBounds = (box: Bounds, area: Bounds, padding = 0) =>
           box.left >= area.left + padding - 1 &&
           box.right <= area.right - padding + 1 &&
           box.top >= area.top + padding - 1 &&
@@ -565,7 +583,7 @@ async function openPlayers() {
           )
             issues.push("Setup names the seeded first player during placement");
           const actionRows = [
-            ...shell.querySelectorAll(".action-list > button"),
+            ...shell.querySelectorAll<HTMLElement>(".action-list > button"),
           ];
           for (const [index, row] of actionRows.entries()) {
             const previous = actionRows[index - 1];
@@ -606,7 +624,7 @@ async function openPlayers() {
               }
             }
           }
-          const states = shell.querySelectorAll("[data-choice-state]");
+          const states = shell.querySelectorAll<HTMLElement>("[data-choice-state]");
           const reduced = shell.classList.contains("reduce-map-motion");
           for (const control of states) {
             const state = control.dataset.choiceState;
@@ -642,7 +660,7 @@ async function openPlayers() {
           }
           const rings = shell
             .getAnimations({ subtree: true })
-            .filter((animation) => animation.animationName === "action-ripple");
+            .filter((animation) => animation instanceof CSSAnimation && animation.animationName === "action-ripple");
           if (rings.some((ring) => ring.startTime !== rings[0].startTime))
             issues.push("Action rings are out of sync");
         }
@@ -733,7 +751,7 @@ async function openPlayers() {
     page.on("request", (request) => {
       const path = new URL(request.url()).pathname;
       if (!path.startsWith("/api/v1/rooms")) return;
-      const operation = path.split("/").at(-1);
+      const operation = path.split("/").at(-1) ?? "";
       apiRequests.set(operation, (apiRequests.get(operation) ?? 0) + 1);
       recentRequests.push(Date.now());
       if (operation === "action") apiStarted.set(request, performance.now());
@@ -745,7 +763,7 @@ async function openPlayers() {
       if (response.ok() && new URL(response.url()).pathname.endsWith("/view"))
         void response
           .json()
-          .then((view) => {
+          .then((view: MatchProjection) => {
             if (view.revision >= (latestViews.get(page)?.revision ?? -1))
               latestViews.set(page, view);
           })
@@ -849,14 +867,14 @@ async function auditMatch() {
     if (winner || turn > 20) break;
     const active = view.response?.responder ?? view.active;
     let page;
-    let available;
+    let available: string[] = [];
     for (const candidate of [
       pages[active - 1],
       ...pages.filter((p) => p !== pages[active - 1]),
     ]) {
       const controls = candidate.locator("[data-open-action]:enabled");
       available = await controls.evaluateAll((nodes) =>
-        nodes.map((node) => node.dataset.openAction),
+        nodes.flatMap((node) => node instanceof HTMLElement && node.dataset.openAction ? [node.dataset.openAction] : []),
       );
       if (available.length) {
         page = candidate;
@@ -928,7 +946,7 @@ try {
       break;
     } catch (error) {
       if (stopping) throw error;
-      if (!browserLost && error.name !== "TimeoutError") throw error;
+      if (!browserLost && !(error instanceof Error && error.name === "TimeoutError")) throw error;
       if (reviewedRevision !== lastRecoveryRevision) attempts = 0;
       if (attempts >= 3) throw error;
       lastRecoveryRevision = reviewedRevision;
@@ -944,7 +962,7 @@ try {
   }
   for (const id of roster)
     assert(
-      factionActions.has(factionById.get(id)[1]),
+      factionActions.has(factionById.get(id)?.[1] ?? ""),
       "No turn played as " + id,
     );
   console.log(
@@ -1010,7 +1028,7 @@ try {
           tabChecks,
           issues: [...issues.values()],
           checkpoint,
-          error: error.message,
+          error: error instanceof Error ? error.message : String(error),
         },
         null,
         2,

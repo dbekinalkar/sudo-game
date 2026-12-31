@@ -53,7 +53,7 @@ jobs:
       - run: node web/tests/choices.mts
       - run: node web/tests/feedback.mts
       - run: node web/tests/capacity.mts
-      - run: node web/tests/discord.mjs
+      - run: node web/tests/discord.mts
       - run: node web/tests/local-worker.mts
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && inputs.deploy_staging

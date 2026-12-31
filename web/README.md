@@ -76,9 +76,9 @@ The web lockfile includes Playwright Core and Wrangler. To run browser checks wi
 
 ```sh
 node tests/browser.mts
-SUDO_AUDIT_EXPANSION=1 node tests/browser-audit.mjs http://127.0.0.1:8787
-SUDO_AUDIT_ROSTER=botnet,swarm,scale,bears node tests/browser-audit.mjs http://127.0.0.1:8787
-SUDO_AUDIT_ROSTER=microsoft,aws,worm,worm-two node tests/browser-audit.mjs http://127.0.0.1:8787
+SUDO_AUDIT_EXPANSION=1 node tests/browser-audit.mts http://127.0.0.1:8787
+SUDO_AUDIT_ROSTER=botnet,swarm,scale,bears node tests/browser-audit.mts http://127.0.0.1:8787
+SUDO_AUDIT_ROSTER=microsoft,aws,worm,worm-two node tests/browser-audit.mts http://127.0.0.1:8787
 node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
 SUDO_EXPANSION_REPLAY=1 node tests/browser-replay.mjs http://127.0.0.1:8787 ../game/build/native/build/Debug/sudo_game
 ```

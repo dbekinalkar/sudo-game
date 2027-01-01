@@ -1,5 +1,6 @@
 {
   "name": "sudo-web",
+  "workers_dev": false,
   "main": "./worker/index.mts",
   "compatibility_date": "2026-12-24",
   "durable_objects": {
@@ -52,6 +53,7 @@
   "env": {
     "staging": {
       "name": "sudo-web-staging",
+      "workers_dev": true,
       "vars": { "STAGING_DISCORD_ONLY": "true" },
       "preview_urls": false,
       "assets": {

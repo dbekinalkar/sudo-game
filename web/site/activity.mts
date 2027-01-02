@@ -1,6 +1,7 @@
 import { activityClientId, requestApi } from "./api.mts";
 import { activitySdk } from "./activity-build.mjs";
 import type { DiscordSDK as EmbeddedSdk } from "../activity/sdk.mts";
+import type * as EmbeddedSdkModule from "../activity/sdk.mts";
 import type { Account } from "../client/protocol.ts";
 
 const launch = new URLSearchParams(location.search);
@@ -49,13 +50,20 @@ export function openDiscordInvite() {
 export async function openActivity() {
   if (window.parent === window)
     throw new Error("Open SUDO from Discord’s App Launcher.");
+  const compactFrame = matchMedia("(max-width: 480px) and (max-height: 280px)");
+  const updateFallback = () => {
+    document.documentElement.toggleAttribute("data-discord-collapsed", compactFrame.matches);
+  };
+  updateFallback();
+  compactFrame.addEventListener("change", updateFallback);
   if (!hasLaunch) {
     const { data } = await requestApi<Account>("/api/v1/auth");
     if (data.signedIn && data.stagingAllowed) return;
     throw new Error("Relaunch SUDO from Discord to sign in.");
   }
   if (!activityClientId) throw new Error("Open SUDO from Discord’s App Launcher.");
-  const { DiscordSDK }: { DiscordSDK: typeof EmbeddedSdk } = await import("./" + activitySdk);
+  const { DiscordSDK, layoutModeEvent, layoutModes }: typeof EmbeddedSdkModule =
+    await import("./" + activitySdk);
   sdk = new DiscordSDK(activityClientId, {
     disableConsoleLogOverride: true,
   });
@@ -97,6 +105,17 @@ export async function openActivity() {
       await requestApi("/api/v1/auth/signout", {}).catch(() => {});
   }
   if (!authenticated) throw new Error("Discord couldn’t finish signing in.");
+  void sdk.subscribe(layoutModeEvent, ({ layout_mode }) => {
+    if (layout_mode === layoutModes.UNHANDLED) {
+      compactFrame.addEventListener("change", updateFallback);
+      updateFallback();
+      return;
+    }
+    compactFrame.removeEventListener("change", updateFallback);
+    document.documentElement.toggleAttribute("data-discord-collapsed", layout_mode === layoutModes.PIP);
+  }).catch(() => {
+    // Older clients can keep using the compact iframe dimensions.
+  });
   const { data: session } = await requestApi<Account>("/api/v1/auth");
   if (!session.signedIn)
     throw new Error("SUDO couldn’t keep your session in this Discord client.");

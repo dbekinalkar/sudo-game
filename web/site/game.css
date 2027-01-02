@@ -1878,6 +1878,77 @@ body:has(.match-app) .masthead {
 }
 
 /* The Activity fills Discord's iframe. Oversized maps scroll inside the board. */
+.activity-summary {
+  display: none;
+}
+[data-discord-collapsed] .activity-summary {
+  display: block;
+  box-sizing: border-box;
+  max-height: 100dvh;
+  overflow: auto;
+  padding: 8px 12px;
+  color: var(--match-text);
+  background: var(--match-background);
+}
+[data-discord-collapsed] .match-nav:has(> .activity-summary) {
+  display: block;
+}
+[data-discord-collapsed] .match-nav:has(> .activity-summary) > :not(.activity-summary),
+[data-discord-collapsed] .match-app:has(.activity-summary) #match-panel,
+[data-discord-collapsed] .activity-summary ~ .panel,
+[data-discord-collapsed] body:has(.activity-summary) .masthead {
+  display: none;
+}
+[data-discord-collapsed] body:has(.activity-summary),
+[data-discord-collapsed] .match-app:has(.activity-summary) {
+  background: var(--match-background);
+}
+[data-discord-collapsed] #app:has(.activity-summary),
+[data-discord-collapsed] .match-app:has(.activity-summary) {
+  padding: 0;
+}
+.activity-summary > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.activity-summary h1 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.activity-summary header span {
+  font-size: 0.8rem;
+  color: var(--match-secondary);
+}
+.activity-summary table {
+  width: 100%;
+  margin-top: 2px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.82rem;
+  line-height: 1.25;
+}
+.activity-summary :is(th, td) {
+  padding: 5px 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  border-bottom: 1px solid var(--match-line);
+}
+.activity-summary th {
+  color: var(--match-secondary);
+  font-size: 0.72rem;
+}
+.activity-summary td:first-child {
+  color: var(--faction-ink, var(--match-text));
+}
+.activity-summary :is(th, td):last-child {
+  width: 3ch;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
 [data-discord-activity] .match-app {
   box-sizing: border-box;
   max-width: none;

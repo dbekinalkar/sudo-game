@@ -7,7 +7,7 @@ import type { createMatchScreen } from "../../site/match.mts";
 interface SetupSnapshot {
   view: MatchProjection;
   menu: ActionMenu;
-  draft: {
+  draft?: {
     command: string;
     choices: LegalChoices;
     next: Record<string, LegalChoices>;
@@ -17,9 +17,11 @@ interface SetupSnapshot {
 function DiscordMatch({
   snapshot,
   mountMatch,
+  collapsed,
 }: {
   snapshot: SetupSnapshot;
   mountMatch: typeof createMatchScreen;
+  collapsed: boolean;
 }) {
   const container = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -35,20 +37,25 @@ function DiscordMatch({
         async query({ command, prefix = [] }) {
           const draft = snapshot.draft;
           const choices = prefix.length
-            ? draft.next[JSON.stringify(prefix)]
-            : draft.choices;
-          if (command !== draft.command || !choices)
+            ? draft?.next[JSON.stringify(prefix)]
+            : draft?.choices;
+          if (command !== draft?.command || !choices)
             throw new Error("This preview covers Microsoft setup.");
           return choices;
         },
       },
       { matchMenu, matchNotice },
+      container.current,
+      ["Alex", "Casey", "Morgan", "Riley"],
     );
     match.update(snapshot.view, false);
     return () => match.dispose();
   }, [mountMatch, snapshot]);
   return (
-    <div data-discord-activity="">
+    <div
+      data-discord-activity=""
+      data-discord-collapsed={collapsed ? "" : undefined}
+    >
       <main ref={container} />
     </div>
   );
@@ -57,8 +64,9 @@ function DiscordMatch({
 const meta = {
   title: "SUDO/Discord Activity",
   parameters: { layout: "fullscreen" },
+  args: { collapsed: false },
   loaders: [
-    async () => {
+    async ({ args }) => {
       const matchModule = "/site/match.mjs";
       const [response, { createMatchScreen: mountMatch }] = await Promise.all([
         fetch("/seeded/scenarios.json"),
@@ -66,13 +74,30 @@ const meta = {
       ]);
       if (!response.ok) throw new Error("Build the WASM story fixtures first.");
       const scenarios = await response.json();
-      return { snapshot: scenarios["discord-campus-setup"], mountMatch };
+      const fixture = args.collapsed
+        ? "interrupt-defender"
+        : "discord-campus-setup";
+      return { snapshot: scenarios[fixture], mountMatch };
     },
   ],
-  render: (_, { loaded }) => (
-    <DiscordMatch snapshot={loaded.snapshot} mountMatch={loaded.mountMatch} />
+  render: ({ collapsed }, { loaded }) => (
+    <DiscordMatch
+      snapshot={loaded.snapshot}
+      mountMatch={loaded.mountMatch}
+      collapsed={collapsed}
+    />
   ),
-  async play({ canvas, canvasElement, userEvent }) {
+  async play({ args, canvas, canvasElement, userEvent }) {
+    if (args.collapsed) {
+      await expect(
+        await canvas.findByRole("heading", { name: "SUDO" }),
+      ).toBeVisible();
+      await expect(
+        canvas.getByRole("columnheader", { name: "VP" }),
+      ).toBeVisible();
+      await expect(canvas.getByText("Riley")).toBeVisible();
+      return;
+    }
     await canvas.findByRole("region", { name: "Scrollable map" });
     const showHand = canvas.queryByRole("button", { name: "Show hand" });
     if (showHand) {
@@ -107,7 +132,7 @@ const meta = {
     await userEvent.click(clearing);
     await expect(clearing).toHaveAttribute("data-choice-state", "selected");
   },
-} satisfies Meta;
+} satisfies Meta<{ collapsed: boolean }>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -135,4 +160,9 @@ export const ScreenshotLayout: Story = {
 export const NarrowLayout: Story = {
   name: "Campus · 900 × 460",
   ...viewport(900, 460),
+};
+export const PictureInPicture: Story = {
+  name: "Picture-in-picture · 400 × 225",
+  args: { collapsed: true },
+  ...viewport(400, 225),
 };

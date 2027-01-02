@@ -70,7 +70,8 @@ function openRoom(room: string, app: HTMLElement, session: Account | null) {
     lobbyView?.unmount();
     lobbyView = null;
     account.showHeaderNotifications(false);
-    match = createMatchScreen(app, submit, matchChoices, account, root);
+    match = createMatchScreen(app, submit, matchChoices, account, root,
+      lobby?.seats?.map(({ name }) => name));
     return match;
   }
 

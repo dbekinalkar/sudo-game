@@ -335,6 +335,9 @@ async function checkActivityIframe() {
           } else if (frame.cmd === "OPEN_INVITE_DIALOG") {
             await recordActivityInvite();
             reply = { cmd: frame.cmd, nonce: frame.nonce, evt: null, data: null };
+          } else if (frame.cmd === "SUBSCRIBE" && frame.evt === "ACTIVITY_LAYOUT_MODE_UPDATE") {
+            document.body.dataset.layoutSubscribed = "";
+            reply = { cmd: frame.cmd, nonce: frame.nonce, evt: null, data: { evt: frame.evt } };
           }
           if (reply) event.source.postMessage([1, reply], event.origin);
         });
@@ -347,6 +350,13 @@ async function checkActivityIframe() {
     const frame = page.frameLocator("iframe");
     const invite = frame.getByRole("button", { name: "Invite in Discord" });
     await frame.getByRole("button", { name: "Ready", exact: true }).waitFor();
+    await page.locator("body[data-layout-subscribed]").waitFor();
+    const summary = frame.getByRole("region", { name: "Match summary" });
+    await page.setViewportSize({ width: 400, height: 225 });
+    await summary.getByText("Lobby · Turn 0").waitFor();
+    await summary.getByRole("heading", { name: "SUDO" }).waitFor();
+    await invite.waitFor({ state: "hidden" });
+    await page.setViewportSize({ width: 1360, height: 900 });
     await invite.click({ timeout: 12000 });
     await invite.locator("xpath=self::button[not(@disabled)]").waitFor();
     assert(invited);
@@ -363,6 +373,29 @@ async function checkActivityIframe() {
       .catch(async (error) => {
         throw new Error(await frame.locator("body").innerText(), { cause: error });
       });
+    const switchLayout = (layout: number) => page.evaluate(({ layout, activityOrigin }) => {
+      document.querySelector("iframe")?.contentWindow?.postMessage([1, {
+        cmd: "DISPATCH",
+        evt: "ACTIVITY_LAYOUT_MODE_UPDATE",
+        nonce: null,
+        data: { layout_mode: layout },
+      }], activityOrigin);
+    }, { layout, activityOrigin });
+    await switchLayout(1);
+    await summary.getByText(privateView.turn ? `Turn ${privateView.turn}` : "Setup · Turn 0").waitFor();
+    const rows = summary.getByRole("row");
+    assert.equal(await rows.count(), privateView.players.length + 1);
+    assert.deepEqual(await rows.nth(1).getByRole("cell").allTextContents(), [
+      privateView.players[0].faction,
+      usernames.get(accountId),
+      String(privateView.players[0].score),
+    ]);
+    await frame.locator(".map-viewport").waitFor({ state: "hidden" });
+    await page.setViewportSize({ width: 400, height: 225 });
+    await summary.getByRole("heading", { name: "SUDO" }).waitFor();
+    await switchLayout(0);
+    await summary.waitFor({ state: "hidden" });
+    await frame.locator(".map-viewport").waitFor({ state: "visible" });
     for (const [width, height] of [[1448, 540], [900, 460], [390, 600], [1640, 720]]) {
       await page.setViewportSize({ width, height });
       const map = frame.locator(".map-viewport");

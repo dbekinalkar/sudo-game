@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { ActivitySummary } from "./activity-summary";
 import type { Lobby as LobbyData } from "./protocol";
 
 type Configuration = NonNullable<LobbyData["config"]>;
@@ -328,6 +329,23 @@ function RoomLobby({
   const key = JSON.stringify(config);
   return (
     <>
+      {controls.activity && (
+        <ActivitySummary
+          progress="Lobby · Turn 0"
+          players={seats.map((entry, index) => ({
+            seat: index + 1,
+            faction:
+              config.setup === "draft"
+                ? "Pending draft"
+                : (controls.rules.roster.find(
+                    ([id]) => id === config.factions[index],
+                  )?.[1] ?? "Unassigned"),
+            name:
+              entry.name ?? (entry.claimed ? `Seat ${index + 1}` : "Open seat"),
+            score: 0,
+          }))}
+        />
+      )}
       <section className="panel">
         <h2>Room lobby</h2>
         <p>{`${titleCase(config.map)} · ${titleCase(config.deck)} deck · ${controls.rules.modes.find(([id]) => id === config.setup)?.[1]} setup`}</p>

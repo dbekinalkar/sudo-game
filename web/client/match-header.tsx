@@ -1,4 +1,5 @@
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { ActivitySummary } from "./activity-summary";
 import { Button, FactionIcon, GameIcon, Text, useMatchUI } from "./components";
 import { matchSections } from "./match-state";
 import type { MatchSection } from "./match-state";
@@ -33,6 +34,7 @@ export interface MatchHeaderProps {
   tab: MatchSection;
   homeUrl: string;
   embedded: boolean;
+  seatNames?: readonly (string | undefined)[];
   selectTab: (tab: MatchSection) => void;
   toggleMenu: () => void;
   feedback: FeedbackControls;
@@ -230,6 +232,7 @@ export function MatchHeader({
   tab,
   homeUrl,
   embedded,
+  seatNames,
   selectTab,
   toggleMenu,
   feedback,
@@ -351,6 +354,21 @@ export function MatchHeader({
           </Button>
         ))}
       </nav>
+      {embedded && (
+        <ActivitySummary
+          progress={view.turn ? `Turn ${view.turn}` : "Setup · Turn 0"}
+          players={view.players.map((player) => ({
+            seat: player.seat,
+            faction:
+              player.faction === "Unassigned"
+                ? "Pending draft"
+                : player.faction,
+            factionClass: assets.factionClass(player),
+            name: seatNames?.[player.seat - 1] ?? `Seat ${player.seat}`,
+            score: player.scoreRemoved ? null : player.score,
+          }))}
+        />
+      )}
     </>
   );
 }

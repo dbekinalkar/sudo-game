@@ -119,7 +119,7 @@ add_custom_command(
     client/factions.tsx client/expansion-panels.tsx client/worm-panel.tsx
     client/protocol.ts client/room-data.ts client/room-events.ts client/match-state.ts
     client/match-header.tsx client/match-views.tsx client/board.tsx client/action-rail.tsx
-    client/site-routes.tsx client/lobby.tsx client/account-ui.tsx
+    client/site-routes.tsx client/lobby.tsx client/account-ui.tsx client/activity-summary.tsx
     client/vite.config.mts client/tsconfig.json
     client/package.json client/package-lock.json
   VERBATIM

@@ -102,6 +102,7 @@ export function createMatchScreen(
   requestChoices: MatchChoices,
   { matchMenu, matchNotice }: Pick<ReturnType<typeof createAccountControls>, "matchMenu" | "matchNotice">,
   surface = root,
+  seatNames?: readonly (string | undefined)[],
 ) {
   const embedded = Boolean(root.closest("[data-discord-activity]"));
   surface.classList.add("match-app");
@@ -532,6 +533,7 @@ export function createMatchScreen(
       phoneMenu,
       tab,
       embedded,
+      seatNames,
       homeUrl: embedded ? activityHref("/my-rooms") : "/",
       feedback: feedbackControls,
       selectTab,

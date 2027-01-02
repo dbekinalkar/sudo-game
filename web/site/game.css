@@ -1865,6 +1865,69 @@ body:has(.match-app) .masthead {
   }
 }
 
+/* The Activity fills Discord's iframe. Oversized maps scroll inside the board. */
+[data-discord-activity] .match-app {
+  box-sizing: border-box;
+  max-width: none;
+  height: 100dvh;
+}
+.map-viewport {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  container-type: inline-size;
+}
+.board-surface .map-viewport .network-map {
+  width: 100%;
+  height: 100%;
+  min-width: var(--map-min-width, 0);
+  min-height: var(--map-min-height, 0);
+  container-type: normal;
+}
+.map-viewport .network-map .region-target {
+  left: clamp(var(--edge-x, 0px), var(--x), 100% - var(--edge-x, 0px));
+  top: clamp(var(--edge-y, 0px), var(--y), 100% - var(--edge-y, 0px));
+}
+@media (max-height: 650px) {
+  .board-surface .map-viewport .clearing-cell {
+    width: clamp(5.7rem, 11cqw, 8rem);
+  }
+  .match-app .map-viewport .clearing {
+    min-height: 3rem;
+    padding: 0.2rem 0.35rem;
+  }
+  .map-viewport .piece-row:empty {
+    display: none;
+  }
+}
+@media (min-width: 761px) and (max-width: 999px) {
+  [data-discord-activity] .match-shell {
+    display: grid;
+    height: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  [data-discord-activity] .board-workspace {
+    box-sizing: border-box;
+    height: 100%;
+    grid-template-columns: minmax(0, 1fr) minmax(15rem, 29%);
+  }
+  [data-discord-activity] .map-dock {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  [data-discord-activity] .action-scroll {
+    max-height: none;
+  }
+  [data-discord-activity] .action-scroll > .decision-grid {
+    height: 100%;
+  }
+}
+@media (max-width: 760px) {
+  .map-viewport {
+    height: clamp(14rem, 55dvh, 25rem);
+  }
+}
+
 .module-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(4.25rem, 1fr));

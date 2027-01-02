@@ -653,6 +653,7 @@ export function createMatchScreen(
           pending: Boolean(draft?.loading || sending),
           selectedSites: draft ? new Set(draft.sites.filter((site) => site !== null)) : null,
           offeredSites: draft?.offeredSites,
+          scrollMap: Boolean(activityClientId),
           toggleList() {
             mode = mode === "graph" ? "list" : "graph";
             render();

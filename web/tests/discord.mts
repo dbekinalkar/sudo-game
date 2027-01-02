@@ -339,7 +339,7 @@ async function checkActivityIframe() {
           if (reply) event.source.postMessage([1, reply], event.origin);
         });
         </script>
-        <iframe style="width:100%;height:850px;border:0" src="${activityOrigin}/?frame_id=test-frame&instance_id=${activityInstance}&platform=desktop"></iframe>`,
+        <iframe style="position:fixed;inset:0;width:100%;height:100dvh;border:0" src="${activityOrigin}/?frame_id=test-frame&instance_id=${activityInstance}&platform=desktop"></iframe>`,
     }),
   );
   try {
@@ -363,6 +363,31 @@ async function checkActivityIframe() {
       .catch(async (error) => {
         throw new Error(await frame.locator("body").innerText(), { cause: error });
       });
+    for (const [width, height] of [[1448, 540], [900, 460], [390, 600], [1640, 720]]) {
+      await page.setViewportSize({ width, height });
+      const map = frame.locator(".map-viewport");
+      const geometry = await map.evaluate(async (viewport) => {
+        // The board measures the rendered controls after an iframe resize.
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const match = document.querySelector(".match-app")!.getBoundingClientRect();
+        const graph = viewport.querySelector(".network-map")!.getBoundingClientRect();
+        const nodes = [...viewport.querySelectorAll<HTMLElement>("[data-node]")]
+          .map((node) => ({ id: node.dataset.node, box: node.getBoundingClientRect() }));
+        const overlap = nodes.flatMap(({ id, box }, index) => nodes.slice(index + 1)
+          .filter(({ box: other }) =>
+            box.left < other.right && box.right > other.left &&
+            box.top < other.bottom && box.bottom > other.top
+          )
+          .map((other) => [id, other.id]));
+        const clipped = nodes.filter(({ box }) =>
+          box.left < graph.left || box.right > graph.right ||
+          box.top < graph.top || box.bottom > graph.bottom
+        ).map(({ id }) => id);
+        return { height: match.height, width: match.width, overlap, clipped, count: nodes.length };
+      });
+      assert.deepEqual(geometry, { width, height, overlap: [], clipped: [], count: 12 });
+      await map.locator('[data-node="C2"]').click();
+    }
     for (const width of [1360, 740]) {
       await page.setViewportSize({ width, height: 900 });
       if (width > 760)

@@ -8,6 +8,7 @@ async function launch() {
     return;
   }
 
+  document.documentElement.dataset.discordActivity = "";
   const app = document.getElementById("app");
   const nav = document.querySelector<HTMLElement>(".site-nav");
   if (!nav || !app) throw new Error("The application page is incomplete.");

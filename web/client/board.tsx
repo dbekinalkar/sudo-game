@@ -62,6 +62,7 @@ export interface BoardControls {
   pending: boolean;
   selectedSites: ReadonlySet<string> | null;
   offeredSites?: ReadonlySet<string>;
+  scrollMap?: boolean;
   toggleList: () => void;
   openCard: (index: number, id: number) => void;
   phone: boolean;
@@ -366,22 +367,11 @@ const directions: Record<string, Point> = {
 
 export function Board({ controls }: { controls: BoardControls }) {
   const { assets } = useMatchUI();
-  const { view, options, list, draw, selected, aws, phone } = controls;
+  const { view, options, list, draw, selected, aws, phone, scrollMap } =
+    controls;
   const layout = controls.landscapes[view.map.toLowerCase()];
   const graph = useRef<RegionGraph>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  useLayoutEffect(() => {
-    const target = graph.current;
-    const surface = canvas.current;
-    if (list || !target || !surface) return;
-    target.routeLinks = view.links;
-    const paint = () => draw(surface, view, layout);
-    paint();
-    const observer = new ResizeObserver(paint);
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [draw, layout, list, view]);
-
   const legal = new Map(
     options
       .filter((option) => option.site)
@@ -413,7 +403,145 @@ export function Board({ controls }: { controls: BoardControls }) {
       boundary,
     );
   }
+  const regionTargets = offGrid.map(({ id }) => id).join(",");
+  useLayoutEffect(() => {
+    const target = graph.current;
+    const surface = canvas.current;
+    if (list || !target || !surface) return;
+    target.routeLinks = view.links;
+    const paint = () => draw(surface, view, layout);
+    paint();
+    const observer = new ResizeObserver(paint);
+    if (scrollMap && target.parentElement) {
+      observer.observe(target.parentElement);
+      for (const node of target.querySelectorAll("[data-node]"))
+        observer.observe(node);
+    } else {
+      observer.observe(target);
+    }
+    return () => observer.disconnect();
+  }, [draw, layout, list, regionTargets, scrollMap, view]);
+
   const playable = new Set(view.nodes.map(({ id }) => id));
+  const map = (
+    <div
+      ref={graph}
+      className={list ? "clearing-list" : "network-map"}
+      aria-label="Board clearings"
+      onClick={(event) => {
+        if (
+          !(event.target as Element).closest(
+            "button, .term-popover, .clearing-cell, .map-target-prompt",
+          )
+        )
+          controls.deselect();
+      }}
+      onKeyDown={(event) => {
+        const direction = directions[event.key];
+        const id = (event.target as HTMLElement).dataset.node;
+        const origin = id && coordinates[id];
+        if (!direction || !origin) return;
+        const next = [
+          ...event.currentTarget.querySelectorAll<HTMLElement>("[data-node]"),
+        ]
+          .map((element) => {
+            const [x, y] = coordinates[element.dataset.node ?? ""];
+            const dx = x - origin[0],
+              dy = y - origin[1];
+            const forward = dx * direction[0] + dy * direction[1];
+            const across = Math.abs(dx * direction[1] - dy * direction[0]);
+            return {
+              element,
+              cost: forward > 0 ? forward + across * 2 : Infinity,
+            };
+          })
+          .sort((a, b) => a.cost - b.cost)[0];
+        if (!Number.isFinite(next?.cost)) return;
+        event.preventDefault();
+        next.element.focus();
+      }}
+    >
+      {!list && <canvas ref={canvas} aria-hidden="true" />}
+      {!list &&
+        view.map.toLowerCase() === "outage" &&
+        Object.entries(layout.points)
+          .filter(([id]) => !playable.has(id))
+          .map(([id, [x, y]]) => (
+            <span
+              key={id}
+              className="covered-site"
+              style={{ left: x + "%", top: y + "%" }}
+            >
+              {id + " covered"}
+            </span>
+          ))}
+      {view.nodes.map((node) => (
+        <ClearingCell
+          key={node.id}
+          view={view}
+          layout={layout}
+          node={node}
+          state={choiceState(node.id)}
+          option={legal.get(node.id)}
+          controls={controls}
+        />
+      ))}
+      {offGrid.map((region) => {
+        const option = legal.get(region.id);
+        const occupants = view.players.filter(({ pawn }) => pawn === region.id);
+        const state = choiceState(region.id);
+        return (
+          <Button
+            key={region.id}
+            className={"region-target" + (option ? " legal-site" : "")}
+            aria-label={`Off-grid region ${region.id}${occupants.map((player) => ", " + player.faction + " " + player.profile).join("")}${option ? ", legal target" : ""}`}
+            aria-pressed={region.id === selected || state === "selected"}
+            data-node={region.id}
+            data-next-option={controls.pending ? undefined : option?.value}
+            data-choice-state={state}
+            data-choice-available={
+              state === "selected" && option ? "" : undefined
+            }
+            style={list ? undefined : mapPosition(coordinates[region.id])}
+            onClick={() => controls.pick(region.id)}
+          >
+            {region.id}
+            {occupants.map((player) => (
+              <span
+                key={player.seat}
+                className={assets.factionClass(player)}
+                title={player.faction + " · " + player.profile}
+              >
+                <FactionIcon player={player} />
+              </span>
+            ))}
+          </Button>
+        );
+      })}
+      {anchor && coordinates[anchor] && (
+        <section
+          className="map-target-prompt"
+          aria-label={controls.choiceLabel + " at " + anchor}
+          style={list ? undefined : mapPosition(coordinates[anchor], true)}
+        >
+          <strong>
+            <Text>{`${controls.choiceLabel} · ${anchor}`}</Text>
+          </strong>
+          {anchored.map((option) => (
+            <Button
+              key={option.value}
+              data-next-option={controls.pending ? undefined : option.value}
+              data-choice-state="selectable"
+              disabled={controls.pending}
+              onClick={() => controls.choose(option.value)}
+            >
+              <Text>{option.label}</Text>
+            </Button>
+          ))}
+        </section>
+      )}
+    </div>
+  );
   return (
     <>
       <div className="board-header">
@@ -491,125 +619,18 @@ export function Board({ controls }: { controls: BoardControls }) {
           </div>
         </header>
       </div>
-      <div
-        ref={graph}
-        className={list ? "clearing-list" : "network-map"}
-        aria-label="Board clearings"
-        onClick={(event) => {
-          if (
-            !(event.target as Element).closest(
-              "button, .term-popover, .clearing-cell, .map-target-prompt",
-            )
-          )
-            controls.deselect();
-        }}
-        onKeyDown={(event) => {
-          const direction = directions[event.key];
-          const id = (event.target as HTMLElement).dataset.node;
-          const origin = id && coordinates[id];
-          if (!direction || !origin) return;
-          const next = [
-            ...event.currentTarget.querySelectorAll<HTMLElement>("[data-node]"),
-          ]
-            .map((element) => {
-              const [x, y] = coordinates[element.dataset.node ?? ""];
-              const dx = x - origin[0],
-                dy = y - origin[1];
-              const forward = dx * direction[0] + dy * direction[1];
-              const across = Math.abs(dx * direction[1] - dy * direction[0]);
-              return {
-                element,
-                cost: forward > 0 ? forward + across * 2 : Infinity,
-              };
-            })
-            .sort((a, b) => a.cost - b.cost)[0];
-          if (!Number.isFinite(next?.cost)) return;
-          event.preventDefault();
-          next.element.focus();
-        }}
-      >
-        {!list && <canvas ref={canvas} aria-hidden="true" />}
-        {!list &&
-          view.map.toLowerCase() === "outage" &&
-          Object.entries(layout.points)
-            .filter(([id]) => !playable.has(id))
-            .map(([id, [x, y]]) => (
-              <span
-                key={id}
-                className="covered-site"
-                style={{ left: x + "%", top: y + "%" }}
-              >
-                {id + " covered"}
-              </span>
-            ))}
-        {view.nodes.map((node) => (
-          <ClearingCell
-            key={node.id}
-            view={view}
-            layout={layout}
-            node={node}
-            state={choiceState(node.id)}
-            option={legal.get(node.id)}
-            controls={controls}
-          />
-        ))}
-        {offGrid.map((region) => {
-          const option = legal.get(region.id);
-          const occupants = view.players.filter(
-            ({ pawn }) => pawn === region.id,
-          );
-          const state = choiceState(region.id);
-          return (
-            <Button
-              key={region.id}
-              className={"region-target" + (option ? " legal-site" : "")}
-              aria-label={`Off-grid region ${region.id}${occupants.map((player) => ", " + player.faction + " " + player.profile).join("")}${option ? ", legal target" : ""}`}
-              aria-pressed={region.id === selected || state === "selected"}
-              data-node={region.id}
-              data-next-option={controls.pending ? undefined : option?.value}
-              data-choice-state={state}
-              data-choice-available={
-                state === "selected" && option ? "" : undefined
-              }
-              style={list ? undefined : mapPosition(coordinates[region.id])}
-              onClick={() => controls.pick(region.id)}
-            >
-              {region.id}
-              {occupants.map((player) => (
-                <span
-                  key={player.seat}
-                  className={assets.factionClass(player)}
-                  title={player.faction + " · " + player.profile}
-                >
-                  <FactionIcon player={player} />
-                </span>
-              ))}
-            </Button>
-          );
-        })}
-        {anchor && coordinates[anchor] && (
-          <section
-            className="map-target-prompt"
-            aria-label={controls.choiceLabel + " at " + anchor}
-            style={list ? undefined : mapPosition(coordinates[anchor], true)}
-          >
-            <strong>
-              <Text>{`${controls.choiceLabel} · ${anchor}`}</Text>
-            </strong>
-            {anchored.map((option) => (
-              <Button
-                key={option.value}
-                data-next-option={controls.pending ? undefined : option.value}
-                data-choice-state="selectable"
-                disabled={controls.pending}
-                onClick={() => controls.choose(option.value)}
-              >
-                <Text>{option.label}</Text>
-              </Button>
-            ))}
-          </section>
-        )}
-      </div>
+      {scrollMap && !list ? (
+        <div
+          className="map-viewport"
+          role="region"
+          aria-label="Scrollable map"
+          tabIndex={0}
+        >
+          {map}
+        </div>
+      ) : (
+        map
+      )}
       <section className="hand-peek" aria-label="Your hand">
         <strong>{`Hand · ${view.hand.length}`}</strong>
         {view.hand.length ? (

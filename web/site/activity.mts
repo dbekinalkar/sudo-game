@@ -33,7 +33,8 @@ export async function openSharedRoom() {
   const { data } = await requestApi<{ room: string }>("/api/v1/activity/room", {
     instance: sdk.instanceId,
   });
-  location.assign(activityHref(`/rooms/${data.room}`));
+  sharedRoom = data.room;
+  return activityHref(`/rooms/${sharedRoom}`);
 }
 
 export function canInviteToActivity(room: string) {
@@ -100,4 +101,9 @@ export async function openActivity() {
   if (!session.signedIn)
     throw new Error("SUDO couldn’t keep your session in this Discord client.");
   sharedRoom = data.room;
+  if (
+    location.pathname === "/" ||
+    (sharedRoom && location.pathname === `/rooms/${sharedRoom}`)
+  )
+    history.replaceState(history.state, "", await openSharedRoom());
 }

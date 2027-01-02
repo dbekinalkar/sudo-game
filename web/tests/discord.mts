@@ -345,6 +345,13 @@ async function checkActivityIframe() {
   try {
     await page.goto("https://discord.com/sudo-activity-test");
     const frame = page.frameLocator("iframe");
+    const invite = frame.getByRole("button", { name: "Invite in Discord" });
+    await frame.getByRole("button", { name: "Ready", exact: true }).waitFor();
+    await invite.click({ timeout: 12000 });
+    await invite.locator("xpath=self::button[not(@disabled)]").waitFor();
+    assert(invited);
+    await frame.getByRole("button", { name: "Copy room code" }).waitFor();
+    await frame.getByRole("link", { name: "My rooms" }).click();
     const roomLink = frame.locator(`a.room-row[href^="${room}?"]`);
     await roomLink.waitFor({ timeout: 12000 }).catch(async (error) => {
       throw new Error(await frame.locator("body").innerText(), { cause: error });
@@ -373,11 +380,8 @@ async function checkActivityIframe() {
     }
     await frame.getByRole("link", { name: "My rooms" }).click();
     await frame.getByRole("button", { name: "Open Activity room" }).click();
-    const invite = frame.getByRole("button", { name: "Invite in Discord" });
-    await invite.click({ timeout: 12000 });
-    await invite.locator("xpath=self::button[not(@disabled)]").waitFor();
-    assert(invited);
-    await frame.getByRole("button", { name: "Copy room code" }).waitFor();
+    await invite.waitFor();
+    await frame.getByRole("button", { name: "Ready", exact: true }).waitFor();
   } finally {
     await context.close();
   }
@@ -415,9 +419,14 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
   const hosts = initial.flatMap((value, index) => value.host ? [index] : []);
   assert.equal(hosts.length, 1);
   assert.equal(initial[hosts[0]].seat, 1);
-  const clients = [sessions[hosts[0]], ...sessions.filter((_, index) => index !== hosts[0])];
+  const seats = [1, 2, 3, 4];
+  const clients = seats.map((seat) => sessions[initial.findIndex((value) => value.seat === seat)]);
+  assert(clients.every(Boolean), "Every Activity participant should have a distinct seat");
+  assert(initial.every(({ seats }) => seats?.filter(({ claimed }) => claimed).length === 4));
   const callSeat = <T,>(seat: number, operation: string, body?: unknown, status?: number) =>
     call<T>(clients[seat - 1], `${endpoint}/${operation}`, body, status);
+  await call(clients[0], shared, { instance: raceInstance });
+  assert.deepEqual(await lobby(clients[0]), initial[hosts[0]]);
   assert.equal(initial[hosts[0]].config?.players, 4);
   await callSeat(2, "configure", initial[hosts[0]].config, 403);
   const late = await signIn(lateId, raceInstance);
@@ -425,8 +434,9 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
   await call(late, shared, { instance: raceInstance }, 403);
   await call(late, `${endpoint}/join`, { seat: 2 }, 403);
   instances.set(raceInstance, [...matchIds, lateId]);
-  for (const seat of [2, 3, 4])
-    assert.equal((await callSeat<Lobby>(seat, "join", { seat })).seat, seat);
+  assert.deepEqual(await call(late, shared, { instance: raceInstance }, 409), {
+    error: "The Activity lobby is full.",
+  });
   assert.equal((await lobby(late)).seat, 0);
   await call(late, `${endpoint}/join`, { seat: 4 }, 409);
 
@@ -439,9 +449,9 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
   const isolated = await signIn(accountId, nextInstance);
   assert.equal(isolated.room, null);
   assert.notEqual((await call<{ room: string }>(isolated, shared, { instance: nextInstance })).room, id);
-  const seats = [1, 2, 3, 4];
   await Promise.all(seats.map((seat) => callSeat(seat, "ready", { ready: true })));
   await callSeat(1, "start", {});
+  await call(late, shared, { instance: raceInstance }, 409);
   await call(late, `${endpoint}/join`, { seat: 4 }, 409);
   await call(late, `${endpoint}/view`, undefined, 403);
   const views = await Promise.all(seats.map((seat) => callSeat<MatchProjection>(seat, "view")));
@@ -451,7 +461,7 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
     subscribeActivity(endpoint, client.cookie, index + 1),
   ));
   const browserView = await api(browserAccount, `${endpoint}/view`);
-  const accountSeat = sessions[hosts[0]] === sessions[0] ? 1 : 2;
+  const accountSeat = initial[0].seat;
   assert.deepEqual(await browserView.json(), views[accountSeat - 1]);
   const resumed = await call(isolated, `${endpoint}/view`);
   assert.deepEqual(resumed, views[accountSeat - 1]);
@@ -943,6 +953,9 @@ try {
   codes.set("approved", { id: accountId });
   codes.set("blocked", { id: unknownId });
   codes.set("wrong-instance", { id: accountId });
+  assert.equal((await activityApi("/api/v1/activity/room", {
+    body: { instance: activityInstance },
+  })).status, 401);
   assert.equal((await exchange("approved", activityInstance, { Origin: origin })).status, 403);
   for (const response of [
     await exchange("blocked"),

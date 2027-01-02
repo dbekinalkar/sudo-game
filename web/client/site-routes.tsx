@@ -40,7 +40,7 @@ interface SiteServices {
   notify: (text: string) => void;
   signIn: () => Promise<unknown>;
   createRoom: () => Promise<string>;
-  openActivityRoom: () => Promise<unknown>;
+  openActivityRoom: () => Promise<string>;
   listRooms: (
     cursor?: string,
   ) => Promise<{ rooms: RoomSummary[]; next: string | null }>;
@@ -106,7 +106,7 @@ function HostAction({ services }: { services: SiteServices }) {
         setBusy(true);
         try {
           if (!account.canCreateRoom) await services.signIn();
-          else if (shared) await services.openActivityRoom();
+          else if (shared) navigate(await services.openActivityRoom());
           else navigate(services.href(await services.createRoom()));
         } catch (error) {
           const failure = error as Error & {

@@ -350,16 +350,13 @@ export class Room extends DurableObject<WorkerEnv> {
 
   async dispatch({ operation, session, body }: RoomRequest) {
     let room = this.read();
-    if (operation === "create" || operation === "activity-open") {
+    const shared = operation === "activity-open";
+    if (operation === "create" || (shared && !room)) {
       if (!session) return failure("Guest session required.", 401);
-      const shared = operation === "activity-open";
       const expires = shared ? body.expiresAt : Date.now() + this.lifetime;
       if (typeof expires !== "number" || (shared && expires <= Date.now()))
         return failure("The Activity room expired. Open it again.", 409);
-      if (room) {
-        if (!shared) return failure("Room ID already used.", 409);
-        return response(await this.lobby(room, session, false));
-      }
+      if (room) return failure("Room ID already used.", 409);
       room = {
         config: shared
           ? { ...defaultConfig, players: 4, factions: defaultRoster.slice(0, 4) }
@@ -372,7 +369,7 @@ export class Room extends DurableObject<WorkerEnv> {
       };
       await this.ctx.storage.setAlarm(room.expires);
       this.save(room);
-      return response(await this.lobby(room, session), 201);
+      return response(await this.lobby(room, session, !shared), 201);
     }
     if (!room || Date.now() >= room.expires)
       return failure("This invite is missing or expired.", 404);
@@ -381,10 +378,17 @@ export class Room extends DurableObject<WorkerEnv> {
       : -1;
     if (operation === "lobby" || operation === "summary")
       return response(await this.lobby(room, session, operation === "lobby"));
-    if (operation === "join") {
-      if (index >= 0) return response(await this.lobby(room, session));
+    if (operation === "join" || shared) {
+      if (index >= 0) return response(await this.lobby(room, session, !shared));
       if (room.record) return failure("The match has already started.", 409);
-      const { seat } = body;
+      let seat = body.seat;
+      if (shared) {
+        const vacant = room.members.findIndex((member) => !member);
+        const firstOpenSeat = (vacant < 0 ? room.members.length : vacant) + 1;
+        if (firstOpenSeat > room.config.players)
+          return failure("The Activity lobby is full.", 409);
+        seat = firstOpenSeat;
+      }
       if (
         !session ||
         typeof seat !== "number" || !Number.isInteger(seat) ||
@@ -547,6 +551,6 @@ export class Room extends DurableObject<WorkerEnv> {
     this.save(room);
     if (operation === "start") await this.publish("match", 0);
     else await this.publish("lobby", room.revision);
-    return response(await this.lobby(room, session));
+    return response(await this.lobby(room, session, !shared));
   }
 }

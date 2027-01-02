@@ -45,6 +45,12 @@ function chatRequest(env: WorkerEnv, path: string, method: string, body: FormDat
   });
 }
 
+export function sendInvitation(env: WorkerEnv, channel: string, data: object, nonce: string) {
+  return chatRequest(env, `/channels/${channel}/messages`, "POST", JSON.stringify({
+    ...data, nonce, enforce_nonce: true,
+  }));
+}
+
 export async function putScoreboard(env: WorkerEnv, chat: {
   channel: string; message?: string; nonce: string; url: string;
 }, scoreboard: ChatScoreboard) {

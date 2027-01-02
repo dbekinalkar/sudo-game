@@ -61,7 +61,7 @@ The map shows clearing tokens and recent action highlights. Open a clearing’s 
 
 ## Launch from Discord chat
 
-Run `/sudo` in a Discord channel or DM where the Activity app is available. Discord opens the Activity and SUDO creates or joins the lobby for that instance.
+Run `/sudo` in a Discord channel or DM where the Activity app is available. Discord opens the Activity and SUDO posts an invitation in the chat. Other players can choose **Join SUDO** to open the same Activity in Discord or **Open in browser** to go directly to the match.
 
 For a game launched with `/sudo`, SUDO posts an image scoreboard in the originating channel and edits that message as its contents change. When the match starts and whenever the turn or required responder changes, SUDO mentions the player it is waiting for. This requires the app's bot to have **View Channel**, **Send Messages**, and **Attach Files** in that channel. Server installs that only authorized slash commands need to authorize the bot as well. [Discord server installation](https://docs.discord.com/developers/quick-start/getting-started#installing-your-app)
 

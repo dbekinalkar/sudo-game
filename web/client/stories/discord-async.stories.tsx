@@ -96,6 +96,22 @@ function ChatPreview() {
   );
 }
 
+function ChatInvitationPreview() {
+  const [joined, setJoined] = useState(false);
+  return (
+    <section style={{ padding: 16, background: "#25272a", color: "#ecefea" }}>
+      <p>
+        <strong>SUDO</strong> · Join the game
+      </p>
+      <button onClick={() => setJoined(true)}>Join SUDO</button>{" "}
+      <a href="/rooms/example" onClick={(event) => event.preventDefault()}>
+        Open in browser
+      </a>
+      <p role="status">{joined ? "Opened the SUDO Activity." : ""}</p>
+    </section>
+  );
+}
+
 const meta = {
   title: "SUDO/Discord async play",
   parameters: { layout: "fullscreen" },
@@ -129,4 +145,8 @@ export const MissedMoves: Story = {
 
 export const ChatScoreboard: Story = {
   render: () => <ChatPreview />,
+};
+
+export const ChatInvitation: Story = {
+  render: () => <ChatInvitationPreview />,
 };

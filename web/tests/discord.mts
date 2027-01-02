@@ -29,6 +29,15 @@ const lateId = "406000000000000004";
 const chatChannel = "406000000000000100";
 const scoreboardId = "406000000000000200";
 const chatPosts: { method: string; scoreboard: boolean; content: string; users?: string[] }[] = [];
+type Invitation = {
+  content: string;
+  flags?: number;
+  allowed_mentions: { parse: string[] };
+  components: { type: number; components: { type: number; style: number; label: string; custom_id?: string; url?: string }[] }[];
+};
+const chatInvitations: Invitation[] = [];
+const botInvitations: (Invitation & { nonce: string; enforce_nonce: boolean })[] = [];
+const privateMatchLinks: { content: string; flags: number }[] = [];
 const interactionKeys = generateKeyPairSync("ed25519");
 const activityAllowlist = [...matchIds, lateId].join(",");
 const instances = new Map([
@@ -118,7 +127,21 @@ async function start(
         if (url.pathname.endsWith("/callback")) {
           assert.equal(url.searchParams.get("with_response"), "true");
           assert.deepEqual(await request.json(), { type: 12 });
-          return Response.json({ resource: { activity_instance: { id: raceInstance } } });
+          if (url.pathname.endsWith("/unavailable.token/callback"))
+            return new Response(null, { status: 503 });
+          const instance = url.pathname.endsWith("/stale.token/callback") ? nextInstance : raceInstance;
+          return Response.json({ resource: { activity_instance: { id: instance } } });
+        }
+        if (url.pathname === `/api/v10/webhooks/${clientId}/test.token`) {
+          assert.equal(request.method, "POST");
+          chatInvitations.push(await request.json() as Invitation);
+          return Response.json({ id: "406000000000000202" });
+        }
+        if (url.pathname === `/api/v10/webhooks/${clientId}/bot-fallback.token`)
+          return new Response(null, { status: 403 });
+        if (url.pathname === `/api/v10/webhooks/${clientId}/stale.token`) {
+          privateMatchLinks.push(await request.json() as typeof privateMatchLinks[number]);
+          return Response.json({ id: "406000000000000203" });
         }
         if (url.pathname.startsWith(`/api/v10/channels/${chatChannel}/messages`)) {
           assert.equal(request.headers.get("Authorization"), "Bot test-bot");
@@ -134,6 +157,11 @@ async function start(
             if (request.method === "PATCH") assert(url.pathname.endsWith("/" + scoreboardId));
           } else {
             data = await request.json() as typeof data;
+            if (data.content === "**SUDO** · Join the game") {
+              assert.equal(request.method, "POST");
+              botInvitations.push(data as typeof botInvitations[number]);
+              return Response.json({ id: "406000000000000204" });
+            }
             assert.equal(data.allowed_mentions.users?.length, 1);
           }
           assert.deepEqual(data.allowed_mentions.parse, []);
@@ -551,7 +579,7 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
     assert.equal(response.status, status, JSON.stringify(data));
     return data;
   }
-  const launch = await signedInteraction({
+  const command = {
     type: 2,
     application_id: clientId,
     data: { type: 1, name: "sudo" },
@@ -559,8 +587,50 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
     channel_id: chatChannel,
     id: "406000000000000101",
     token: "test.token",
-  });
+  };
+  const launch = await signedInteraction(command);
   assert.equal(launch.status, 202);
+  const waitForMessage = async <T,>(messages: T[]) => {
+    const deadline = Date.now() + 5000;
+    while (!messages.length && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    assert(messages.length, "Expected a chat message before anyone signs in");
+    return messages[0];
+  };
+  const invitation = await waitForMessage(chatInvitations);
+  assert.equal(invitation.flags, undefined);
+  assert.deepEqual(invitation.allowed_mentions, { parse: [] });
+  const [joinButton, browserButton] = invitation.components[0].components;
+  assert.equal(joinButton.label, "Join SUDO");
+  assert.equal(joinButton.style, 1);
+  assert.equal(browserButton.style, 5);
+  const join = {
+    type: 3,
+    application_id: clientId,
+    data: { component_type: 2, custom_id: joinButton.custom_id },
+    member: { user: { id: matchIds[1] } },
+    channel_id: chatChannel,
+    id: "406000000000000102",
+    token: "join.token",
+  };
+  assert.equal((await signedInteraction({ ...join, channel_id: scoreboardId })).status, 400);
+  const blocked = await signedInteraction({ ...join, member: { user: { id: unknownId } } });
+  assert.equal((await blocked.json()).data.flags, 64);
+  assert.equal((await signedInteraction(join)).status, 202);
+  assert.equal((await signedInteraction({
+    ...join, id: "406000000000000104", token: "stale.token",
+  })).status, 202);
+  assert.deepEqual(await waitForMessage(privateMatchLinks), {
+    content: `Open the original SUDO match in your browser: ${browserButton.url}`,
+    flags: 64,
+  });
+  const fallbackId = "406000000000000105";
+  assert.equal((await signedInteraction({
+    ...command, id: fallbackId, token: "bot-fallback.token",
+  })).status, 202);
+  assert.deepEqual(await waitForMessage(botInvitations), {
+    ...invitation, nonce: fallbackId, enforce_nonce: true,
+  });
   const waitForChat = async (predicate: (post: typeof chatPosts[number]) => boolean) => {
     const deadline = Date.now() + 12000;
     while (!chatPosts.some(predicate) && Date.now() < deadline)
@@ -573,6 +643,8 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
     sessions.map((session) => call<{ room: string }>(session, shared, { instance: raceInstance })),
   );
   const id = launches[0].room;
+  assert.equal(browserButton.url, `${origin}/rooms/${id}`);
+  assert.equal(joinButton.custom_id, `sudo:join:${chatChannel}:${id}`);
   assert(launches.every((result) => result.room === id));
   const endpoint = `/api/v1/rooms/${id}`;
   const lobby = (session: Awaited<ReturnType<typeof signIn>>) => call<Lobby>(session, `${endpoint}/lobby`);
@@ -744,6 +816,14 @@ async function checkChatLaunch() {
   assert.equal((await post({ ...launch, data: { type: 1, name: "other" }, user: { id: accountId } })).status, 400);
   assert.deepEqual(await (await post({ ...launch, user: { id: accountId } })).json(), { type: 12 });
   assert.deepEqual(await (await post({ ...launch, member: { user: { id: accountId } } })).json(), { type: 12 });
+  const fallback = await post({
+    ...launch, user: { id: accountId }, channel_id: chatChannel,
+    id: "406000000000000103", token: "unavailable.token",
+  });
+  const fallbackInvite = await fallback.json();
+  assert.equal(fallbackInvite.type, 4);
+  assert.equal(fallbackInvite.data.flags, undefined);
+  assert.equal(fallbackInvite.data.components[0].components[0].custom_id, `sudo:join:${chatChannel}`);
   assert.deepEqual(await (await post({ ...launch, user: { id: unknownId } })).json(), {
     type: 4,
     data: { content: "This Discord account is not on the staging allowlist.", flags: 64 },

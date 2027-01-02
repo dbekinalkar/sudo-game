@@ -148,6 +148,13 @@ export function createMatchScreen(
   const mixer = soundMixer();
   const phone = matchMedia("(max-width: 760px)");
   let disposed = false;
+  let replaying = false;
+  let skipReplay = false;
+  const replayControls = h("div", { class: "catch-up-controls", hidden: true },
+    "Catching up",
+    h("button", { type: "button", onclick: () => { skipReplay = true; } }, "Skip replay"),
+  );
+  root.append(replayControls);
   const resize = () => {
     if (!phone.matches && navigation.tab === "Actions") navigate({ type: "tab", tab: "Board" });
     render();
@@ -468,7 +475,7 @@ export function createMatchScreen(
   function render() {
     if (!view || disposed) return;
     const { tab, selected, phoneMenu } = navigation;
-    saveSetupDraft();
+    if (!replaying) saveSetupDraft();
     const activeControl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const actionScroll = main.querySelector<HTMLElement>(".action-scroll");
     const tabScroll = main.querySelector(".tab-scroll");
@@ -797,7 +804,7 @@ export function createMatchScreen(
     }
   }
 
-  return {
+  const screen = {
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -883,5 +890,57 @@ export function createMatchScreen(
       void loadActions(view.revision);
       if (draft && !sending) void queryDraft();
     },
+    async catchUp(history: MatchProjection[], next: MatchProjection, onSeen?: (revision: number) => void) {
+      if (!history.length || feedback.reduced()) {
+        screen.update(next, false);
+        return;
+      }
+      const previous = view;
+      const previousResult = result;
+      const previousNavigation = navigation;
+      const interrupted = () => disposed || document.hidden ||
+        document.documentElement.hasAttribute("data-discord-collapsed");
+      replaying = true;
+      skipReplay = false;
+      main.inert = true;
+      replayControls.hidden = false;
+      navigate({ type: "tab", tab: "Board", closeMenu: true });
+      try {
+        view = history[0];
+        result = view.results?.at(-1);
+        render();
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        for (const frame of [...history.slice(1), next]) {
+          if (interrupted() || skipReplay) break;
+          const seenFrame = view.results?.at(-1)?.frame ?? -1;
+          const changes = frame.results?.filter(({ frame }) => frame > seenFrame) ?? [];
+          for (const entry of changes) {
+            if (interrupted() || skipReplay) break;
+            highlightResult(main, entry);
+            await animateResult(main, effects, entry, [], null, { quick: true });
+          }
+          if (interrupted() || skipReplay) break;
+          view = frame;
+          result = frame.results?.at(-1);
+          render();
+          if (frame !== next && onSeen) {
+            await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+            if (!interrupted()) onSeen(frame.revision);
+          }
+        }
+      } finally {
+        view = previous;
+        result = previousResult;
+        navigation = previousNavigation;
+        replaying = false;
+        main.inert = false;
+        replayControls.hidden = true;
+        if (!disposed && !document.hidden) {
+          if (next.revision === view?.revision) render();
+          else screen.update(next, false);
+        }
+      }
+    },
   };
+  return screen;
 }

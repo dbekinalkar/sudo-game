@@ -5,8 +5,11 @@ import type { WorkerEnv } from "./env.mts";
 import { actionMenu, actionText, legalChoices } from "../engine/choices.mts";
 import { passEmptyInterrupts } from "../engine/battle-pace.mts";
 import type { ChoiceView } from "../engine/choice-view.mts";
+import type { MatchProjection } from "../client/protocol.ts";
+import type { ChatScoreboard } from "../site/chat-scoreboard.mts";
+import { putScoreboard, retryDelay, sendTurnMention, snowflake } from "./chat.mts";
 import { loadEngine } from "./engine.mts";
-import { rosterError, wormPacks } from "../site/setup.mts";
+import { factions, rosterError, wormPacks } from "../site/setup.mts";
 
 const defaultRoster = ["microsoft", "ibm", "gnu", "virus", "worm"];
 const maps = [
@@ -44,6 +47,17 @@ type RoomConfiguration = {
 type Member = { session: string; ready: boolean };
 type Receipt = { id: string; action: string; expected: number; revision: number };
 type Subscription = { seat: number; expires: number; activity: boolean };
+type Chat = {
+  room: string;
+  channel: string;
+  url: string;
+  expires: number;
+  due?: number;
+  message?: string;
+  replaced?: string;
+  scoreboard?: string;
+  notified?: string;
+};
 
 type StoredRoom = {
   config: RoomConfiguration;
@@ -176,6 +190,9 @@ export class Room extends DurableObject<WorkerEnv> {
     this.sql.exec(
       "CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY, data TEXT NOT NULL)",
     );
+    this.sql.exec("CREATE TABLE IF NOT EXISTS history (revision INTEGER PRIMARY KEY, record TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS seen (seat INTEGER PRIMARY KEY, revision INTEGER NOT NULL, record TEXT)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS chat (id INTEGER PRIMARY KEY, data TEXT NOT NULL)");
     this.engine = null;
     this.loaded = null;
   }
@@ -229,6 +246,7 @@ export class Room extends DurableObject<WorkerEnv> {
   }
 
   async publish(scope: "lobby" | "match", revision: number) {
+    await this.queueChat();
     const sockets = this.ctx.getWebSockets();
     if (!sockets.length) return;
     await this.ctx.storage.sync();
@@ -262,16 +280,124 @@ export class Room extends DurableObject<WorkerEnv> {
   }
 
   async alarm() {
-    const room = this.read();
-    if (room && Date.now() >= room.expires) {
-      this.sql.exec("DELETE FROM room");
-      this.engine = null;
-      this.loaded = null;
-      for (const socket of this.ctx.getWebSockets())
-        closeSubscription(socket, 4004, "Room expired");
-    } else if (room) {
-      await this.ctx.storage.setAlarm(room.expires);
+    await this.ctx.blockConcurrencyWhile(async () => {
+      const room = this.read();
+      const chat = this.readChat();
+      const expires = room?.expires ?? chat?.expires;
+      if (expires == null) return;
+      if (Date.now() >= expires) {
+        this.sql.exec("DELETE FROM room");
+        this.sql.exec("DELETE FROM history");
+        this.sql.exec("DELETE FROM seen");
+        this.sql.exec("DELETE FROM chat");
+        this.engine = null;
+        this.loaded = null;
+        for (const socket of this.ctx.getWebSockets())
+          closeSubscription(socket, 4004, "Room expired");
+        return;
+      }
+      if (room && chat?.due && chat.due <= Date.now()) {
+        delete chat.due;
+        try {
+          await this.flushChat(room, chat);
+        } catch {
+          chat.due = Date.now() + 30_000;
+          console.warn("Discord chat update will be retried.");
+        }
+        this.saveChat(chat);
+      }
+      await this.ctx.storage.setAlarm(Math.min(expires, chat?.due ?? expires));
+    });
+  }
+
+  private readChat() {
+    const row = this.sql.exec<{ data: string }>("SELECT data FROM chat WHERE id = 1").toArray()[0];
+    return row ? JSON.parse(row.data) as Chat : null;
+  }
+
+  private saveChat(chat: Chat) {
+    this.sql.exec("INSERT OR REPLACE INTO chat VALUES (1, ?)", JSON.stringify(chat));
+  }
+
+  attachDiscordChat(room: string, channel: string, url: string, expires: number) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      if (this.readChat()) return;
+      this.saveChat({ room, channel, url, expires });
+      if (this.read()) await this.queueChat();
+      else await this.ctx.storage.setAlarm(expires);
+    });
+  }
+
+  private async queueChat() {
+    const chat = this.readChat();
+    if (!chat || chat.due) return;
+    chat.due = Date.now() + 1500;
+    this.saveChat(chat);
+    await this.ctx.storage.setAlarm(Math.min(chat.expires, chat.due));
+  }
+
+  private async flushChat(room: StoredRoom, chat: Chat) {
+    const members = room.members.flatMap((member) => member ? [member.session] : []);
+    if (!members.length) return;
+    const users = new Map((await this.accounts.chatSeats(members))
+      .map(({ subject, ...user }) => [subject, user]));
+    const engine = room.record ? await this.match(room.record) : null;
+    if (room.record && !engine) throw new Error("Could not read the scoreboard");
+    const view: (MatchProjection & { placementSeat?: number }) | null = engine
+      ? JSON.parse(engineCall(engine, "view", 1)) : null;
+    const scoreboard: ChatScoreboard = {
+      progress: view?.winner ? `Match complete · Turn ${view.turn}`
+        : view?.turn ? `Turn ${view.turn}`
+          : view ? "Setup · Turn 0" : "Lobby · Turn 0",
+      players: Array.from({ length: room.config.players }, (_, index) => {
+        const member = room.members[index];
+        const player = view?.players[index];
+        const faction = player?.faction ?? (room.config.setup === "draft"
+          ? "Pending draft"
+          : factions.find(([id]) => id === room.config.factions[index])?.[1] ?? "Unassigned");
+        return {
+          faction,
+          name: member ? users.get(member.session)?.username ?? `Seat ${index + 1}` : "Open seat",
+          score: player?.scoreRemoved ? null : player?.score ?? 0,
+        };
+      }),
+    };
+    const fingerprint = JSON.stringify(scoreboard);
+    if (!chat.message || chat.scoreboard !== fingerprint) {
+      const receipt = await putScoreboard(this.env, {
+        ...chat, nonce: "s" + chat.room.slice(0, 12) + (chat.replaced?.slice(-10) ?? ""),
+      }, scoreboard);
+      if (receipt.ok) {
+        const { id } = await receipt.json<{ id?: string }>();
+        if (!snowflake(id)) throw new Error("Discord did not return a scoreboard message");
+        chat.message = id;
+        chat.scoreboard = fingerprint;
+        this.saveChat(chat);
+      } else if (receipt.status === 404 && chat.message) {
+        chat.replaced = chat.message;
+        delete chat.message;
+        chat.due = Date.now() + 1500;
+        return;
+      } else {
+        if (receipt.status === 429 || receipt.status >= 500)
+          chat.due = Date.now() + await retryDelay(receipt);
+        return;
+      }
     }
+    if (!view || view.winner) return;
+    const waiting = view.keepReady?.findIndex((ready) => !ready) ?? -1;
+    const seat = view.response?.responder ?? view.placementSeat ??
+      (waiting >= 0 ? waiting + 1 : view.active);
+    const member = room.members[seat - 1];
+    const user = member && users.get(member.session)?.id;
+    if (!snowflake(user)) return;
+    const prompt = `${view.turn}/${seat}`;
+    if (chat.notified === prompt) return;
+    const receipt = await sendTurnMention(this.env, chat.channel, user, chat.url,
+      `t${chat.room.slice(0, 12)}-${view.revision.toString(36)}`);
+    if (receipt.ok) chat.notified = prompt;
+    else if (receipt.status === 429 || receipt.status >= 500)
+      chat.due = Date.now() + await retryDelay(receipt);
   }
 
   read(): StoredRoom | null {
@@ -286,6 +412,35 @@ export class Room extends DurableObject<WorkerEnv> {
       "INSERT OR REPLACE INTO room (id, data) VALUES (1, ?)",
       JSON.stringify(room),
     );
+  }
+
+  archive(room: StoredRoom, revision: number) {
+    if (!room.config.asynchronous || !room.record) return;
+    this.sql.exec("INSERT OR REPLACE INTO history VALUES (?, ?)", revision, room.record);
+    this.sql.exec("DELETE FROM history WHERE revision < ?", revision - 15);
+  }
+
+  async history(seat: number, { after, before }: RoomRequest["body"]) {
+    if (
+      typeof after !== "string" || !/^\d{1,15}$/.test(after) ||
+      typeof before !== "string" || !/^\d{1,15}$/.test(before)
+    ) return failure("Invalid match history range.", 400);
+    const records = this.sql.exec<{ revision: number; record: string }>(
+      "SELECT revision, record FROM history WHERE revision > ? AND revision < ? ORDER BY revision DESC LIMIT 7",
+      Number(after), Number(before),
+    ).toArray().reverse();
+    const baseline = this.sql.exec<{ revision: number; record: string }>(
+      `SELECT revision, record FROM history WHERE revision = ?
+       UNION ALL SELECT revision, record FROM seen WHERE seat = ? AND revision = ? AND record IS NOT NULL
+       LIMIT 1`, Number(after), seat, Number(after),
+    ).toArray()[0];
+    if (baseline && baseline.revision < Number(before)) records.unshift(baseline);
+    if (!records.length) return response([]);
+    const engine = await loadEngine();
+    return response(records.flatMap(({ record }) => {
+      if (JSON.parse(engineCall(engine, "restore", record)).error) return [];
+      return [JSON.parse(engineCall(engine, "view", seat))];
+    }));
   }
 
   async lobby(room: StoredRoom, session: string | null, includeNames = true) {
@@ -373,6 +528,7 @@ export class Room extends DurableObject<WorkerEnv> {
       };
       await this.ctx.storage.setAlarm(room.expires);
       this.save(room);
+      if (shared) await this.queueChat();
       return response(await this.lobby(room, session, !shared), 201);
     }
     if (!room || Date.now() >= room.expires)
@@ -405,8 +561,11 @@ export class Room extends DurableObject<WorkerEnv> {
       room.members[seat - 1] = { session, ready: false };
     } else {
       if (index < 0) return failure("Claim a seat to access the match.", 403);
+      if (operation === "history")
+        return room.config.asynchronous ? this.history(index + 1, body) : response([]);
       if (
         operation === "view" ||
+        operation === "seen" ||
         operation === "action" ||
         operation === "choices"
       ) {
@@ -414,8 +573,27 @@ export class Room extends DurableObject<WorkerEnv> {
         const engine = await this.match(room.record);
         if (!engine)
           return failure("The saved match could not be restored.", 500);
-        if (operation === "view") {
-          return response(JSON.parse(engineCall(engine, "view", index + 1)));
+        if (operation === "view" || operation === "seen") {
+          const view = JSON.parse(engineCall(engine, "view", index + 1));
+          if (operation === "view") {
+            if (!room.config.asynchronous) return response(view);
+            const seen = this.sql.exec<{ revision: number }>("SELECT revision FROM seen WHERE seat = ?", index + 1).toArray()[0];
+            return response({ ...view, seenRevision: seen?.revision ?? null });
+          }
+          const { revision } = body;
+          if (!room.config.asynchronous || typeof revision !== "number" ||
+              !Number.isSafeInteger(revision) || revision < 0 || revision > view.revision)
+            return failure("Invalid seen revision.", 400);
+          const record = revision === view.revision ? room.record : this.sql
+            .exec<{ record: string }>("SELECT record FROM history WHERE revision = ?", revision)
+            .toArray()[0]?.record ?? null;
+          this.sql.exec(
+            `INSERT INTO seen VALUES (?, ?, ?) ON CONFLICT(seat) DO UPDATE
+             SET revision = excluded.revision, record = excluded.record
+             WHERE excluded.revision > seen.revision`,
+            index + 1, revision, record,
+          );
+          return response({});
         }
         if (operation === "choices") {
           const { revision, command, prefix = [] } = body;
@@ -486,7 +664,10 @@ export class Room extends DurableObject<WorkerEnv> {
           expected: revision,
           revision: nextRevision,
         };
-        this.save(room);
+        this.ctx.storage.transactionSync(() => {
+          this.save(room);
+          this.archive(room, nextRevision);
+        });
         this.loaded = saved;
         await this.publish("match", nextRevision);
         return response({ revision: nextRevision });
@@ -557,7 +738,10 @@ export class Room extends DurableObject<WorkerEnv> {
       }
     }
     room.revision++;
-    this.save(room);
+    this.ctx.storage.transactionSync(() => {
+      this.save(room);
+      if (operation === "start") this.archive(room, 0);
+    });
     if (operation === "start") await this.publish("match", 0);
     else await this.publish("lobby", room.revision);
     return response(await this.lobby(room, session, !shared));

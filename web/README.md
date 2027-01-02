@@ -39,7 +39,7 @@ npx --no-install wrangler dev --ip 127.0.0.1 --port 8787 --var LOCAL_GUEST_HOSTS
 
 Open [SUDO](http://127.0.0.1:8787) and choose **Create room** as a guest. Set the player count, map, deck, setup mode, and factions, then copy the invite. Each guest opens it in a separate browser profile or browser context, claims a seat, and marks ready. The host starts once all seats are ready. The guest host flag applies to the loopback development server. Staging requires approved Discord accounts, and production guests can join by invite.
 
-For play across different schedules, enable **Asynchronous play** in the lobby settings before starting. SUDO automatically passes the Interrupt and Counter prompts when the responding player has no legal Interrupt or alternative response. Other battle decisions still wait for the player.
+For play across different schedules, enable **Asynchronous play** in the lobby settings before starting. SUDO automatically passes the Interrupt and Counter prompts when the responding player has no legal Interrupt or alternative response. Other battle decisions still wait for the player. SUDO remembers the last revision shown to each seat and replays recent missed moves when the player returns. Signing in to the same Discord account carries that position across devices. **Skip replay** jumps to the current board.
 
 Room updates use WebSockets by default. Actions and seat-specific views still use HTTP. If the connection drops, the client retries the socket and fetches a fresh view when it reconnects. The standalone site and Discord Activity have separate server switches, `ROOM_WEBSOCKETS` and `ACTIVITY_WEBSOCKETS`. Setting one to `false` disables live updates on that surface.
 
@@ -62,6 +62,8 @@ The map shows clearing tokens and recent action highlights. Open a clearing’s 
 ## Launch from Discord chat
 
 Run `/sudo` in a Discord channel or DM where the Activity app is available. Discord opens the Activity and SUDO creates or joins the lobby for that instance.
+
+For a game launched with `/sudo`, SUDO posts an image scoreboard in the originating channel and edits that message as its contents change. When the match starts and whenever the turn or required responder changes, SUDO mentions the player it is waiting for. This requires the app's bot to have **View Channel**, **Send Messages**, and **Attach Files** in that channel. Server installs that only authorized slash commands need to authorize the bot as well. [Discord server installation](https://docs.discord.com/developers/quick-start/getting-started#installing-your-app)
 
 Use **Share** during a match to post a PNG of the compact scoreboard through Discord’s share dialog. The image contains SUDO, the turn count, factions, player names, and VP. On mobile, use **Save image** to share or save the PNG using your device.
 

@@ -1,5 +1,7 @@
-import { failure, stagingAllows } from "./auth.mts";
-import { activityConfiguration } from "./discord.mts";
+import { failure, randomId, stagingAllows } from "./auth.mts";
+import { snowflake } from "./chat.mts";
+import { activityConfiguration, validActivityInstance } from "./discord.mts";
+import { roomLifetimeMs } from "./room.mts";
 import type { WorkerEnv } from "./env.mts";
 
 const maxBodyBytes = 32 * 1024;
@@ -10,6 +12,11 @@ function decodeHex(value: string) {
 }
 
 type Interaction = {
+  id?: string;
+  token?: string;
+  guild_id?: string;
+  channel_id?: string;
+  channel?: { id?: string };
   type?: number;
   application_id?: string;
   data?: { type?: number; name?: string };
@@ -17,7 +24,7 @@ type Interaction = {
   member?: { user?: { id?: string } };
 };
 
-export async function discordInteraction(request: Request, env: WorkerEnv) {
+export async function discordInteraction(request: Request, env: WorkerEnv, ctx: ExecutionContext) {
   if (request.method !== "POST")
     return failure("Use POST.", 405, { Allow: "POST" });
   const activity = activityConfiguration(env);
@@ -87,6 +94,41 @@ export async function discordInteraction(request: Request, env: WorkerEnv) {
       data: { content: "This Discord account is not on the staging allowlist.", flags: 64 },
     });
 
-  // Discord launches the Activity. The iframe joins the lobby for its instance.
-  return Response.json({ type: 12 });
+  const channel = interaction.channel_id ?? interaction.channel?.id;
+  const interactionId = interaction.id;
+  const token = interaction.token;
+  if (!snowflake(channel) || !snowflake(interactionId) ||
+      typeof token !== "string" || !/^[\w.-]{1,2048}$/.test(token))
+    return Response.json({ type: 12 });
+
+  // Ask Discord for the instance it actually launches or joins. The channel
+  // association comes only from this signed interaction, never the iframe.
+  const reply = await fetch(
+    `https://discord.com/api/v10/interactions/${interactionId}/${token}/callback?with_response=true`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: 12 }),
+      redirect: "error",
+      signal: AbortSignal.timeout(1800),
+    },
+  ).catch(() => null);
+  if (!reply?.ok) return Response.json({ type: 12 });
+  ctx.waitUntil((async () => {
+    const callback = await reply.json<{
+      interaction?: { activity_instance_id?: string };
+      resource?: { activity_instance?: { id?: string } };
+    }>();
+    let instance = callback.resource?.activity_instance?.id ?? callback.interaction?.activity_instance_id;
+    if (snowflake(instance)) {
+      const guild = interaction.guild_id;
+      instance = `i-${instance}-${snowflake(guild) ? `gc-${guild}` : "pc"}-${channel}`;
+    }
+    if (!validActivityInstance(instance) || !env.DISCORD_REDIRECT_URI) return;
+    const { room, expires } = await env.ACCOUNTS.getByName("accounts")
+      .bindActivityRoom(activity.clientId, instance, randomId(), roomLifetimeMs(env));
+    const url = new URL(`/rooms/${room}`, env.DISCORD_REDIRECT_URI).href;
+    await env.ROOMS.getByName(room).attachDiscordChat(room, channel, url, expires);
+  })().catch(() => console.warn("Could not associate the Discord chat with its Activity.")));
+  return new Response(null, { status: 202 });
 }

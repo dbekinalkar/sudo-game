@@ -3,6 +3,7 @@
   "workers_dev": false,
   "main": "./worker/index.mts",
   "compatibility_date": "2026-12-24",
+  "rules": [{ "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true }],
   "durable_objects": {
     "bindings": [
       {

@@ -75,6 +75,10 @@ function capture(name: string, seat: number, command?: string, depth = 1) {
 
 start(28, "microsoft ibm", "");
 capture("discord-campus-setup", 1, "setup-microsoft", 4);
+reachCheckpoint(call, "1 setup-microsoft A1 A2 A1 B1");
+capture("discord-catch-up-placement", 1);
+reachCheckpoint(call, "2 setup-ibm D3 compiler");
+capture("discord-catch-up-current", 1);
 
 start(
   1,

@@ -26,6 +26,9 @@ const nextInstance = "i-returned-activity";
 const raceInstance = "i-four-player-activity";
 const matchIds = [accountId, "406000000000000001", "406000000000000002", "406000000000000003"];
 const lateId = "406000000000000004";
+const chatChannel = "406000000000000100";
+const scoreboardId = "406000000000000200";
+const chatPosts: { method: string; scoreboard: boolean; content: string; users?: string[] }[] = [];
 const interactionKeys = generateKeyPairSync("ed25519");
 const activityAllowlist = [...matchIds, lateId].join(",");
 const instances = new Map([
@@ -60,10 +63,10 @@ async function start(
     activitySockets = false,
   }: { discordOnly?: boolean; allowlist?: string; localGuestHosts?: boolean; activity?: boolean; roomSockets?: boolean; activitySockets?: boolean } = {},
 ) {
-  const wasm = (await readdir(directory)).find((file) =>
-    file.endsWith(".wasm"),
-  );
-  assert(wasm, "Wrangler did not create the WASM module");
+  const modules = await readdir(directory);
+  const wasm = modules.filter((file) => file.endsWith(".wasm"));
+  const data = modules.filter((file) => file.endsWith(".ttf"));
+  assert(wasm.length >= 2, "Wrangler did not create both WASM modules");
   return new Miniflare(
     convertV4MiniflareOptions({
       host: "127.0.0.1",
@@ -72,7 +75,8 @@ async function start(
       modulesRoot: directory,
       modules: [
         { type: "ESModule", path: join(directory, "index.js") },
-        { type: "CompiledWasm", path: join(directory, wasm) },
+        ...wasm.map((file) => ({ type: "CompiledWasm" as const, path: join(directory, file) })),
+        ...data.map((file) => ({ type: "Data" as const, path: join(directory, file) })),
       ],
       durableObjects: {
         ROOMS: { className: "Room", useSQLite: true },
@@ -111,6 +115,31 @@ async function start(
       async outboundService(request) {
         const url = new URL(request.url);
         assert.equal(url.origin, "https://discord.com");
+        if (url.pathname.endsWith("/callback")) {
+          assert.equal(url.searchParams.get("with_response"), "true");
+          assert.deepEqual(await request.json(), { type: 12 });
+          return Response.json({ resource: { activity_instance: { id: raceInstance } } });
+        }
+        if (url.pathname.startsWith(`/api/v10/channels/${chatChannel}/messages`)) {
+          assert.equal(request.headers.get("Authorization"), "Bot test-bot");
+          const scoreboard = request.headers.get("Content-Type")?.startsWith("multipart/form-data") ?? false;
+          let data: { content: string; allowed_mentions: { parse: string[]; users?: string[] } };
+          if (scoreboard) {
+            const form = await request.formData();
+            data = JSON.parse(String(form.get("payload_json")));
+            const png = form.get("files[0]");
+            assert(png instanceof File);
+            assert.equal(png.name, "sudo-scoreboard.png");
+            assert.equal(Buffer.from(await png.arrayBuffer()).readUInt32BE(16), 800);
+            if (request.method === "PATCH") assert(url.pathname.endsWith("/" + scoreboardId));
+          } else {
+            data = await request.json() as typeof data;
+            assert.equal(data.allowed_mentions.users?.length, 1);
+          }
+          assert.deepEqual(data.allowed_mentions.parse, []);
+          chatPosts.push({ method: request.method, scoreboard, content: data.content, users: data.allowed_mentions.users });
+          return Response.json({ id: scoreboard ? scoreboardId : "406000000000000201" });
+        }
         if (url.pathname === "/api/v10/oauth2/token") {
           exchanges++;
           const body = new URLSearchParams(await request.text());
@@ -522,6 +551,22 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
     assert.equal(response.status, status, JSON.stringify(data));
     return data;
   }
+  const launch = await signedInteraction({
+    type: 2,
+    application_id: clientId,
+    data: { type: 1, name: "sudo" },
+    member: { user: { id: accountId } },
+    channel_id: chatChannel,
+    id: "406000000000000101",
+    token: "test.token",
+  });
+  assert.equal(launch.status, 202);
+  const waitForChat = async (predicate: (post: typeof chatPosts[number]) => boolean) => {
+    const deadline = Date.now() + 12000;
+    while (!chatPosts.some(predicate) && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    assert(chatPosts.some(predicate), JSON.stringify(chatPosts));
+  };
   const sessions = await Promise.all(matchIds.map((id) => signIn(id, raceInstance)));
   const shared = "/api/v1/activity/room";
   const launches = await Promise.all(
@@ -572,20 +617,29 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
   assert.notEqual((await call<{ room: string }>(isolated, shared, { instance: nextInstance })).room, id);
   await Promise.all(seats.map((seat) => callSeat(seat, "ready", { ready: true })));
   await callSeat(1, "start", {});
+  await waitForChat(({ scoreboard, content }) => scoreboard && content.includes("Turn 0"));
+  await waitForChat(({ users }) => Boolean(users?.length));
   await call(late, shared, { instance: raceInstance }, 409);
   await call(late, `${endpoint}/join`, { seat: 4 }, 409);
   await call(late, `${endpoint}/view`, undefined, 403);
   const views = await Promise.all(seats.map((seat) => callSeat<MatchProjection>(seat, "view")));
   assert.deepEqual(views.map(({ seat }) => seat), seats);
   assert.equal(new Set(views.flatMap(({ hand }) => hand.map(({ id }) => id))).size, 12);
+  const opened = views[0] as MatchProjection & { placementSeat?: number };
+  const firstResponder = opened.response?.responder ?? opened.placementSeat ?? opened.active;
+  assert.deepEqual(chatPosts.find(({ users }) => users)?.users, [
+    matchIds[sessions.indexOf(clients[firstResponder - 1])],
+  ]);
   const sockets = await Promise.all(clients.map((client, index) =>
     subscribeActivity(endpoint, client.cookie, index + 1),
   ));
   const browserView = await api(browserAccount, `${endpoint}/view`);
   const accountSeat = initial[0].seat;
   assert.deepEqual(await browserView.json(), views[accountSeat - 1]);
+  assert.equal(views[accountSeat - 1].seenRevision, null);
+  await callSeat(accountSeat, "seen", { revision: 0 });
   const resumed = await call(isolated, `${endpoint}/view`);
-  assert.deepEqual(resumed, views[accountSeat - 1]);
+  assert.deepEqual(resumed, { ...views[accountSeat - 1], seenRevision: 0 });
   assert((await call<Rooms>(isolated, "/api/v1/rooms")).rooms.some((entry) => entry.id === id));
 
   const priority = [
@@ -627,6 +681,21 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
     revisions.push(receipt.revision);
   }
   assert(actions > 0);
+  await waitForChat(({ scoreboard, method, content }) =>
+    scoreboard && method === "PATCH" && /Turn [1-9]/.test(content));
+  assert.equal(chatPosts.filter(({ scoreboard, method }) => scoreboard && method === "POST").length, 1);
+  const lastRevision = revisions.at(-1)!;
+  const historical = await call<MatchProjection[]>(isolated,
+    `${endpoint}/history?after=0&before=${lastRevision}`);
+  assert.equal(historical[0]?.revision, 0, "Keep the acknowledged baseline after recent snapshots expire");
+  assert(historical.length > 1 && historical.length <= 8);
+  assert(historical.every((entry) => entry.seat === accountSeat && entry.revision < lastRevision));
+  assert(historical.every((entry, index) => index === 0 || entry.revision > historical[index - 1].revision));
+  await callSeat(accountSeat, "seen", { revision: lastRevision });
+  await callSeat(accountSeat, "seen", { revision: lastRevision - 1 });
+  assert.equal((await call<MatchProjection>(isolated, `${endpoint}/view`)).seenRevision, lastRevision);
+  const otherSeat = accountSeat === 1 ? 2 : 1;
+  assert.equal((await callSeat<MatchProjection>(otherSeat, "view")).seenRevision, null);
   const before = await call(isolated, `${endpoint}/view`);
   const noticeDeadline = Date.now() + 4000;
   while (sockets.some(({ changes }) => changes.length < actions) && Date.now() < noticeDeadline)
@@ -647,13 +716,11 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
   console.log(`Four Activity players reached ${ending} after ${actions} actions. Room and seat survived restart.`);
 }
 
-async function checkChatLaunch() {
-  const endpoint = origin + "/api/v1/discord/interactions";
-  const post = (payload: unknown, { age = 0, changeBody = false } = {}) => {
+function signedInteraction(payload: unknown, { age = 0, changeBody = false } = {}) {
     const timestamp = String(Math.floor(Date.now() / 1000) - age);
     const body = JSON.stringify(payload);
     const signature = sign(null, Buffer.from(timestamp + body), interactionKeys.privateKey).toString("hex");
-    return fetch(endpoint, {
+    return fetch(origin + "/api/v1/discord/interactions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -662,7 +729,11 @@ async function checkChatLaunch() {
       },
       body: changeBody ? body + " " : body,
     });
-  };
+}
+
+async function checkChatLaunch() {
+  const endpoint = origin + "/api/v1/discord/interactions";
+  const post = signedInteraction;
   const launch = { type: 2, application_id: clientId, data: { type: 1, name: "sudo" } };
   assert.equal((await fetch(endpoint)).status, 405);
   assert.equal((await fetch(endpoint, { method: "POST", body: '{"type":1}' })).status, 401);
@@ -1155,6 +1226,7 @@ try {
   assert.equal((await upgrade(roomApi, activityOrigin, cookie)).status, 401);
   assert.deepEqual(await view(recovery), privateView);
   await checkActivityIframe();
+  assert.equal(chatPosts.length, 0, "An App Launcher game must stay out of chat");
   await checkActivityMatch(port, recovery);
   console.log(
     "Discord browser and Activity sessions, seat recovery, and staging allowlist checks passed.",

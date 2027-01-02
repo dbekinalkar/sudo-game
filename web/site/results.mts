@@ -62,8 +62,9 @@ export function animateResult(
   result: Pick<MatchResult, "changes"> | null | undefined,
   scores: readonly string[],
   phase: string | null | undefined,
-  { preview = false } = {},
+  { preview = false, quick = false } = {},
 ) {
+  const pace = quick ? 0.4 : 1;
   const animations: Promise<void>[] = [];
   function marker(name: string, text: string, at: Point | null, source: Point | null, duration: number, delay = 0, path: Point[] = []) {
     if (!at) return;
@@ -97,7 +98,7 @@ export function animateResult(
         { transform: "translate(-50%, -50%)", opacity: 1, offset: 0.83 },
         { transform: "translate(-50%, -65%)", opacity: 0 },
       ],
-      { duration, delay, fill: "both", easing: "ease-out" },
+      { duration: duration * pace, delay: delay * pace, fill: "both", easing: "ease-out" },
     );
     animations.push(
       movement.finished.then(
@@ -157,8 +158,8 @@ export function animateResult(
           const trace = segment.animate(
             [{ opacity: 0 }, { opacity: 1, offset: 0.18 }, { opacity: 0 }],
             {
-              delay,
-              duration,
+              delay: delay * pace,
+              duration: duration * pace,
               fill: "both",
               easing: "ease-out",
             },

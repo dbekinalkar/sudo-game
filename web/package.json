@@ -17,5 +17,8 @@
     "tsx": "4.23.18",
     "typescript": "5.9.3",
     "wrangler": "4.177.0"
+  },
+  "dependencies": {
+    "@resvg/resvg-wasm": "2.6.2"
   }
 }

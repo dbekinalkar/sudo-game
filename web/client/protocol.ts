@@ -119,6 +119,7 @@ const draftCard = z.looseObject({
 
 export const matchSchema = z.looseObject({
   revision,
+  seenRevision: revision.nullable().optional(),
   seat,
   active: seat,
   phase: z.enum(["Init", "Run", "Sync"]).optional(),
@@ -273,18 +274,20 @@ export function checkResponse(path: string, body: unknown, data: unknown) {
           : lobbySchema
         : endpoint === "view"
           ? matchSchema
-          : endpoint === "choices"
-            ? (body as ChoiceQuery | undefined)?.command
-              ? choicesSchema
-              : actionMenuSchema
-            : endpoint === "action"
-              ? receipt
-              : endpoint &&
-                  ["lobby", "join", "ready", "start", "configure"].includes(
-                    endpoint,
-                  )
-                ? lobbySchema
-                : null;
+          : endpoint === "history"
+            ? z.array(matchSchema)
+            : endpoint === "choices"
+              ? (body as ChoiceQuery | undefined)?.command
+                ? choicesSchema
+                : actionMenuSchema
+              : endpoint === "action"
+                ? receipt
+                : endpoint &&
+                    ["lobby", "join", "ready", "start", "configure"].includes(
+                      endpoint,
+                    )
+                  ? lobbySchema
+                  : null;
   if (schema && !schema.safeParse(data).success)
     throw new ProtocolError(name, "response");
   return data;

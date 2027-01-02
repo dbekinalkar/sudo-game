@@ -1884,6 +1884,19 @@ body:has(.match-app) .masthead {
 .activity-summary {
   display: none;
 }
+.catch-up-controls:not([hidden]) {
+  position: fixed;
+  z-index: 18;
+  inset: 0.5rem 0.75rem auto auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--match-line);
+  border-radius: 0.45rem;
+  background: var(--match-popover);
+  color: var(--match-text);
+}
 [data-discord-collapsed] .activity-summary {
   display: block;
   box-sizing: border-box;

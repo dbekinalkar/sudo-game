@@ -3,6 +3,11 @@ declare module "*.wasm" {
   export default wasm;
 }
 
+declare module "*.ttf" {
+  const font: ArrayBuffer;
+  export default font;
+}
+
 declare module "*sudo_core.mjs" {
   const createEngine: (options: {
     instantiateWasm(

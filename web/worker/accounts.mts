@@ -203,6 +203,15 @@ export class Accounts extends DurableObject<WorkerEnv> {
       .toArray();
   }
 
+  chatSeats(subjects: string[]) {
+    return this.sql.exec<{ subject: string; id: string; username: string | null }>(
+      `SELECT account_link.subject, external_id AS id, username
+       FROM account_link LEFT JOIN account_profile USING (provider, subject)
+       WHERE provider = 'discord' AND subject IN (${subjects.map(() => "?").join(",")})`,
+      ...subjects,
+    ).toArray();
+  }
+
   rememberRoom(subject: string, room: string, expires: number) {
     return this.ctx.blockConcurrencyWhile(async () => {
       if (expires <= Date.now()) return;

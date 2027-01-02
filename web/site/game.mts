@@ -6,7 +6,7 @@ import { activityClientId, apiFailure, requestApi } from "./api.mjs";
 import { activityHref, canInviteToActivity, hasLaunch, openDiscordInvite, openSharedRoom } from "./activity.mjs";
 import { factions, hasAttPack, isMilitant, rosterError, setupModes, wormPacks } from "./setup.mjs";
 
-import type { Account, Action, ActionMenu, ChoiceQuery, LegalChoices, Lobby, Rooms } from "../client/protocol.js";
+import type { Account, Action, ActionMenu, ChoiceQuery, LegalChoices, Lobby, MatchProjection, Rooms } from "../client/protocol.js";
 import type { RoomChange } from "../client/room-events.js";
 import type { createMatchScreen as createMatch } from "./match.mjs";
 
@@ -64,6 +64,13 @@ function openRoom(room: string, app: HTMLElement, session: Account | null) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
   let disposed = false;
+  let renderedRevision: number | undefined;
+  let catchUp = false;
+  let lastInput = performance.now();
+  const isAsync = () => lobby?.config?.asynchronous === true;
+  const collapsed = () => document.documentElement.hasAttribute("data-discord-collapsed");
+  const paused = () => isAsync() && !collapsed() &&
+    (document.hidden || performance.now() - lastInput > 60_000);
   const events = createRoomEvents(base + "/events", onRoomEvent, onRoomDisconnect, () => retryAt);
 
   function enterMatch(createMatchScreen: typeof createMatch) {
@@ -178,6 +185,40 @@ function openRoom(room: string, app: HTMLElement, session: Account | null) {
     return !disposed && !closed && !accessEnded;
   }
 
+  async function displayMatch(view: MatchProjection, current: () => boolean) {
+    if (!match) return;
+    const previous = Math.max(renderedRevision ?? -1, view.seenRevision ?? -1);
+    if (isAsync() && !collapsed() && previous >= 0 && previous < view.revision &&
+        (catchUp || connectionInterrupted || renderedRevision === undefined || view.revision > previous + 1)) {
+      online = false;
+      const { data: history } = await request<MatchProjection[]>(
+        `/history?after=${previous}&before=${view.revision}`,
+      );
+      if (!current() || paused() || collapsed()) return;
+      await match.catchUp(history, view, (revision) => {
+        if (current() && !document.hidden && !collapsed()) {
+          renderedRevision = revision;
+          void request("/seen", { revision }).catch(() => {});
+        }
+      });
+    } else {
+      match.update(view, online && !collapsed());
+    }
+    if (!isAsync() || !current()) return;
+    if (document.hidden || collapsed() || paused()) {
+      catchUp = true;
+      return;
+    }
+    catchUp = false;
+    renderedRevision = view.revision;
+    if (view.seenRevision == null || view.revision > view.seenRevision) {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (current() && !document.hidden && !collapsed())
+          void request("/seen", { revision: view.revision }).catch(() => {});
+      }));
+    }
+  }
+
   async function readSnapshot() {
     const started = generation;
     const current = () => active() && started === generation;
@@ -192,7 +233,8 @@ function openRoom(room: string, app: HTMLElement, session: Account | null) {
           match = enterMatch(createMatchScreen);
           identity.textContent = `Seat ${data.seat}`;
         }
-        match.update(data, online);
+        await displayMatch(data, current);
+        if (!current()) return;
         events.follow(data.seat);
       } else {
         const data = await roomData.lobby(!lobby);
@@ -212,7 +254,8 @@ function openRoom(room: string, app: HTMLElement, session: Account | null) {
           match = enterMatch(createMatchScreen);
 
           noteRevision("match", view.revision);
-          match.update(view);
+          await displayMatch(view, current);
+          if (!current()) return;
           events.follow(view.seat);
         } else {
           noteRevision("lobby", data.revision);
@@ -291,6 +334,10 @@ function openRoom(room: string, app: HTMLElement, session: Account | null) {
   function drainEvents() {
     clearTimeout(timer);
     if (!active() || busy || refreshing || !(readRequested || isNew(pendingChange))) return;
+    if (paused()) {
+      catchUp = true;
+      return;
+    }
     if (Date.now() < retryAt)
       timer = setTimeout(drainEvents, retryAt - Date.now());
     else void refresh(false);
@@ -304,7 +351,7 @@ function openRoom(room: string, app: HTMLElement, session: Account | null) {
       return;
     }
     refreshing = (async () => {
-      while (active() && Date.now() >= retryAt && (readRequested || isNew(pendingChange))) {
+      while (active() && !paused() && Date.now() >= retryAt && (readRequested || isNew(pendingChange))) {
         readRequested = false;
         pendingChange = undefined;
         await readSnapshot();
@@ -316,11 +363,28 @@ function openRoom(room: string, app: HTMLElement, session: Account | null) {
     return refreshing;
   }
 
+  const interaction = () => {
+    const wasPaused = paused();
+    lastInput = performance.now();
+    if (!wasPaused) return;
+    catchUp = true;
+    online = false;
+    onRoomEvent();
+  };
   const visibility = () => {
-    if (document.hidden) return;
+    if (document.hidden) {
+      if (isAsync()) catchUp = true;
+      return;
+    }
+    lastInput = performance.now();
     events.wake();
     onRoomEvent();
   };
+  const layout = new MutationObserver(() => {
+    if (isAsync()) catchUp = true;
+    visibility();
+  });
+  layout.observe(document.documentElement, { attributes: true, attributeFilter: ["data-discord-collapsed"] });
   const networkLost = () => {
     events.reconnect();
     onRoomDisconnect();
@@ -335,11 +399,14 @@ function openRoom(room: string, app: HTMLElement, session: Account | null) {
   const restore = (event: PageTransitionEvent) => {
     if (!event.persisted) return;
     closed = false;
+    lastInput = performance.now();
     clearTimeout(timer);
     void refresh();
   };
   void refresh();
   document.addEventListener("visibilitychange", visibility);
+  document.addEventListener("pointerdown", interaction, true);
+  document.addEventListener("keydown", interaction, true);
   window.addEventListener("pagehide", hide);
   window.addEventListener("pageshow", restore);
   window.addEventListener("online", visibility);
@@ -351,6 +418,9 @@ function openRoom(room: string, app: HTMLElement, session: Account | null) {
     clearTimeout(timer);
     roomData.clear();
     document.removeEventListener("visibilitychange", visibility);
+    document.removeEventListener("pointerdown", interaction, true);
+    document.removeEventListener("keydown", interaction, true);
+    layout.disconnect();
     window.removeEventListener("pagehide", hide);
     window.removeEventListener("pageshow", restore);
     window.removeEventListener("online", visibility);

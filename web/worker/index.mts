@@ -30,6 +30,8 @@ let preview: ReturnType<typeof loadEngine> | undefined;
 const operations = {
   lobby: "GET",
   view: "GET",
+  history: "GET",
+  seen: "POST",
   events: "GET",
   join: "POST",
   ready: "POST",
@@ -101,10 +103,10 @@ async function playerRooms(env: WorkerEnv, player: string | null, after: string)
 }
 
 export default {
-  async fetch(request: Request, env: WorkerEnv) {
+  async fetch(request: Request, env: WorkerEnv, ctx: ExecutionContext) {
     const url = new URL(request.url);
     if (url.pathname === "/api/v1/discord/interactions")
-      return discordInteraction(request, env);
+      return discordInteraction(request, env, ctx);
     const local = localHosts.includes(url.hostname);
     if (previewAssets.has(url.pathname))
       return local
@@ -286,6 +288,12 @@ export default {
         const denied = await requireActivityMembership(activity, instance, discordId);
         if (denied) return denied;
       }
+    }
+    if (operation === "history") {
+      body = {
+        after: url.searchParams.get("after"),
+        before: url.searchParams.get("before"),
+      };
     }
     const result = await roomRequest(env, room, operation, session, body);
     if (

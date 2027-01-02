@@ -57,6 +57,12 @@ The map shows clearing tokens and recent action highlights. Open a clearing’s 
 
 **My rooms** lists your active rooms and matches. Room creation and seat claims add the room automatically. For a seat claimed before this feature, reopen the original invite once to add it to the list. Signing in opens **My rooms** as your home. **Public lobbies** currently accepts invite links.
 
+## Launch from Discord chat
+
+Run `/sudo` in a Discord channel or DM where the Activity app is available. Discord opens the Activity and SUDO creates or joins the lobby for that instance.
+
+For a deployment with the Activity enabled, set `DISCORD_INTERACTIONS_PUBLIC_KEY` to the app's public key and configure its Interactions Endpoint URL to point to the Worker's `/api/v1/discord/interactions` route. Register `sudo` as a `CHAT_INPUT` command for the app's enabled installation contexts. [Discord interaction setup](https://docs.discord.com/developers/interactions/overview)
+
 ## Verify
 
 After building, run the TypeScript and integration checks from `web/`. The CMake build checks the browser modules and emits JavaScript into `web/dist/`.

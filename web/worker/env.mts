@@ -15,6 +15,7 @@ export interface WorkerEnv {
   ACTIVITY_WEBSOCKETS?: string;
   DISCORD_ACTIVITY_ENABLED?: string;
   DISCORD_ACTIVITY_BOT_TOKEN?: string;
+  DISCORD_INTERACTIONS_PUBLIC_KEY?: string;
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
   DISCORD_REDIRECT_URI?: string;

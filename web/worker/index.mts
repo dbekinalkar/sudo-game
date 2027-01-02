@@ -1,5 +1,6 @@
 import { readPreview } from "../site/preview.mts";
 import { loadEngine } from "./engine.mts";
+import { discordInteraction } from "./interactions.mts";
 import {
   activityConfiguration,
   discordProvider,
@@ -102,6 +103,8 @@ async function playerRooms(env: WorkerEnv, player: string | null, after: string)
 export default {
   async fetch(request: Request, env: WorkerEnv) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/v1/discord/interactions")
+      return discordInteraction(request, env);
     const local = localHosts.includes(url.hostname);
     if (previewAssets.has(url.pathname))
       return local

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -26,6 +26,7 @@ const nextInstance = "i-returned-activity";
 const raceInstance = "i-four-player-activity";
 const matchIds = [accountId, "406000000000000001", "406000000000000002", "406000000000000003"];
 const lateId = "406000000000000004";
+const interactionKeys = generateKeyPairSync("ed25519");
 const activityAllowlist = [...matchIds, lateId].join(",");
 const instances = new Map([
   [activityInstance, [...matchIds, lateId]],
@@ -100,6 +101,7 @@ async function start(
         DISCORD_REDIRECT_URI: origin + callback,
         DISCORD_ACTIVITY_ENABLED: String(activity),
         DISCORD_ACTIVITY_BOT_TOKEN: "test-bot",
+        DISCORD_INTERACTIONS_PUBLIC_KEY: interactionKeys.publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex"),
         STAGING_DISCORD_ONLY: String(discordOnly),
         STAGING_DISCORD_IDS: allowlist,
         LOCAL_GUEST_HOSTS: String(localGuestHosts),
@@ -589,6 +591,38 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
   console.log(`Four Activity players reached ${ending} after ${actions} actions. Room and seat survived restart.`);
 }
 
+async function checkChatLaunch() {
+  const endpoint = origin + "/api/v1/discord/interactions";
+  const post = (payload: unknown, { age = 0, changeBody = false } = {}) => {
+    const timestamp = String(Math.floor(Date.now() / 1000) - age);
+    const body = JSON.stringify(payload);
+    const signature = sign(null, Buffer.from(timestamp + body), interactionKeys.privateKey).toString("hex");
+    return fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Signature-Timestamp": timestamp,
+        "X-Signature-Ed25519": signature,
+      },
+      body: changeBody ? body + " " : body,
+    });
+  };
+  const launch = { type: 2, application_id: clientId, data: { type: 1, name: "sudo" } };
+  assert.equal((await fetch(endpoint)).status, 405);
+  assert.equal((await fetch(endpoint, { method: "POST", body: '{"type":1}' })).status, 401);
+  assert.equal((await post({ type: 1 }, { changeBody: true })).status, 401);
+  assert.equal((await post({ type: 1 }, { age: 360 })).status, 401);
+  assert.deepEqual(await (await post({ type: 1 })).json(), { type: 1 });
+  assert.equal((await post({ ...launch, application_id: unknownId, user: { id: accountId } })).status, 400);
+  assert.equal((await post({ ...launch, data: { type: 1, name: "other" }, user: { id: accountId } })).status, 400);
+  assert.deepEqual(await (await post({ ...launch, user: { id: accountId } })).json(), { type: 12 });
+  assert.deepEqual(await (await post({ ...launch, member: { user: { id: accountId } } })).json(), { type: 12 });
+  assert.deepEqual(await (await post({ ...launch, user: { id: unknownId } })).json(), {
+    type: 4,
+    data: { content: "This Discord account is not on the staging allowlist.", flags: 64 },
+  });
+}
+
 try {
   execFileSync(
     join(web, "node_modules/.bin/wrangler"),
@@ -1054,6 +1088,7 @@ try {
   await worker.dispose();
   worker = await start(port, { discordOnly: true, allowlist: activityAllowlist, activity: true, activitySockets: true });
   await worker.ready;
+  await checkChatLaunch();
   assert.equal((await upgrade(roomApi, activityOrigin, "")).status, 401);
   const { socket } = await subscribeActivity(roomApi, cookie, 1);
   socket.close();

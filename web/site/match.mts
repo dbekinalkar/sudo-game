@@ -6,7 +6,6 @@ import {
   wormName,
 } from "./worms.mjs";
 import { actionNames } from "./action-names.mjs";
-import { activityClientId } from "./api.mjs";
 import { activityHref } from "./activity.mjs";
 import { awsSetupDistribution } from "./setup.mjs";
 import {
@@ -101,9 +100,10 @@ export function createMatchScreen(
   root: HTMLElement,
   submit: (command: string, args: string[], revision: number) => Promise<boolean>,
   requestChoices: MatchChoices,
-  { matchMenu, matchNotice }: ReturnType<typeof createAccountControls>,
+  { matchMenu, matchNotice }: Pick<ReturnType<typeof createAccountControls>, "matchMenu" | "matchNotice">,
   surface = root,
 ) {
+  const embedded = Boolean(root.closest("[data-discord-activity]"));
   surface.classList.add("match-app");
   const live = h("p", {
     class: "screen-reader",
@@ -123,6 +123,7 @@ export function createMatchScreen(
   let sheetSeat: number | undefined;
   let draft: Draft | undefined;
   let notice: string | undefined;
+  let showActivityHand = false;
   let navigation: Parameters<typeof reduceNavigation>[0] = { tab: "Board", selected: null, phoneMenu: false };
   const navigate = (event: Parameters<typeof reduceNavigation>[1]) => { navigation = reduceNavigation(navigation, event); };
   let actionsLoaded = false;
@@ -530,8 +531,8 @@ export function createMatchScreen(
       phone: phone.matches,
       phoneMenu,
       tab,
-      embedded: Boolean(activityClientId),
-      homeUrl: activityClientId ? activityHref("/my-rooms") : "/",
+      embedded,
+      homeUrl: embedded ? activityHref("/my-rooms") : "/",
       feedback: feedbackControls,
       selectTab,
       toggleMenu() {
@@ -653,7 +654,13 @@ export function createMatchScreen(
           pending: Boolean(draft?.loading || sending),
           selectedSites: draft ? new Set(draft.sites.filter((site) => site !== null)) : null,
           offeredSites: draft?.offeredSites,
-          scrollMap: Boolean(activityClientId),
+          activity: embedded ? {
+            showHand: showActivityHand,
+            toggleHand() {
+              showActivityHand = !showActivityHand;
+              render();
+            },
+          } : undefined,
           toggleList() {
             mode = mode === "graph" ? "list" : "graph";
             render();

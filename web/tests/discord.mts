@@ -386,6 +386,18 @@ async function checkActivityIframe() {
         return { height: match.height, width: match.width, overlap, clipped, count: nodes.length };
       });
       assert.deepEqual(geometry, { width, height, overlap: [], clipped: [], count: 12 });
+      const hand = frame.locator(".hand-peek");
+      const showHand = frame.getByRole("button", { name: "Show hand", exact: true });
+      if (height <= 650) {
+        await hand.waitFor({ state: "hidden" });
+        await showHand.click();
+        await hand.waitFor({ state: "visible" });
+        await frame.getByRole("button", { name: "Hide hand", exact: true }).click();
+        await hand.waitFor({ state: "hidden" });
+      } else {
+        await hand.waitFor({ state: "visible" });
+        await showHand.waitFor({ state: "hidden" });
+      }
       await map.locator('[data-node="C2"]').click();
     }
     for (const width of [1360, 740]) {

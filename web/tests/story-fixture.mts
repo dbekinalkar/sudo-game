@@ -73,6 +73,9 @@ function capture(name: string, seat: number, command?: string, depth = 1) {
   scenarios[name] = { view, menu, draft: { command, choices, next } };
 }
 
+start(28, "microsoft ibm", "");
+capture("discord-campus-setup", 1, "setup-microsoft", 4);
+
 start(
   1,
   "botnet microsoft virus",

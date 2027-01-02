@@ -1260,6 +1260,18 @@ body:has(.match-app) .masthead {
   inset: -4px;
   border: 3px dashed var(--match-unavailable-line);
 }
+[data-discord-activity] .match-app .clearing[data-choice-state="selectable"]::after {
+  inset: -6px;
+}
+[data-discord-activity] .match-app .clearing[data-choice-state="selected"]::after {
+  inset: -10px;
+}
+[data-discord-activity] .match-app .clearing[data-choice-available]::before {
+  inset: -12px;
+}
+[data-discord-activity] .match-app .clearing[data-choice-state="unavailable"]::after {
+  inset: -9px;
+}
 .match-app button[data-choice-state]:focus-visible {
   outline-offset: 7px;
 }
@@ -1889,7 +1901,16 @@ body:has(.match-app) .masthead {
   left: clamp(var(--edge-x, 0px), var(--x), 100% - var(--edge-x, 0px));
   top: clamp(var(--edge-y, 0px), var(--y), 100% - var(--edge-y, 0px));
 }
+.board-controls .compact-hand-toggle {
+  display: none;
+}
 @media (max-height: 650px) {
+  .board-controls .compact-hand-toggle {
+    display: inline-flex;
+  }
+  .hand-peek[data-compact-hand="hidden"] {
+    display: none;
+  }
   .board-surface .map-viewport .clearing-cell {
     width: clamp(5.7rem, 11cqw, 8rem);
   }

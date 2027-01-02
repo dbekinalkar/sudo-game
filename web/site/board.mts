@@ -62,13 +62,15 @@ export function decorateMatchText(root: HTMLElement, players: readonly FactionLa
 }
 
 const mapPadding = 10;
-const controlGap = 8;
+// Keep an Activity node's outer ripple clear of the map edge and nearby cards.
+const activityPadding = 16;
+const activityControlGap = 16;
 
 // Leave a gap between controls even when their centers are clamped at the edge.
 function spanForGap(a: number, b: number, edgeA: number, edgeB: number) {
   if (a === b) return Infinity;
   if (a > b) return spanForGap(b, a, edgeB, edgeA);
-  const separation = edgeA + edgeB - 2 * mapPadding + controlGap;
+  const separation = edgeA + edgeB - 2 * activityPadding + activityControlGap;
   return Math.max(
     separation / (b - a),
     (separation + edgeA) / b,
@@ -82,8 +84,8 @@ function sizeMap(container: HTMLElement, viewport: HTMLElement) {
     const position = control.closest<HTMLElement>(".clearing-cell") ?? control;
     const x = Number.parseFloat(position.style.getPropertyValue("--x")) / 100;
     const y = Number.parseFloat(position.style.getPropertyValue("--y")) / 100;
-    const edgeX = control.offsetWidth / 2 + mapPadding;
-    const edgeY = control.offsetHeight / 2 + mapPadding;
+    const edgeX = control.offsetWidth / 2 + activityPadding;
+    const edgeY = control.offsetHeight / 2 + activityPadding;
     position.style.setProperty("--edge-x", edgeX + "px");
     position.style.setProperty("--edge-y", edgeY + "px");
     return { x, y, edgeX, edgeY };

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import type { CSSProperties } from "react";
 import {
   Button,
@@ -62,7 +62,7 @@ export interface BoardControls {
   pending: boolean;
   selectedSites: ReadonlySet<string> | null;
   offeredSites?: ReadonlySet<string>;
-  scrollMap?: boolean;
+  activity?: { showHand: boolean; toggleHand: () => void };
   toggleList: () => void;
   openCard: (index: number, id: number) => void;
   phone: boolean;
@@ -367,8 +367,10 @@ const directions: Record<string, Point> = {
 
 export function Board({ controls }: { controls: BoardControls }) {
   const { assets } = useMatchUI();
-  const { view, options, list, draw, selected, aws, phone, scrollMap } =
+  const { view, options, list, draw, selected, aws, phone, activity } =
     controls;
+  const scrollMap = Boolean(activity);
+  const handId = useId();
   const layout = controls.landscapes[view.map.toLowerCase()];
   const graph = useRef<RegionGraph>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -574,6 +576,16 @@ export function Board({ controls }: { controls: BoardControls }) {
         <header className="board-tools">
           <strong>{view.map}</strong>
           <div className="board-controls">
+            {activity && (
+              <Button
+                className="compact-hand-toggle"
+                aria-expanded={activity.showHand}
+                aria-controls={handId}
+                onClick={activity.toggleHand}
+              >
+                {activity.showHand ? "Hide hand" : "Show hand"}
+              </Button>
+            )}
             <Button id="board-mode" onClick={controls.toggleList}>
               {list ? "Show map" : "Show node list"}
             </Button>
@@ -631,7 +643,14 @@ export function Board({ controls }: { controls: BoardControls }) {
       ) : (
         map
       )}
-      <section className="hand-peek" aria-label="Your hand">
+      <section
+        id={activity ? handId : undefined}
+        className="hand-peek"
+        data-compact-hand={
+          activity && !activity.showHand ? "hidden" : undefined
+        }
+        aria-label="Your hand"
+      >
         <strong>{`Hand · ${view.hand.length}`}</strong>
         {view.hand.length ? (
           <div className="hand-peek-cards">

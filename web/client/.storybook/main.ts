@@ -5,6 +5,7 @@ const config: StorybookConfig = {
   framework: "@storybook/react-vite",
   staticDirs: [
     { from: "../../dist", to: "/site" },
+    { from: "../../dist/assets/icons/ui", to: "/assets/icons/ui" },
     { from: "../../build/react-stories", to: "/seeded" },
   ],
 };

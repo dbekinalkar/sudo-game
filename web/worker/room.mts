@@ -6,8 +6,8 @@ import { actionMenu, actionText, legalChoices } from "../engine/choices.mts";
 import { passEmptyInterrupts } from "../engine/battle-pace.mts";
 import type { ChoiceView } from "../engine/choice-view.mts";
 import type { MatchProjection } from "../client/protocol.ts";
-import type { ChatScoreboard } from "../site/chat-scoreboard.mts";
-import { putScoreboard, retryDelay, sendTurnMention, snowflake } from "./chat.mts";
+import type { ChatLobby, ChatScoreboard } from "../site/chat-scoreboard.mts";
+import { chatAvatar, putChatCard, retryDelay, sendTurnMention, snowflake } from "./chat.mts";
 import { loadEngine } from "./engine.mts";
 import { factions, rosterError, wormPacks } from "../site/setup.mts";
 
@@ -84,6 +84,7 @@ const defaultConfig: RoomConfiguration = {
   overlays: 0,
   wormPack: "base",
 };
+const activityConfig = { ...defaultConfig, players: 4, factions: defaultRoster.slice(0, 4) };
 
 function response(value: unknown, status = 200) {
   return Response.json(value, {
@@ -296,17 +297,8 @@ export class Room extends DurableObject<WorkerEnv> {
           closeSubscription(socket, 4004, "Room expired");
         return;
       }
-      if (room && chat?.due && chat.due <= Date.now()) {
-        delete chat.due;
-        try {
-          await this.flushChat(room, chat);
-        } catch {
-          chat.due = Date.now() + 30_000;
-          console.warn("Discord chat update will be retried.");
-        }
-        this.saveChat(chat);
-      }
-      await this.ctx.storage.setAlarm(Math.min(expires, chat?.due ?? expires));
+      if (chat?.due && chat.due <= Date.now()) await this.updateChat(room, chat);
+      else await this.ctx.storage.setAlarm(Math.min(expires, chat?.due ?? expires));
     });
   }
 
@@ -321,11 +313,23 @@ export class Room extends DurableObject<WorkerEnv> {
 
   attachDiscordChat(room: string, channel: string, url: string, expires: number) {
     return this.ctx.blockConcurrencyWhile(async () => {
-      if (this.readChat()) return;
-      this.saveChat({ room, channel, url, expires });
-      if (this.read()) await this.queueChat();
-      else await this.ctx.storage.setAlarm(expires);
+      const chat = this.readChat() ?? { room, channel, url, expires };
+      if (chat.channel !== channel) return false;
+      if (!chat.message && !chat.due) await this.updateChat(this.read(), chat);
+      return Boolean(chat.message || chat.due);
     });
+  }
+
+  private async updateChat(room: StoredRoom | null, chat: Chat) {
+    delete chat.due;
+    try {
+      await this.flushChat(room, chat);
+    } catch {
+      chat.due = Date.now() + 30_000;
+      console.warn("Discord chat update will be retried.");
+    }
+    this.saveChat(chat);
+    await this.ctx.storage.setAlarm(Math.min(room?.expires ?? chat.expires, chat.due ?? chat.expires));
   }
 
   private async queueChat() {
@@ -336,37 +340,65 @@ export class Room extends DurableObject<WorkerEnv> {
     await this.ctx.storage.setAlarm(Math.min(chat.expires, chat.due));
   }
 
-  private async flushChat(room: StoredRoom, chat: Chat) {
-    const members = room.members.flatMap((member) => member ? [member.session] : []);
-    if (!members.length) return;
-    const users = new Map((await this.accounts.chatSeats(members))
+  private async flushChat(room: StoredRoom | null, chat: Chat) {
+    const config = room?.config ?? activityConfig;
+    const members = room?.members ?? [];
+    const subjects = members.flatMap((member) => member ? [member.session] : []);
+    const users = new Map((subjects.length ? await this.accounts.chatSeats(subjects) : [])
       .map(({ subject, ...user }) => [subject, user]));
-    const engine = room.record ? await this.match(room.record) : null;
-    if (room.record && !engine) throw new Error("Could not read the scoreboard");
+    const engine = room?.record ? await this.match(room.record) : null;
+    if (room?.record && !engine) throw new Error("Could not read the scoreboard");
     const view: (MatchProjection & { placementSeat?: number }) | null = engine
       ? JSON.parse(engineCall(engine, "view", 1)) : null;
-    const scoreboard: ChatScoreboard = {
+    const seats = Array.from({ length: config.players }, (_, index) => {
+      const member = members[index];
+      const profile = member && users.get(member.session);
+      const faction = config.setup === "draft" ? "Pending draft"
+        : factions.find(([id]) => id === config.factions[index])?.[1] ?? "Unassigned";
+      return {
+        name: member ? profile?.username || `Seat ${index + 1}` : "Open seat",
+        faction,
+        occupied: Boolean(member),
+        ready: member?.ready ?? false,
+        profile,
+      };
+    });
+    const title = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+    const card: ChatLobby | ChatScoreboard = view ? {
       progress: view?.winner ? `Match complete · Turn ${view.turn}`
         : view?.turn ? `Turn ${view.turn}`
-          : view ? "Setup · Turn 0" : "Lobby · Turn 0",
-      players: Array.from({ length: room.config.players }, (_, index) => {
-        const member = room.members[index];
-        const player = view?.players[index];
-        const faction = player?.faction ?? (room.config.setup === "draft"
-          ? "Pending draft"
-          : factions.find(([id]) => id === room.config.factions[index])?.[1] ?? "Unassigned");
+          : "Setup · Turn 0",
+      players: seats.map(({ name, faction }, index) => {
+        const player = view.players[index];
         return {
-          faction,
-          name: member ? users.get(member.session)?.username ?? `Seat ${index + 1}` : "Open seat",
+          faction: player?.faction ?? faction,
+          name,
           score: player?.scoreRemoved ? null : player?.score ?? 0,
         };
       }),
+    } : {
+      settings: [
+        `${title(config.map)} · ${title(config.setup)} setup · ${title(config.deck)} deck`,
+        config.asynchronous ? "Asynchronous" : "Live",
+        ...(config.setup === "draft" ? [config.factions.map((id) =>
+          factions.find(([faction]) => faction === id)?.[1] ?? id).join(" · ")] : []),
+        [
+          ...(config.landmarks ? [`${config.landmarks} landmarks`] : []),
+          ...(config.overlays ? [`${config.overlays} overlays`] : []),
+          ...(config.relocateLandmark ? ["Relocate landmark"] : []),
+          ...(config.wormPack && config.wormPack !== "base"
+            ? [wormPacks.find(([id]) => id === config.wormPack)?.[1] ?? config.wormPack] : []),
+        ].join(" · "),
+      ].filter(Boolean),
+      seats,
     };
-    const fingerprint = JSON.stringify(scoreboard);
+    const fingerprint = JSON.stringify(card);
     if (!chat.message || chat.scoreboard !== fingerprint) {
-      const receipt = await putScoreboard(this.env, {
+      if ("seats" in card) card.seats = await Promise.all(seats.map(async ({ profile, ...seat }) =>
+        ({ ...seat, avatar: profile ? await chatAvatar(profile) : undefined })));
+      const receipt = await putChatCard(this.env, {
         ...chat, nonce: "s" + chat.room.slice(0, 12) + (chat.replaced?.slice(-10) ?? ""),
-      }, scoreboard);
+      }, card);
       if (receipt.ok) {
         const { id } = await receipt.json<{ id?: string }>();
         if (!snowflake(id)) throw new Error("Discord did not return a scoreboard message");
@@ -388,7 +420,7 @@ export class Room extends DurableObject<WorkerEnv> {
     const waiting = view.keepReady?.findIndex((ready) => !ready) ?? -1;
     const seat = view.response?.responder ?? view.placementSeat ??
       (waiting >= 0 ? waiting + 1 : view.active);
-    const member = room.members[seat - 1];
+    const member = members[seat - 1];
     const user = member && users.get(member.session)?.id;
     if (!snowflake(user)) return;
     const prompt = `${view.turn}/${seat}`;
@@ -517,16 +549,14 @@ export class Room extends DurableObject<WorkerEnv> {
         return failure("The Activity room expired. Open it again.", 409);
       if (room) return failure("Room ID already used.", 409);
       room = {
-        config: shared
-          ? { ...defaultConfig, players: 4, factions: defaultRoster.slice(0, 4) }
-          : defaultConfig,
+        config: shared ? activityConfig : defaultConfig,
         members: [{ session, ready: false }],
         expires,
         revision: 0,
         record: null,
         receipts: {},
       };
-      await this.ctx.storage.setAlarm(room.expires);
+      await this.ctx.storage.setAlarm(Math.min(room.expires, this.readChat()?.due ?? room.expires));
       this.save(room);
       if (shared) await this.queueChat();
       return response(await this.lobby(room, session, !shared), 201);

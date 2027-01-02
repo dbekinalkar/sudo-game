@@ -28,16 +28,18 @@ const matchIds = [accountId, "406000000000000001", "406000000000000002", "406000
 const lateId = "406000000000000004";
 const chatChannel = "406000000000000100";
 const scoreboardId = "406000000000000200";
-const chatPosts: { method: string; scoreboard: boolean; content: string; users?: string[] }[] = [];
 type Invitation = {
   content: string;
   flags?: number;
-  allowed_mentions: { parse: string[] };
+  allowed_mentions: { parse: string[]; users?: string[] };
+  attachments?: { filename: string; description: string }[];
   components: { type: number; components: { type: number; style: number; label: string; custom_id?: string; url?: string }[] }[];
 };
-const chatInvitations: Invitation[] = [];
-const botInvitations: (Invitation & { nonce: string; enforce_nonce: boolean })[] = [];
-const privateMatchLinks: { content: string; flags: number }[] = [];
+const chatPosts: {
+  method: string; scoreboard: boolean; content: string; users?: string[]; lobby?: Invitation;
+  lobbyPng?: string;
+}[] = [];
+const avatarRequests: string[] = [];
 const interactionKeys = generateKeyPairSync("ed25519");
 const activityAllowlist = [...matchIds, lateId].join(",");
 const instances = new Map([
@@ -123,50 +125,46 @@ async function start(
       },
       async outboundService(request) {
         const url = new URL(request.url);
+        if (url.origin === "https://cdn.discordapp.com") {
+          avatarRequests.push(url.pathname);
+          const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAdUlEQVR4nO3Tuw3AIAxFUcZil2yQqVOzQFqoY+MP5AmELLmEe4SQU74v6KQAAiDzvAUCtC6d3wC2bjR0QKhbjOMBta4aq19wBCAb6t09Nvkjuc7vAQD/ALtoxrpsdAFXXTB4YKDeM1YAw3XWCMANTNapAX9BBUbhQhMQhUfEAAAAAElFTkSuQmCC", "base64");
+          return new Response(png, { headers: { "Content-Type": "image/png" } });
+        }
         assert.equal(url.origin, "https://discord.com");
         if (url.pathname.endsWith("/callback")) {
           assert.equal(url.searchParams.get("with_response"), "true");
           assert.deepEqual(await request.json(), { type: 12 });
           if (url.pathname.endsWith("/unavailable.token/callback"))
             return new Response(null, { status: 503 });
-          const instance = url.pathname.endsWith("/stale.token/callback") ? nextInstance : raceInstance;
-          return Response.json({ resource: { activity_instance: { id: instance } } });
-        }
-        if (url.pathname === `/api/v10/webhooks/${clientId}/test.token`) {
-          assert.equal(request.method, "POST");
-          chatInvitations.push(await request.json() as Invitation);
-          return Response.json({ id: "406000000000000202" });
-        }
-        if (url.pathname === `/api/v10/webhooks/${clientId}/bot-fallback.token`)
-          return new Response(null, { status: 403 });
-        if (url.pathname === `/api/v10/webhooks/${clientId}/stale.token`) {
-          privateMatchLinks.push(await request.json() as typeof privateMatchLinks[number]);
-          return Response.json({ id: "406000000000000203" });
+          return Response.json({ resource: { activity_instance: { id: raceInstance } } });
         }
         if (url.pathname.startsWith(`/api/v10/channels/${chatChannel}/messages`)) {
           assert.equal(request.headers.get("Authorization"), "Bot test-bot");
-          const scoreboard = request.headers.get("Content-Type")?.startsWith("multipart/form-data") ?? false;
-          let data: { content: string; allowed_mentions: { parse: string[]; users?: string[] } };
-          if (scoreboard) {
+          const image = request.headers.get("Content-Type")?.startsWith("multipart/form-data") ?? false;
+          let data: Invitation;
+          let lobby: Invitation | undefined;
+          let lobbyPng: string | undefined;
+          if (image) {
             const form = await request.formData();
             data = JSON.parse(String(form.get("payload_json")));
             const png = form.get("files[0]");
             assert(png instanceof File);
-            assert.equal(png.name, "sudo-scoreboard.png");
-            assert.equal(Buffer.from(await png.arrayBuffer()).readUInt32BE(16), 800);
+            assert.equal(png.name, data.attachments?.[0].filename);
+            assert(["sudo-lobby.png", "sudo-scoreboard.png"].includes(png.name));
+            const bytes = Buffer.from(await png.arrayBuffer());
+            if (png.name === "sudo-lobby.png") {
+              lobby = data;
+              lobbyPng = bytes.toString("base64");
+            }
+            assert.equal(bytes.readUInt32BE(16), 800);
             if (request.method === "PATCH") assert(url.pathname.endsWith("/" + scoreboardId));
           } else {
             data = await request.json() as typeof data;
-            if (data.content === "**SUDO** · Join the game") {
-              assert.equal(request.method, "POST");
-              botInvitations.push(data as typeof botInvitations[number]);
-              return Response.json({ id: "406000000000000204" });
-            }
             assert.equal(data.allowed_mentions.users?.length, 1);
           }
           assert.deepEqual(data.allowed_mentions.parse, []);
-          chatPosts.push({ method: request.method, scoreboard, content: data.content, users: data.allowed_mentions.users });
-          return Response.json({ id: scoreboard ? scoreboardId : "406000000000000201" });
+          chatPosts.push({ method: request.method, scoreboard: image && !lobby, lobby, lobbyPng, content: data.content, users: data.allowed_mentions.users });
+          return Response.json({ id: image ? scoreboardId : "406000000000000201" });
         }
         if (url.pathname === "/api/v10/oauth2/token") {
           exchanges++;
@@ -590,14 +588,20 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
   };
   const launch = await signedInteraction(command);
   assert.equal(launch.status, 202);
-  const waitForMessage = async <T,>(messages: T[]) => {
-    const deadline = Date.now() + 5000;
-    while (!messages.length && Date.now() < deadline)
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    assert(messages.length, "Expected a chat message before anyone signs in");
-    return messages[0];
+  const waitForChat = async (predicate: (post: typeof chatPosts[number]) => boolean) => {
+    const deadline = Date.now() + 12000;
+    let post = chatPosts.find(predicate);
+    while (!post && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      post = chatPosts.find(predicate);
+    }
+    assert(post, JSON.stringify(chatPosts.map(({ method, content, lobby }) =>
+      [method, lobby?.attachments?.[0].description ?? content])));
+    return post;
   };
-  const invitation = await waitForMessage(chatInvitations);
+  const { lobby: invitation } = await waitForChat(({ lobby, method }) => Boolean(lobby && method === "POST"));
+  assert(invitation);
+  assert.equal(invitation.attachments?.[0].description.match(/Open seat/g)?.length, 4);
   assert.equal(invitation.flags, undefined);
   assert.deepEqual(invitation.allowed_mentions, { parse: [] });
   const [joinButton, browserButton] = invitation.components[0].components;
@@ -616,27 +620,7 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
   assert.equal((await signedInteraction({ ...join, channel_id: scoreboardId })).status, 400);
   const blocked = await signedInteraction({ ...join, member: { user: { id: unknownId } } });
   assert.equal((await blocked.json()).data.flags, 64);
-  assert.equal((await signedInteraction(join)).status, 202);
-  assert.equal((await signedInteraction({
-    ...join, id: "406000000000000104", token: "stale.token",
-  })).status, 202);
-  assert.deepEqual(await waitForMessage(privateMatchLinks), {
-    content: `Open the original SUDO match in your browser: ${browserButton.url}`,
-    flags: 64,
-  });
-  const fallbackId = "406000000000000105";
-  assert.equal((await signedInteraction({
-    ...command, id: fallbackId, token: "bot-fallback.token",
-  })).status, 202);
-  assert.deepEqual(await waitForMessage(botInvitations), {
-    ...invitation, nonce: fallbackId, enforce_nonce: true,
-  });
-  const waitForChat = async (predicate: (post: typeof chatPosts[number]) => boolean) => {
-    const deadline = Date.now() + 12000;
-    while (!chatPosts.some(predicate) && Date.now() < deadline)
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    assert(chatPosts.some(predicate), JSON.stringify(chatPosts));
-  };
+  assert.deepEqual(await (await signedInteraction(join)).json(), { type: 12 });
   const sessions = await Promise.all(matchIds.map((id) => signIn(id, raceInstance)));
   const shared = "/api/v1/activity/room";
   const launches = await Promise.all(
@@ -667,6 +651,27 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
     asynchronous: true,
   });
   assert.equal(asynchronous.config?.asynchronous, true);
+  const lobbyDescription = (post: typeof chatPosts[number]) => post.lobby?.attachments?.[0].description ?? "";
+  const populated = await waitForChat((post) =>
+    post.method === "PATCH" && lobbyDescription(post).includes("Asynchronous") &&
+    lobbyDescription(post).includes(usernames.get(accountId)!));
+  assert.deepEqual(populated.lobby?.components, invitation.components);
+  assert(!lobbyDescription(populated).includes("Open seat"));
+  assert(avatarRequests.includes(`/avatars/${accountId}/${avatar}.png`));
+  assert(avatarRequests.some((path) => path.startsWith("/embed/avatars/")));
+  const imagePage = await browserAccount.newPage();
+  try {
+    const avatarPixel = await imagePage.evaluate(async (png) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return Array.from(context.getImageData(62, 208, 1, 1).data);
+    }, populated.lobbyPng);
+    assert.deepEqual(avatarPixel, [224, 247, 234, 255], "The uploaded PNG should contain the Discord avatar");
+  } finally {
+    await imagePage.close();
+  }
   const late = await signIn(lateId, raceInstance);
   instances.set(raceInstance, matchIds);
   await call(late, shared, { instance: raceInstance }, 403);
@@ -688,8 +693,9 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
   assert.equal(isolated.room, null);
   assert.notEqual((await call<{ room: string }>(isolated, shared, { instance: nextInstance })).room, id);
   await Promise.all(seats.map((seat) => callSeat(seat, "ready", { ready: true })));
+  await waitForChat((post) => post.method === "PATCH" && (lobbyDescription(post).match(/, ready/g)?.length === 4));
   await callSeat(1, "start", {});
-  await waitForChat(({ scoreboard, content }) => scoreboard && content.includes("Turn 0"));
+  await waitForChat(({ scoreboard, method, content }) => scoreboard && method === "PATCH" && content.includes("Turn 0"));
   await waitForChat(({ users }) => Boolean(users?.length));
   await call(late, shared, { instance: raceInstance }, 409);
   await call(late, `${endpoint}/join`, { seat: 4 }, 409);
@@ -755,7 +761,7 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
   assert(actions > 0);
   await waitForChat(({ scoreboard, method, content }) =>
     scoreboard && method === "PATCH" && /Turn [1-9]/.test(content));
-  assert.equal(chatPosts.filter(({ scoreboard, method }) => scoreboard && method === "POST").length, 1);
+  assert.equal(chatPosts.filter(({ lobby, scoreboard, method }) => (lobby || scoreboard) && method === "POST").length, 1);
   const lastRevision = revisions.at(-1)!;
   const historical = await call<MatchProjection[]>(isolated,
     `${endpoint}/history?after=0&before=${lastRevision}`);

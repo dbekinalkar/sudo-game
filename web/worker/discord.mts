@@ -107,9 +107,9 @@ function defaultAvatar(id: string, discriminator?: unknown) {
     : (BigInt(id) >> 22n) % 6n;
 }
 
-export function discordAvatarUrl({ id, avatar }: AccountProfile, cdn = "https://cdn.discordapp.com") {
+export function discordAvatarUrl({ id, avatar }: Pick<AccountProfile, "id" | "avatar">, cdn = "https://cdn.discordapp.com", format = "webp") {
   if (avatar && !avatar.startsWith("default:"))
-    return `${cdn}/avatars/${id}/${avatar}.webp?size=64`;
+    return `${cdn}/avatars/${id}/${avatar}.${format}?size=64`;
   const index = avatar ? avatar.slice("default:".length) : defaultAvatar(id);
   return `${cdn}/embed/avatars/${index}.png`;
 }

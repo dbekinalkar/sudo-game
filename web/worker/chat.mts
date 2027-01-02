@@ -1,19 +1,21 @@
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import renderer from "@resvg/resvg-wasm/index_bg.wasm";
 import font from "../site/assets/fonts/DejaVuSans.ttf";
-import type { ChatScoreboard } from "../site/chat-scoreboard.mts";
-import { chatScoreboardSvg } from "../site/chat-scoreboard.mts";
+import type { ChatLobby, ChatScoreboard } from "../site/chat-scoreboard.mts";
+import { chatLobbySvg, chatScoreboardSvg } from "../site/chat-scoreboard.mts";
+import { discordAvatarUrl } from "./discord.mts";
+import type { AccountProfile } from "./env.mts";
 import type { WorkerEnv } from "./env.mts";
 
 let rendering: Promise<void> | undefined;
 
-async function scoreboardPng(scoreboard: ChatScoreboard) {
+async function renderPng(svg: string) {
   rendering ??= initWasm(renderer).catch((error) => {
     rendering = undefined;
     throw error;
   });
   await rendering;
-  const image = new Resvg(chatScoreboardSvg(scoreboard), {
+  const image = new Resvg(svg, {
     font: { fontBuffers: [new Uint8Array(font)], defaultFontFamily: "DejaVu Sans" },
   });
   try {
@@ -25,6 +27,22 @@ async function scoreboardPng(scoreboard: ChatScoreboard) {
     }
   } finally {
     image.free();
+  }
+}
+
+export async function chatAvatar(profile: Pick<AccountProfile, "id" | "avatar">) {
+  try {
+    const response = await fetch(discordAvatarUrl(profile, undefined, "png"), {
+      redirect: "error",
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!response.ok) return;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length > 128 * 1024 || ![137, 80, 78, 71, 13, 10, 26, 10]
+      .every((value, index) => bytes[index] === value)) return;
+    return "data:image/png;base64," + btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""));
+  } catch {
+    return;
   }
 }
 
@@ -45,26 +63,39 @@ function chatRequest(env: WorkerEnv, path: string, method: string, body: FormDat
   });
 }
 
-export function sendInvitation(env: WorkerEnv, channel: string, data: object, nonce: string) {
-  return chatRequest(env, `/channels/${channel}/messages`, "POST", JSON.stringify({
-    ...data, nonce, enforce_nonce: true,
-  }));
+export function invitation(channel: string, room?: string, url?: string) {
+  return {
+    content: "**SUDO** · Join the game",
+    allowed_mentions: silent,
+    components: [{
+      type: 1,
+      components: [
+        { type: 2, style: 1, label: "Join SUDO", custom_id: `sudo:join:${channel}${room ? ":" + room : ""}` },
+        ...(url ? [{ type: 2, style: 5, label: "Open in browser", url }] : []),
+      ],
+    }],
+  };
 }
 
-export async function putScoreboard(env: WorkerEnv, chat: {
-  channel: string; message?: string; nonce: string; url: string;
-}, scoreboard: ChatScoreboard) {
+export async function putChatCard(env: WorkerEnv, chat: {
+  channel: string; message?: string; nonce: string; url: string; room: string;
+}, card: ChatLobby | ChatScoreboard) {
   const body = new FormData();
-  const alt = `SUDO · ${scoreboard.progress}. ` +
-    scoreboard.players.map(({ faction, name, score }) => `${faction}: ${name}, ${score ?? "—"} VP`).join(". ");
+  const lobby = "seats" in card;
+  const filename = lobby ? "sudo-lobby.png" : "sudo-scoreboard.png";
+  const alt = lobby
+    ? ["SUDO lobby", ...card.settings, ...card.seats.map(({ name, faction, occupied, ready }) =>
+        `${name} (${faction})${occupied ? ready ? ", ready" : ", not ready" : ""}`)].join(". ")
+    : `SUDO · ${card.progress}. ` +
+      card.players.map(({ faction, name, score }) => `${faction}: ${name}, ${score ?? "—"} VP`).join(". ");
   body.append("payload_json", JSON.stringify({
-    content: `**SUDO** · ${scoreboard.progress}`,
-    allowed_mentions: silent,
-    attachments: [{ id: 0, filename: "sudo-scoreboard.png", description: alt.slice(0, 1024) }],
-    components: [{ type: 1, components: [{ type: 2, style: 5, label: "Open match", url: chat.url }] }],
+    ...invitation(chat.channel, chat.room, chat.url),
+    ...(!lobby ? { content: `**SUDO** · ${card.progress}` } : {}),
+    attachments: [{ id: 0, filename, description: alt.slice(0, 1024) }],
     ...(chat.message ? {} : { nonce: chat.nonce, enforce_nonce: true }),
   }));
-  body.append("files[0]", new File([await scoreboardPng(scoreboard)], "sudo-scoreboard.png", { type: "image/png" }));
+  const svg = lobby ? chatLobbySvg(card) : chatScoreboardSvg(card);
+  body.append("files[0]", new File([await renderPng(svg)], filename, { type: "image/png" }));
   const path = `/channels/${chat.channel}/messages`;
   return chatRequest(env, chat.message ? `${path}/${chat.message}` : path, chat.message ? "PATCH" : "POST", body);
 }

@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { MatchProjection } from "../protocol";
 import type { createMatchScreen } from "../../site/match.mts";
-import { chatScoreboardSvg } from "../../site/chat-scoreboard.mts";
+import {
+  chatLobbySvg,
+  chatScoreboardSvg,
+} from "../../site/chat-scoreboard.mts";
 
 type Screen = ReturnType<typeof createMatchScreen>;
 
@@ -96,18 +99,55 @@ function ChatPreview() {
   );
 }
 
+const sampleAvatar =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAdUlEQVR4nO3Tuw3AIAxFUcZil2yQqVOzQFqoY+MP5AmELLmEe4SQU74v6KQAAiDzvAUCtC6d3wC2bjR0QKhbjOMBta4aq19wBCAb6t09Nvkjuc7vAQD/ALtoxrpsdAFXXTB4YKDeM1YAw3XWCMANTNapAX9BBUbhQhMQhUfEAAAAAElFTkSuQmCC";
+
 function ChatInvitationPreview() {
   const [joined, setJoined] = useState(false);
+  const [ready, setReady] = useState(false);
+  const image = chatLobbySvg({
+    settings: ["Campus · Standard setup · Base deck", "Asynchronous"],
+    seats: [
+      {
+        name: "alex.network",
+        faction: "Microsoft",
+        occupied: true,
+        ready: true,
+        avatar: sampleAvatar,
+      },
+      {
+        name: joined ? "casey.sys" : "Open seat",
+        faction: "IBM",
+        occupied: joined,
+        ready,
+        avatar: joined ? sampleAvatar : undefined,
+      },
+      { name: "Open seat", faction: "GNU", occupied: false, ready: false },
+      { name: "Open seat", faction: "Virus", occupied: false, ready: false },
+    ],
+  });
   return (
     <section style={{ padding: 16, background: "#25272a", color: "#ecefea" }}>
       <p>
         <strong>SUDO</strong> · Join the game
       </p>
-      <button onClick={() => setJoined(true)}>Join SUDO</button>{" "}
+      <img
+        width={400}
+        style={{ display: "block", maxWidth: "100%" }}
+        alt={`SUDO lobby, ${joined ? "2" : "1"} of 4 seated${ready ? ", casey.sys ready" : ""}`}
+        src={`data:image/svg+xml,${encodeURIComponent(image)}`}
+      />
+      <button disabled={joined} onClick={() => setJoined(true)}>
+        Join SUDO
+      </button>{" "}
       <a href="/rooms/example" onClick={(event) => event.preventDefault()}>
         Open in browser
       </a>
-      <p role="status">{joined ? "Opened the SUDO Activity." : ""}</p>
+      <p>
+        <button disabled={!joined || ready} onClick={() => setReady(true)}>
+          Simulate ready
+        </button>
+      </p>
     </section>
   );
 }

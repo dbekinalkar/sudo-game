@@ -1,5 +1,5 @@
 import { failure, randomId, stagingAllows } from "./auth.mts";
-import { sendInvitation, snowflake } from "./chat.mts";
+import { invitation, snowflake } from "./chat.mts";
 import { activityConfiguration, validActivityInstance } from "./discord.mts";
 import { roomLifetimeMs } from "./room.mts";
 import type { WorkerEnv } from "./env.mts";
@@ -23,20 +23,6 @@ type Interaction = {
   user?: { id?: string };
   member?: { user?: { id?: string } };
 };
-
-function invitation(channel: string, room?: string, url?: string) {
-  return {
-    content: "**SUDO** · Join the game",
-    allowed_mentions: { parse: [] },
-    components: [{
-      type: 1,
-      components: [
-        { type: 2, style: 1, label: "Join SUDO", custom_id: `sudo:join:${channel}${room ? ":" + room : ""}` },
-        ...(url ? [{ type: 2, style: 5, label: "Open in browser", url }] : []),
-      ],
-    }],
-  };
-}
 
 function followup(application: string, token: string, data: object) {
   return fetch(`https://discord.com/api/v10/webhooks/${application}/${token}`, {
@@ -121,6 +107,7 @@ export async function discordInteraction(request: Request, env: WorkerEnv, ctx: 
 
   const channel = interaction.channel_id ?? interaction.channel?.id;
   if (join && channel !== join[1]) return failure("Invalid Discord invitation.", 400);
+  if (join?.[2]) return Response.json({ type: 12 });
   const interactionId = interaction.id;
   const token = interaction.token;
   if (!snowflake(channel) || !snowflake(interactionId) ||
@@ -141,14 +128,6 @@ export async function discordInteraction(request: Request, env: WorkerEnv, ctx: 
   ).catch(() => null);
   if (!reply?.ok) {
     if (command) return Response.json({ type: 4, data: invitation(channel) });
-    if (join?.[2] && env.DISCORD_REDIRECT_URI)
-      return Response.json({
-        type: 4,
-        data: {
-          content: `Open the SUDO match in your browser: ${new URL(`/rooms/${join[2]}`, env.DISCORD_REDIRECT_URI).href}`,
-          flags: 64,
-        },
-      });
     return Response.json({ type: 12 });
   }
   ctx.waitUntil((async () => {
@@ -162,40 +141,23 @@ export async function discordInteraction(request: Request, env: WorkerEnv, ctx: 
       instance = `i-${instance}-${snowflake(guild) ? `gc-${guild}` : "pc"}-${channel}`;
     }
     const accounts = env.ACCOUNTS.getByName("accounts");
-    if (join?.[2]) {
-      const match = validActivityInstance(instance) ? await accounts.activityRoom(activity.clientId, instance) : null;
-      if (match?.room !== join[2] && env.DISCORD_REDIRECT_URI) {
-        const url = new URL(`/rooms/${join[2]}`, env.DISCORD_REDIRECT_URI).href;
-        const message = await followup(activity.clientId, token, {
-          content: `Open the original SUDO match in your browser: ${url}`,
-          flags: 64,
-        });
-        if (!message.ok) console.warn("Could not send the Discord match link.", message.status);
-      }
-      return;
-    }
-
     let room: string | undefined;
     let url: string | undefined;
     if (validActivityInstance(instance) && env.DISCORD_REDIRECT_URI) {
       try {
         const bound = await accounts.bindActivityRoom(activity.clientId, instance, randomId(), roomLifetimeMs(env));
         const roomUrl = new URL(`/rooms/${bound.room}`, env.DISCORD_REDIRECT_URI).href;
-        await env.ROOMS.getByName(bound.room).attachDiscordChat(bound.room, channel, roomUrl, bound.expires);
         room = bound.room;
         url = roomUrl;
+        // The bot owns the lobby card, so it can keep editing the same message.
+        if (await env.ROOMS.getByName(room).attachDiscordChat(room, channel, url, bound.expires)) return;
       } catch {
         console.warn("Could not associate the Discord chat with its Activity.");
       }
     }
     if (command) {
-      const data = invitation(channel, room, url);
-      const message = await followup(activity.clientId, token, data);
-      if (!message.ok) {
-        // An interaction followup can be unavailable even when the bot can post.
-        const fallback = await sendInvitation(env, channel, data, interactionId);
-        if (!fallback.ok) console.warn("Could not post the Discord invitation.", message.status, fallback.status);
-      }
+      const message = await followup(activity.clientId, token, invitation(channel, room, url));
+      if (!message.ok) console.warn("Could not post the Discord invitation.", message.status);
     }
   })().catch(() => console.warn("Could not finish the Discord interaction.")));
   return new Response(null, { status: 202 });

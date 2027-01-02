@@ -204,9 +204,10 @@ export class Accounts extends DurableObject<WorkerEnv> {
   }
 
   chatSeats(subjects: string[]) {
-    return this.sql.exec<{ subject: string; id: string; username: string | null }>(
-      `SELECT account_link.subject, external_id AS id, username
+    return this.sql.exec<{ subject: string; id: string; username: string | null; avatar: string | null }>(
+      `SELECT account_link.subject, external_id AS id, username, hash AS avatar
        FROM account_link LEFT JOIN account_profile USING (provider, subject)
+       LEFT JOIN account_avatar USING (provider, subject)
        WHERE provider = 'discord' AND subject IN (${subjects.map(() => "?").join(",")})`,
       ...subjects,
     ).toArray();

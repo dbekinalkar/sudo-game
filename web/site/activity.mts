@@ -18,6 +18,7 @@ const launchKeys = [
 
 let sdk: EmbeddedSdk | undefined;
 let sharedRoom: string | null;
+let scoreboardAccessToken: string | undefined;
 
 export function activityHref(path: string) {
   if (!activityClientId || !hasLaunch) return path;
@@ -45,6 +46,53 @@ export function canInviteToActivity(room: string) {
 export function openDiscordInvite() {
   if (!sdk) throw new Error("Relaunch SUDO from Discord to sign in.");
   return sdk.commands.openInviteDialog();
+}
+
+export function activityScoreboardSharing() {
+  if (!sdk || !activityClientId || !scoreboardAccessToken) return undefined;
+  const discord = sdk;
+  const clientId = activityClientId;
+  const token = scoreboardAccessToken;
+  const desktop = discord.platform === "desktop";
+  return {
+    label: desktop ? "Share" : "Save image",
+    accessibleLabel: desktop ? "Share scoreboard" : "Save scoreboard image",
+    async share(image: Blob) {
+      const file = new File([image], "sudo-scoreboard.png", { type: "image/png" });
+      if (!desktop) {
+        const files = [file];
+        if (navigator.canShare?.({ files })) {
+          try {
+            await navigator.share({ files });
+            return;
+          } catch (error) {
+            if (error instanceof DOMException && error.name === "AbortError") return;
+          }
+        }
+        const url = URL.createObjectURL(file);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = file.name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        return;
+      }
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch(`https://discord.com/api/v10/applications/${clientId}/attachment`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body,
+        redirect: "error",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw new Error("Discord couldn’t upload the scoreboard. Try again.");
+      const { attachment } = await response.json() as { attachment?: { url?: string } };
+      if (!attachment?.url?.startsWith("https://cdn.discordapp.com/attachments/"))
+        throw new Error("Discord didn’t return a scoreboard image.");
+      await discord.commands.openShareMomentDialog({ mediaUrl: attachment.url });
+    },
+  };
 }
 
 export async function openActivity() {
@@ -119,6 +167,7 @@ export async function openActivity() {
   const { data: session } = await requestApi<Account>("/api/v1/auth");
   if (!session.signedIn)
     throw new Error("SUDO couldn’t keep your session in this Discord client.");
+  scoreboardAccessToken = data.accessToken;
   sharedRoom = data.room;
   if (
     location.pathname === "/" ||

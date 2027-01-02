@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
-import { ActivitySummary } from "./activity-summary";
+import { ActivitySummary, scoreboardImage } from "./activity-summary";
 import { Button, FactionIcon, GameIcon, Text, useMatchUI } from "./components";
 import { matchSections } from "./match-state";
 import type { MatchSection } from "./match-state";
@@ -35,18 +35,35 @@ export interface MatchHeaderProps {
   homeUrl: string;
   embedded: boolean;
   seatNames?: readonly (string | undefined)[];
+  scoreboardSharing?: {
+    label: string;
+    accessibleLabel: string;
+    share: (image: Blob) => Promise<void>;
+  };
   selectTab: (tab: MatchSection) => void;
   toggleMenu: () => void;
   feedback: FeedbackControls;
 }
 
-function Preferences({ feedback }: { feedback: FeedbackControls }) {
+function Preferences({
+  feedback,
+  scoreboard,
+}: {
+  feedback: FeedbackControls;
+  scoreboard?: {
+    label: string;
+    accessibleLabel: string;
+    share: () => Promise<void>;
+  };
+}) {
   const { assets } = useMatchUI();
   const [open, setOpen] = useState(false);
   const [audio, setAudio] = useState(feedback.audio);
   const [volume, setVolume] = useState(Math.round(feedback.volume * 100));
   const [motion, setMotion] = useState(feedback.motion);
   const [sample, setSample] = useState("response");
+  const [sharing, setSharing] = useState(false);
+  const [shareError, setShareError] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const { notification } = feedback;
@@ -77,6 +94,30 @@ function Preferences({ feedback }: { feedback: FeedbackControls }) {
       >
         <GameIcon image={assets.uiImage("settings")} />
       </button>
+      {scoreboard && (
+        <Button
+          disabled={sharing}
+          aria-label={scoreboard.accessibleLabel}
+          onClick={async () => {
+            setSharing(true);
+            setShareError("");
+            try {
+              await scoreboard.share();
+            } catch {
+              setShareError("Couldn’t share the scoreboard. Try again.");
+            } finally {
+              setSharing(false);
+            }
+          }}
+        >
+          {scoreboard.label}
+        </Button>
+      )}
+      {shareError && (
+        <span className="scoreboard-share-error" role="status">
+          {shareError}
+        </span>
+      )}
       <section
         className="match-feedback"
         id="match-feedback"
@@ -233,12 +274,14 @@ export function MatchHeader({
   homeUrl,
   embedded,
   seatNames,
+  scoreboardSharing,
   selectTab,
   toggleMenu,
   feedback,
 }: MatchHeaderProps) {
   const { assets } = useMatchUI();
   const nav = useRef<HTMLElement>(null);
+  const summary = useRef<HTMLElement>(null);
   const viewer = view.players[view.seat - 1];
   const standardTabs = matchSections.filter((section) => section !== "Actions");
   const sections: readonly MatchSection[] = phone
@@ -300,7 +343,20 @@ export function MatchHeader({
             </li>
           ))}
         </ul>
-        <Preferences feedback={feedback} />
+        <Preferences
+          feedback={feedback}
+          scoreboard={
+            scoreboardSharing && {
+              ...scoreboardSharing,
+              async share() {
+                if (!summary.current) return;
+                await scoreboardSharing.share(
+                  await scoreboardImage(summary.current),
+                );
+              },
+            }
+          }
+        />
       </div>
       {phone && tab !== "Actions" && <TurnProgress view={view} />}
       <nav
@@ -356,6 +412,7 @@ export function MatchHeader({
       </nav>
       {embedded && (
         <ActivitySummary
+          summaryRef={summary}
           progress={view.turn ? `Turn ${view.turn}` : "Setup · Turn 0"}
           players={view.players.map((player) => ({
             seat: player.seat,

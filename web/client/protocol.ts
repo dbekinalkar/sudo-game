@@ -28,6 +28,7 @@ const config = z.looseObject({
   overlays: unsigned.optional(),
   wormPack: z.string().optional(),
   relocateLandmark: z.boolean().optional(),
+  asynchronous: z.boolean().optional(),
 });
 
 export const lobbySchema = z

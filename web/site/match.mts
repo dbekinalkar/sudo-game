@@ -6,7 +6,7 @@ import {
   wormName,
 } from "./worms.mjs";
 import { actionNames } from "./action-names.mjs";
-import { activityHref } from "./activity.mjs";
+import { activityHref, activityScoreboardSharing } from "./activity.mjs";
 import { awsSetupDistribution } from "./setup.mjs";
 import {
   feedbackSettings,
@@ -105,6 +105,7 @@ export function createMatchScreen(
   seatNames?: readonly (string | undefined)[],
 ) {
   const embedded = Boolean(root.closest("[data-discord-activity]"));
+  const scoreboardSharing = embedded ? activityScoreboardSharing() : undefined;
   surface.classList.add("match-app");
   const live = h("p", {
     class: "screen-reader",
@@ -534,6 +535,7 @@ export function createMatchScreen(
       tab,
       embedded,
       seatNames,
+      scoreboardSharing,
       homeUrl: embedded ? activityHref("/my-rooms") : "/",
       feedback: feedbackControls,
       selectTab,

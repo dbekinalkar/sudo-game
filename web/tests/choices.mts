@@ -4,6 +4,7 @@ import init from "../dist/engine/sudo_core.mjs";
 import type { EngineOperation } from "../engine/bridge.mts";
 import type { ChoiceView, ChoiceNode } from "../engine/choice-view.mts";
 import { engineCall } from "../engine/bridge.mts";
+import { passEmptyInterrupts } from "../engine/battle-pace.mts";
 import { actionNames, actionText, legalChoices } from "../engine/choices.mts";
 import { reachCheckpoint } from "./faction-scenarios.mts";
 import { copyleftMatching, copyleftReveal, copyleftRoster } from "./copyleft-fixtures.mts";
@@ -77,6 +78,16 @@ for (const [revision, [seat, command, args]] of trace.entries()) {
     assert.deepEqual(query(4, "interrupt").options, []);
     assert.equal(bystander.ibm.lastColumn.toLowerCase(), "battle");
     assert.equal(bystander.ibm.lastIndex, 1);
+    const pending = engineCall(engine, "save");
+    const next = passEmptyInterrupts(engine, 4, revision + 1);
+    if (revision === 8) {
+      assert.equal(next, revision + 1, "A playable defender Interrupt must wait");
+      assert.equal(engineCall(engine, "save"), pending);
+    } else {
+      assert.equal(next, revision + 2, "A counter with no playable Interrupt should pass");
+      assert.notEqual(call("view", 3).response?.step, "Counter");
+      assert.deepEqual(call("restore", pending), {});
+    }
   }
 }
 assert.equal(call("view", 3).battle, undefined);
@@ -825,7 +836,9 @@ for (const [from, to] of [
     {},
   );
 assert.deepEqual(call("action", 2, call("view", 2).revision, "battle A1"), {});
-apply(1, "pass");
+const interruptRevision = call("view", 1).revision;
+assert.equal(passEmptyInterrupts(engine, 2, interruptRevision), interruptRevision + 1);
+assert.equal(call("view", 1).response?.step, "Choose losses");
 const occupiedSlots = hqClearing().slots;
 apply(1, "casualties", ["hq"]);
 assert.equal(hqClearing().headquarters, false);

@@ -3,6 +3,7 @@ import { engineCall } from "../engine/bridge.mts";
 import type { MatchEngine } from "../engine/bridge.mts";
 import type { WorkerEnv } from "./env.mts";
 import { actionMenu, actionText, legalChoices } from "../engine/choices.mts";
+import { passEmptyInterrupts } from "../engine/battle-pace.mts";
 import type { ChoiceView } from "../engine/choice-view.mts";
 import { loadEngine } from "./engine.mts";
 import { rosterError, wormPacks } from "../site/setup.mts";
@@ -37,6 +38,7 @@ type RoomConfiguration = {
   overlays?: number;
   wormPack?: string;
   relocateLandmark?: boolean;
+  asynchronous?: boolean;
 };
 
 type Member = { session: string; ready: boolean };
@@ -108,6 +110,7 @@ function validConfiguration(config: Record<string, unknown>): config is RoomConf
     overlays = 0,
     wormPack = "base",
     relocateLandmark = false,
+    asynchronous = false,
   } = config;
   return (
     typeof players === "number" && [2, 3, 4].includes(players) &&
@@ -117,6 +120,7 @@ function validConfiguration(config: Record<string, unknown>): config is RoomConf
     typeof landmarks === "number" && [0, 1, 2].includes(landmarks) &&
     (setup !== "standard" || landmarks === 0) &&
     typeof relocateLandmark === "boolean" &&
+    typeof asynchronous === "boolean" &&
     (!relocateLandmark ||
       (landmarks > 0 && ["firewall", "switchboard"].includes(map))) &&
     typeof overlays === "number" && Number.isInteger(overlays) &&
@@ -470,6 +474,9 @@ export class Room extends DurableObject<WorkerEnv> {
           return failure(result.error, result.stale ? 409 : 422);
         // Invalidate the in-memory match until its new record has been committed.
         this.loaded = null;
+        const nextRevision = room.config.asynchronous
+          ? passEmptyInterrupts(engine, index + 1, revision + 1)
+          : revision + 1;
         const saved = engineCall(engine, "save");
         if (!saved) return failure("The action could not be saved.", 500);
         room.record = saved;
@@ -477,12 +484,12 @@ export class Room extends DurableObject<WorkerEnv> {
           id,
           action,
           expected: revision,
-          revision: revision + 1,
+          revision: nextRevision,
         };
         this.save(room);
         this.loaded = saved;
-        await this.publish("match", revision + 1);
-        return response({ revision: revision + 1 });
+        await this.publish("match", nextRevision);
+        return response({ revision: nextRevision });
       }
       if (room.record) return failure("Match settings are locked.", 409);
       if (operation === "ready") {
@@ -510,6 +517,7 @@ export class Room extends DurableObject<WorkerEnv> {
             overlays = 0,
             wormPack = "base",
             relocateLandmark = false,
+            asynchronous = false,
           } = body;
           const config = {
             players,
@@ -521,6 +529,7 @@ export class Room extends DurableObject<WorkerEnv> {
             overlays,
             wormPack,
             relocateLandmark,
+            ...(asynchronous ? { asynchronous } : {}),
           };
           this.engine ??= await loadEngine();
           const validation = createMatch(this.engine, 0, config);

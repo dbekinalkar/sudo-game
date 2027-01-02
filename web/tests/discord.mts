@@ -286,12 +286,46 @@ async function checkActivityIframe() {
     server.accept();
   });
   let invited = false;
+  let sharedImage = false;
+  let sharedDialog = false;
+  const mediaUrl = "https://cdn.discordapp.com/attachments/123456789012345678/234567890123456789/sudo-scoreboard.png";
   await context.exposeFunction("nextActivityCode", () => {
     const code = crypto.randomUUID();
     codes.set(code, { id: accountId });
     return code;
   });
   await context.exposeFunction("recordActivityInvite", () => { invited = true; });
+  await context.exposeFunction("recordShareDialog", (url: string) => {
+    assert.equal(url, mediaUrl);
+    sharedDialog = true;
+  });
+  await context.route(`https://discord.com/api/v10/applications/${clientId}/attachment`, async (route) => {
+    const headers = {
+      "Access-Control-Allow-Origin": activityOrigin,
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Authorization",
+    };
+    if (route.request().method() === "OPTIONS")
+      return route.fulfill({ status: 204, headers });
+    assert.equal(route.request().method(), "POST");
+    assert.equal(route.request().headers().authorization, `Bearer ${accountId}`);
+    const body = route.request().postDataBuffer();
+    assert(body);
+    const contentType = route.request().headers()["content-type"];
+    const data = await new Response(Uint8Array.from(body), {
+      headers: { "Content-Type": contentType },
+    }).formData();
+    const image = data.get("file");
+    assert(image instanceof File);
+    assert.equal(image.name, "sudo-scoreboard.png");
+    assert.equal(image.type, "image/png");
+    const png = Buffer.from(await image.arrayBuffer());
+    assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+    assert.equal(png.readUInt32BE(16), 800);
+    assert.equal(png.readUInt32BE(20), 450);
+    sharedImage = true;
+    return route.fulfill({ headers, json: { attachment: { url: mediaUrl } } });
+  });
   await context.route(`${activityOrigin}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith("/discord-cdn/"))
@@ -337,6 +371,9 @@ async function checkActivityIframe() {
           } else if (frame.cmd === "OPEN_INVITE_DIALOG") {
             await recordActivityInvite();
             reply = { cmd: frame.cmd, nonce: frame.nonce, evt: null, data: null };
+          } else if (frame.cmd === "OPEN_SHARE_MOMENT_DIALOG") {
+            await recordShareDialog(frame.args.mediaUrl);
+            reply = { cmd: frame.cmd, nonce: frame.nonce, evt: null, data: null };
           } else if (frame.cmd === "SUBSCRIBE" && frame.evt === "ACTIVITY_LAYOUT_MODE_UPDATE") {
             document.body.dataset.layoutSubscribed = "";
             reply = { cmd: frame.cmd, nonce: frame.nonce, evt: null, data: { evt: frame.evt } };
@@ -362,6 +399,9 @@ async function checkActivityIframe() {
     await invite.click({ timeout: 12000 });
     await invite.locator("xpath=self::button[not(@disabled)]").waitFor();
     assert(invited);
+    await frame.getByRole("checkbox", { name: /Asynchronous play/ }).check();
+    await frame.getByRole("button", { name: "Save settings" }).click();
+    await frame.getByText("Asynchronous play", { exact: true }).first().waitFor();
     await frame.getByRole("button", { name: "Copy room code" }).waitFor();
     await frame.getByRole("link", { name: "My rooms" }).click();
     const roomLink = frame.locator(`a.room-row[href^="${room}?"]`);
@@ -375,6 +415,10 @@ async function checkActivityIframe() {
       .catch(async (error) => {
         throw new Error(await frame.locator("body").innerText(), { cause: error });
       });
+    const share = frame.getByRole("button", { name: "Share scoreboard" });
+    await share.click();
+    await share.locator("xpath=self::button[not(@disabled)]").waitFor();
+    assert(sharedImage && sharedDialog, "The scoreboard PNG should reach Discord’s share dialog");
     const switchLayout = (layout: number) => page.evaluate(({ layout, activityOrigin }) => {
       document.querySelector("iframe")?.contentWindow?.postMessage([1, {
         cmd: "DISPATCH",
@@ -501,6 +545,11 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
   assert.deepEqual(await lobby(clients[0]), initial[hosts[0]]);
   assert.equal(initial[hosts[0]].config?.players, 4);
   await callSeat(2, "configure", initial[hosts[0]].config, 403);
+  const asynchronous = await callSeat<Lobby>(1, "configure", {
+    ...initial[hosts[0]].config,
+    asynchronous: true,
+  });
+  assert.equal(asynchronous.config?.asynchronous, true);
   const late = await signIn(lateId, raceInstance);
   instances.set(raceInstance, matchIds);
   await call(late, shared, { instance: raceInstance }, 403);
@@ -544,6 +593,7 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
     "setup-microsoft", "setup-ibm", "setup-gnu", "setup-virus",
   ];
   let actions = 0;
+  const revisions: number[] = [];
   let ending;
   for (;;) {
     const table = await callSeat<MatchProjection & { placementSeat?: number }>(1, "view");
@@ -568,7 +618,13 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
       assert(choice.options.length, command);
       args.push(choice.options[0].value);
     }
-    await callSeat(seat, "action", { id: `activity-${actions++}`, revision, command, args });
+    const submission = {
+      id: `activity-${actions++}`, revision, command, args,
+    };
+    const receipt = await callSeat<{ revision: number }>(seat, "action", submission);
+    if (receipt.revision > revision + 1)
+      assert.deepEqual(await callSeat(seat, "action", submission), receipt);
+    revisions.push(receipt.revision);
   }
   assert(actions > 0);
   const before = await call(isolated, `${endpoint}/view`);
@@ -576,8 +632,8 @@ async function checkActivityMatch(port: number, browserAccount: BrowserContext) 
   while (sockets.some(({ changes }) => changes.length < actions) && Date.now() < noticeDeadline)
     await new Promise((resolve) => setTimeout(resolve, 25));
   for (const { socket, changes } of sockets) {
-    assert.deepEqual(changes, Array.from({ length: actions }, (_, index) => ({
-      v: 1, type: "changed", scope: "match", revision: index + 1,
+    assert.deepEqual(changes, revisions.map((revision) => ({
+      v: 1, type: "changed", scope: "match", revision,
     })));
     socket.close();
   }

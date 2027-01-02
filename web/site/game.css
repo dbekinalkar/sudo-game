@@ -115,6 +115,9 @@ label {
   display: flex;
   flex-wrap: wrap;
 }
+[data-async-option] small {
+  display: block;
+}
 fieldset {
   border: 1px solid var(--light-line);
 }
@@ -2142,6 +2145,18 @@ body:has(.match-app) .masthead {
 .match-chrome .feedback-tools {
   position: relative;
   order: initial;
+}
+.scoreboard-share-error {
+  position: absolute;
+  z-index: 8;
+  inset: calc(100% + 0.3rem) 0 auto auto;
+  width: max-content;
+  max-width: min(16rem, 80vw);
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--match-line);
+  border-radius: 0.4rem;
+  background: var(--match-popover);
+  font-size: 0.8rem;
 }
 .match-feedback {
   position: absolute;

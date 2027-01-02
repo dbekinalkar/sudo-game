@@ -39,6 +39,8 @@ npx --no-install wrangler dev --ip 127.0.0.1 --port 8787 --var LOCAL_GUEST_HOSTS
 
 Open [SUDO](http://127.0.0.1:8787) and choose **Create room** as a guest. Set the player count, map, deck, setup mode, and factions, then copy the invite. Each guest opens it in a separate browser profile or browser context, claims a seat, and marks ready. The host starts once all seats are ready. The guest host flag applies to the loopback development server. Staging requires approved Discord accounts, and production guests can join by invite.
 
+For play across different schedules, enable **Asynchronous play** in the lobby settings before starting. SUDO automatically passes the Interrupt and Counter prompts when the responding player has no legal Interrupt or alternative response. Other battle decisions still wait for the player.
+
 Room updates use WebSockets by default. Actions and seat-specific views still use HTTP. If the connection drops, the client retries the socket and fetches a fresh view when it reconnects. The standalone site and Discord Activity have separate server switches, `ROOM_WEBSOCKETS` and `ACTIVITY_WEBSOCKETS`. Setting one to `false` disables live updates on that surface.
 
 For persistent local setup, add `LOCAL_GUEST_HOSTS=true` to the ignored `web/.dev.vars` file and omit the `--var` flag. [Wrangler local variables](https://developers.cloudflare.com/workers/configuration/secrets/#local-development-with-secrets)
@@ -60,6 +62,8 @@ The map shows clearing tokens and recent action highlights. Open a clearing’s 
 ## Launch from Discord chat
 
 Run `/sudo` in a Discord channel or DM where the Activity app is available. Discord opens the Activity and SUDO creates or joins the lobby for that instance.
+
+Use **Share** during a match to post a PNG of the compact scoreboard through Discord’s share dialog. The image contains SUDO, the turn count, factions, player names, and VP. On mobile, use **Save image** to share or save the PNG using your device.
 
 For a deployment with the Activity enabled, set `DISCORD_INTERACTIONS_PUBLIC_KEY` to the app's public key and configure its Interactions Endpoint URL to point to the Worker's `/api/v1/discord/interactions` route. Register `sudo` as a `CHAT_INPUT` command for the app's enabled installation contexts. [Discord interaction setup](https://docs.discord.com/developers/interactions/overview)
 

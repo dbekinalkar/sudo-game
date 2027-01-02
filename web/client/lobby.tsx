@@ -79,6 +79,7 @@ function Setup({
     wormPack: config.wormPack ?? "base",
     overlays: config.overlays ?? 0,
     relocateLandmark: config.relocateLandmark ?? false,
+    asynchronous: config.asynchronous ?? false,
   });
   const [fixed, setFixed] = useState(
     config.setup === "draft" ? [] : config.factions,
@@ -196,6 +197,23 @@ function Setup({
           change={(wormPack) => change({ wormPack })}
         />
       </div>
+      <label data-async-option="">
+        <input
+          name="asynchronous"
+          type="checkbox"
+          checked={options.asynchronous}
+          onChange={(event) =>
+            setOptions({
+              ...options,
+              asynchronous: event.currentTarget.checked,
+            })
+          }
+        />
+        Asynchronous play
+        <small>
+          Automatically pass battle prompts when no Interrupt can be played.
+        </small>
+      </label>
       <p>{rules.modes.find(([id]) => id === options.setup)?.[2]}</p>
       <label hidden={!relocate}>
         <span>Include the printed Relay or Shuttle in the landmark draw</span>
@@ -349,6 +367,7 @@ function RoomLobby({
       <section className="panel">
         <h2>Room lobby</h2>
         <p>{`${titleCase(config.map)} · ${titleCase(config.deck)} deck · ${controls.rules.modes.find(([id]) => id === config.setup)?.[1]} setup`}</p>
+        {config.asynchronous && <p>Asynchronous play</p>}
         <ol>
           {seats.map((entry, index) => (
             <li key={index}>
